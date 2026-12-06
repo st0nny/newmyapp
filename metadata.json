@@ -1,0 +1,5 @@
+{
+  "name": "powerHOME",
+  "description": "개인 대시보드 PWA — 할 일, 시청기록, 북마크, 군 복무, 독서 문구, 디데이 관리",
+  "requestFramePermissions": []
+}
