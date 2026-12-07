@@ -18,22 +18,53 @@ for(const u of users){
   for(const t of bad)await u.collection("devices").doc(t).delete();
  };
  const todos=(await col.where("kind","==","todo").get()).docs;
- // 1) 할 일 알림 (n분/n시간 전, 최대 3개)
+ // 1) 할 일 알림 (시작 / 종료 / 기간 매일)
  for(const d of todos){
   const x=d.data();
-  if(x.done||x.status==="done"||!x.due||!x.time)continue;
-  const alerts=x.alerts===undefined?[0]:x.alerts;
-  const sent=x.sent||(x.notified?[0]:[]);
+  if(x.done||x.status==="done"||!x.due)continue;
+  const hasRng=!!(x.end&&x.end>x.due);
   const n=nowIn(x.tz||"Asia/Seoul");
-  const [y,mo,da]=x.due.split("-").map(Number),[h,mi]=x.time.split(":").map(Number);
-  const dueMin=Date.UTC(y,mo-1,da,h,mi)/60000;
-  let changed=false;
-  for(const m of alerts){
-   if(sent.includes(m))continue;
-   const diff=n.min-(dueMin-m);
-   if(diff>=0&&diff<=180){await send("⏰ "+x.text,`${lab(m)} · ${x.time}`);sent.push(m);changed=true;console.log("alert:",x.text,m);}
+  const patch={};
+  if(x.time){
+   const alerts=x.alerts===undefined?[0]:(x.alerts||[]);
+   const sent=(x.sent||(x.notified?[0]:[])).slice();
+   const [y,mo,da]=x.due.split("-").map(Number),[h,mi]=x.time.split(":").map(Number);
+   const dueMin=Date.UTC(y,mo-1,da,h,mi)/60000;
+   let ch=false;
+   for(const m of alerts){
+    if(sent.includes(m))continue;
+    const diff=n.min-(dueMin-m);
+    if(diff>=0&&diff<=180){await send("⏰ "+x.text,`${hasRng?"시작 · ":""}${lab(m)} · ${x.time}`);sent.push(m);ch=true;console.log("alert:",x.text,m);}
+   }
+   if(ch)patch.sent=sent;
   }
-  if(changed)await d.ref.update({sent});
+  if(hasRng&&x.endTime&&(x.endAlerts||[]).length){
+   const endSent=(x.endSent||[]).slice();
+   const [y,mo,da]=x.end.split("-").map(Number),[h,mi]=x.endTime.split(":").map(Number);
+   const endMin=Date.UTC(y,mo-1,da,h,mi)/60000;
+   let ch=false;
+   for(const m of x.endAlerts){
+    if(endSent.includes(m))continue;
+    const diff=n.min-(endMin-m);
+    if(diff>=0&&diff<=180){await send("⏰ "+x.text,`종료 · ${lab(m)} · ${x.endTime}`);endSent.push(m);ch=true;console.log("endAlert:",x.text,m);}
+   }
+   if(ch)patch.endSent=endSent;
+  }
+  if(hasRng&&(x.dailyAlerts||[]).length&&n.date>=x.due&&n.date<=x.end){
+   const ds=Object.assign({},x.dailySent||{});
+   let ch=false;
+   for(const t of x.dailyAlerts){
+    if(!t)continue;
+    if(n.date===x.due&&x.time&&t<x.time)continue;
+    if(n.date===x.end&&x.endTime&&t>x.endTime)continue;
+    const [h,mi]=t.split(":").map(Number),tm=h*60+mi;
+    if(n.mod>=tm&&n.mod-tm<=180&&ds[t]!==n.date){
+     await send("⏰ "+x.text,t);ds[t]=n.date;ch=true;console.log("dailyAlert:",x.text,t);
+    }
+   }
+   if(ch)patch.dailySent=ds;
+  }
+  if(Object.keys(patch).length)await d.ref.update(patch);
  }
  // 2) 일일 알림 (오늘 할 일 요약)
  const sd=await col.doc("settings").get();
