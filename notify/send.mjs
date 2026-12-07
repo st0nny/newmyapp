@@ -1,5 +1,17 @@
 import admin from "firebase-admin";
-admin.initializeApp({credential:admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT))});
+const rawCred=(process.env.FIREBASE_SERVICE_ACCOUNT||"").trim();
+if(!rawCred){
+ console.error("ERROR: FIREBASE_SERVICE_ACCOUNT secret is missing. Add the Firebase service account JSON in GitHub repository Settings > Secrets and variables > Actions.");
+ process.exit(1);
+}
+let cred;
+try{
+ cred=JSON.parse(rawCred);
+}catch(e){
+ console.error("ERROR: FIREBASE_SERVICE_ACCOUNT secret is not valid JSON:",e.message);
+ process.exit(1);
+}
+admin.initializeApp({credential:admin.credential.cert(cred)});
 const db=admin.firestore();
 function nowIn(tz){
  const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:tz,hourCycle:"h23",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));

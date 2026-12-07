@@ -42,6 +42,33 @@ export default {
       return json(await r.json(), r.status, origin);
     }
 
+    if (url.pathname === "/api/tmdb/tv") {
+      if (!env.TMDB_API_KEY) return json({ error: "TMDB_API_KEY missing" }, 503, origin);
+      const id = (url.searchParams.get("id") || "").trim();
+      if (!/^\d+$/.test(id)) return json({ error: "Invalid TV id" }, 400, origin);
+      const r = await fetch(
+        `https://api.themoviedb.org/3/tv/${id}?api_key=${encodeURIComponent(env.TMDB_API_KEY)}&language=ko-KR`
+      );
+      return json(await r.json(), r.status, origin);
+    }
+
+    if (url.pathname === "/api/tmdb/images") {
+      if (!env.TMDB_API_KEY) return json({ error: "TMDB_API_KEY missing", posters: [] }, 503, origin);
+      const type = (url.searchParams.get("type") || "").trim();
+      const id = (url.searchParams.get("id") || "").trim();
+      const season = (url.searchParams.get("season") || "").trim();
+      if ((type !== "movie" && type !== "tv") || !/^\d+$/.test(id) || (season && !/^\d+$/.test(season))) {
+        return json({ error: "Invalid parameters", posters: [] }, 400, origin);
+      }
+      const basePath = type === "tv" && season !== ""
+        ? `tv/${id}/season/${season}/images`
+        : `${type}/${id}/images`;
+      const r = await fetch(
+        `https://api.themoviedb.org/3/${basePath}?api_key=${encodeURIComponent(env.TMDB_API_KEY)}&include_image_language=ko,en,null`
+      );
+      return json(await r.json(), r.status, origin);
+    }
+
     if (url.pathname === "/api/kakao/books") {
       if (!env.KAKAO_REST_API_KEY) return json({ error: "KAKAO_REST_API_KEY missing", documents: [] }, 503, origin);
       if (!q) return json({ documents: [] }, 200, origin);

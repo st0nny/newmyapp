@@ -55,6 +55,49 @@ app.get("/api/tmdb/search", async (req, res) => {
   }
 });
 
+app.get("/api/tmdb/tv", async (req, res) => {
+  const apiKey = process.env.TMDB_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ error: "TMDB_API_KEY is not configured" });
+  }
+  const id = String(req.query.id || "").trim();
+  if (!/^\d+$/.test(id)) {
+    return res.status(400).json({ error: "Invalid TV id" });
+  }
+  try {
+    const url = `https://api.themoviedb.org/3/tv/${id}?api_key=${encodeURIComponent(apiKey)}&language=ko-KR`;
+    const upstream = await fetch(url);
+    const data = await upstream.json();
+    res.status(upstream.status).json(data);
+  } catch (err) {
+    res.status(502).json({ error: "Failed to reach TMDB API" });
+  }
+});
+
+app.get("/api/tmdb/images", async (req, res) => {
+  const apiKey = process.env.TMDB_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ error: "TMDB_API_KEY is not configured", posters: [] });
+  }
+  const type = String(req.query.type || "").trim();
+  const id = String(req.query.id || "").trim();
+  const season = String(req.query.season ?? "").trim();
+  if ((type !== "movie" && type !== "tv") || !/^\d+$/.test(id) || (season && !/^\d+$/.test(season))) {
+    return res.status(400).json({ error: "Invalid parameters", posters: [] });
+  }
+  try {
+    const basePath = type === "tv" && season !== ""
+      ? `tv/${id}/season/${season}/images`
+      : `${type}/${id}/images`;
+    const url = `https://api.themoviedb.org/3/${basePath}?api_key=${encodeURIComponent(apiKey)}&include_image_language=ko,en,null`;
+    const upstream = await fetch(url);
+    const data = await upstream.json();
+    res.status(upstream.status).json(data);
+  } catch (err) {
+    res.status(502).json({ error: "Failed to reach TMDB API", posters: [] });
+  }
+});
+
 app.get("/api/kakao/books", async (req, res) => {
   const apiKey = process.env.KAKAO_REST_API_KEY;
   if (!apiKey) {
