@@ -26,7 +26,7 @@ for(const u of users){
   const n=nowIn(x.tz||"Asia/Seoul");
   const patch={};
   if(x.time){
-   const alerts=x.alerts===undefined?[0]:(x.alerts||[]);
+   const alerts=x.alerts||[];
    const sent=(x.sent||(x.notified?[0]:[])).slice();
    const [y,mo,da]=x.due.split("-").map(Number),[h,mi]=x.time.split(":").map(Number);
    const dueMin=Date.UTC(y,mo-1,da,h,mi)/60000;

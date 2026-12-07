@@ -6,5 +6,6 @@ window.__APP_CONFIG__ = {
     messagingSenderId: "909545697275",
     appId: "1:909545697275:web:0e53d6f07e5b4ed664655e"
   },
-  vapidKey: "BAtupvJWi1YG9KLo9ba-vNRPAmeemM2H3xLiW5ykINeCznLGMuPYupPbRytkPHbYwr4Ajg41LauwaodE8wVImwA"
+  vapidKey: "BAtupvJWi1YG9KLo9ba-vNRPAmeemM2H3xLiW5ykINeCznLGMuPYupPbRytkPHbYwr4Ajg41LauwaodE8wVImwA",
+  apiBase: ""
 };
