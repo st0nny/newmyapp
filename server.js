@@ -1,5 +1,8 @@
 const express = require("express");
 const path = require("path");
+const fs = require("fs");
+const zlib = require("zlib");
+const crypto = require("crypto");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -15,11 +18,64 @@ const PUBLIC_FILES = new Set([
   "/icon-512.png",
 ]);
 
-app.get("/config.js", (_req, res) => {
-  res.type("application/javascript");
+const MIME_TYPES = {
+  ".html": "text/html; charset=UTF-8",
+  ".js": "application/javascript; charset=UTF-8",
+  ".webmanifest": "application/manifest+json; charset=UTF-8",
+  ".json": "application/json; charset=UTF-8",
+  ".png": "image/png",
+};
+
+const assetCache = new Map();
+
+function getCachedAsset(filePath) {
+  const st = fs.statSync(filePath);
+  const prev = assetCache.get(filePath);
+  if (prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size) {
+    return prev;
+  }
+  const raw = fs.readFileSync(filePath);
+  const ext = path.extname(filePath).toLowerCase();
+  const compressible = ext === ".html" || ext === ".js" || ext === ".webmanifest" || ext === ".json";
+  const gzip = compressible ? zlib.gzipSync(raw, { level: 6 }) : null;
+  const etag = '"' + crypto.createHash("sha1").update(raw).digest("hex").slice(0, 16) + '"';
+  const entry = { mtimeMs: st.mtimeMs, size: st.size, raw, gzip, etag, contentType: MIME_TYPES[ext] || "application/octet-stream" };
+  assetCache.set(filePath, entry);
+  return entry;
+}
+
+function acceptsGzip(req) {
+  return /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
+}
+
+function sendAsset(req, res, filePath, cacheControl) {
+  let entry;
+  try {
+    entry = getCachedAsset(filePath);
+  } catch (_err) {
+    return res.status(404).send("Not found");
+  }
+  res.setHeader("Content-Type", entry.contentType);
+  res.setHeader("Cache-Control", cacheControl);
+  res.setHeader("ETag", entry.etag);
+  if (entry.gzip) {
+    res.setHeader("Vary", "Accept-Encoding");
+  }
+  if (req.headers["if-none-match"] === entry.etag) {
+    return res.status(304).end();
+  }
+  if (entry.gzip && acceptsGzip(req)) {
+    res.setHeader("Content-Encoding", "gzip");
+    return res.send(entry.gzip);
+  }
+  return res.send(entry.raw);
+}
+
+app.get("/config.js", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Vary", "Accept-Encoding");
   if (!process.env.FIREBASE_API_KEY) {
-    return res.sendFile(path.join(ROOT, "config.js"));
+    return sendAsset(req, res, path.join(ROOT, "config.js"), "no-store");
   }
   const cfg = {
     firebase: {
@@ -33,7 +89,13 @@ app.get("/config.js", (_req, res) => {
     hasTmdb: Boolean(process.env.TMDB_API_KEY),
     hasKakao: Boolean(process.env.KAKAO_REST_API_KEY),
   };
-  res.send(`window.__APP_CONFIG__=${JSON.stringify(cfg)};`);
+  const body = `window.__APP_CONFIG__=${JSON.stringify(cfg)};`;
+  res.setHeader("Content-Type", "application/javascript; charset=UTF-8");
+  if (acceptsGzip(req)) {
+    res.setHeader("Content-Encoding", "gzip");
+    return res.send(zlib.gzipSync(body));
+  }
+  res.send(body);
 });
 
 app.get("/api/tmdb/search", async (req, res) => {
@@ -121,12 +183,14 @@ app.get("/api/kakao/books", async (req, res) => {
 
 app.get("*", (req, res) => {
   if (PUBLIC_FILES.has(req.path)) {
-    return res.sendFile(path.join(ROOT, req.path.slice(1)));
+    const ext = path.extname(req.path).toLowerCase();
+    const cc = ext === ".png" ? "public, max-age=86400" : "no-cache";
+    return sendAsset(req, res, path.join(ROOT, req.path.slice(1)), cc);
   }
   if (path.extname(req.path) && req.path !== "/") {
     return res.status(404).send("Not found");
   }
-  return res.sendFile(path.join(ROOT, "index.html"));
+  return sendAsset(req, res, path.join(ROOT, "index.html"), "no-cache");
 });
 
 app.listen(PORT, HOST, () => {
