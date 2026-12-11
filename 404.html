@@ -380,10 +380,12 @@ h3{font-size:13px;font-weight:700;color:var(--sub);margin:18px 0 8px;letter-spac
 .quote{border-left:3px solid var(--ac);padding:4px 0 4px 12px;margin:8px 0;font-size:14px;white-space:pre-wrap;word-break:break-word;color:var(--tx)}
 
 /* Stars & Posters */
-.star{position:relative;display:inline-block;width:1.15em;color:var(--gy);font-size:20px;line-height:1}
+.stars-row{display:inline-flex;align-items:center;gap:2px;vertical-align:middle;line-height:0}
+.star{position:relative;display:inline-block;width:1em;height:1em;color:rgba(128,138,152,.28);font-size:20px;line-height:1;flex:none}
 .star.lg{font-size:38px}
-.star i{position:absolute;left:0;top:0;overflow:hidden;color:var(--warn);font-style:normal;white-space:nowrap}
-.star b{position:absolute;top:0;height:100%;width:50%;cursor:pointer}
+.star svg{display:block;width:1em;height:1em;max-width:none;flex:none}
+.star i{position:absolute;left:0;top:0;height:100%;overflow:hidden;color:var(--warn);pointer-events:none}
+.star b{position:absolute;top:0;height:100%;width:50%;cursor:pointer;z-index:2}
 .poster{width:64px;height:92px;object-fit:cover;border-radius:10px;background:var(--gy);flex:none;box-shadow:var(--sh)}
 
 /* Calendar (Borderless Unified & Viewport-Locked) */
@@ -566,6 +568,7 @@ input.sub-inp:focus{border:0!important;border-bottom:2px solid var(--sub-c,var(-
 .wf-log-row input[type=text]{flex:1;min-width:0;padding:6px 8px;font-size:12.5px}
 .wf-rate{display:flex;align-items:center;justify-content:center;gap:8px;padding:4px 0}
 .wf-rate .star.lg{font-size:30px}
+.wf-rate .stars-row{gap:4px}
 input[type=checkbox]{flex:none;min-width:20px;width:20px;height:20px;padding:0;margin-top:2px;accent-color:var(--ac)}
 
 /* Bookmarks & Folders */
@@ -1818,11 +1821,12 @@ function askConfirm(msg,onOk,okTxt,onCancel){
  document.body.appendChild(ov);
 }
 function delBtn(id){return btn("삭제",function(){askConfirm("삭제할까요?",function(){del(id);});});}
+var STAR_SVG='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2l2.92 5.92 6.53.95-4.72 4.6 1.11 6.51L12 17.1l-5.84 3.08 1.11-6.51-4.72-4.6 6.53-.95L12 2.2z"/></svg>';
 function stars(n,onset,big){
- var s=$("span",{style:"white-space:nowrap"});
+ var s=$("span",{class:"stars-row"});
  for(var i=1;i<=5;i++)(function(i){
   var w=n>=i?"100%":n>=i-0.5?"50%":"0";
-  s.appendChild($("span",{class:"star"+(big?" lg":"")},"☆",$("i",{textContent:"★",style:"width:"+w}),
+  s.appendChild($("span",{class:"star"+(big?" lg":""),innerHTML:STAR_SVG+'<i style="width:'+w+'">'+STAR_SVG+'</i>'},
    onset?$("b",{style:"left:0",on:{click:function(){onset(n===i-0.5?0:i-0.5);}}}):null,
    onset?$("b",{style:"left:50%",on:{click:function(){onset(n===i?0:i);}}}):null));
  })(i);
