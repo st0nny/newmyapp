@@ -95,7 +95,7 @@ self.addEventListener("fetch", (e) => {
 
   // Never intercept API calls or Firebase dynamic Auth/Firestore endpoints
   if (u.origin === location.origin) {
-    if (u.pathname.indexOf("/api/") >= 0 || u.pathname.indexOf("/widget/") >= 0) return;
+    if (u.pathname.indexOf("/api/") >= 0) return;
     const isNav = e.request.mode === "navigate";
     swr(e, APP_CACHE, isNav);
     return;
@@ -105,6 +105,7 @@ self.addEventListener("fetch", (e) => {
   const isCdnAsset =
     (host === "www.gstatic.com" && u.pathname.indexOf("/firebasejs/") >= 0) ||
     host === "cdn.jsdelivr.net" ||
+    host === "cdnjs.cloudflare.com" ||
     host === "fonts.googleapis.com" ||
     host === "fonts.gstatic.com";
 

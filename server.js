@@ -16,9 +16,6 @@ const PUBLIC_FILES = new Set([
   "/sw.js",
   "/icon-192.png",
   "/icon-512.png",
-  "/widget/today.html",
-  "/widget/calendar.html",
-  "/widget/status.html",
 ]);
 
 const MIME_TYPES = {
