@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Today Todo Widget</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #141416; color: #f4f4f5;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none; cursor: pointer;
+    }
+    body.transparent { background: transparent; }
+    .container {
+      width: 100%; height: 100%;
+      padding: 12px 14px;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 8px; flex-shrink: 0;
+    }
+    .date { font-size: 13px; font-weight: 700; letter-spacing: -0.3px; color: #ffffff; }
+    .badge {
+      font-size: 11px; font-weight: 600;
+      padding: 2px 7px; border-radius: 999px;
+      background: rgba(99, 102, 241, 0.22); color: #a5b4fc;
+    }
+    .list {
+      flex: 1; display: flex; flex-direction: column; gap: 6px;
+      overflow: hidden;
+    }
+    .item {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 12.5px; line-height: 1.25;
+    }
+    .check {
+      width: 14px; height: 14px; border-radius: 4px; flex-shrink: 0;
+      border: 1.5px solid #52525b;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 700;
+    }
+    .item.done .check {
+      background: #6366f1; border-color: #6366f1; color: #fff;
+    }
+    .text {
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      color: #e4e4e7;
+    }
+    .item.done .text {
+      color: #71717a; text-decoration: line-through;
+    }
+    .footer {
+      font-size: 11px; color: #a1a1aa; text-align: right;
+      margin-top: 4px; flex-shrink: 0;
+    }
+    .empty {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      font-size: 12px; color: #71717a;
+    }
+  </style>
+</head>
+<body>
+  <div class="container" id="app">
+    <div class="header">
+      <span class="date" id="date-label">--.-- (-)</span>
+      <span class="badge" id="count-badge">0/0</span>
+    </div>
+    <div class="list" id="todo-list">
+      <div class="empty">불러오는 중...</div>
+    </div>
+    <div class="footer" id="more-label" style="display:none;"></div>
+  </div>
+
+  <script>
+    const CONFIG = {
+      PROJECT_ID: "YOUR_FIREBASE_PROJECT_ID",
+      APP_TODO_URL: "https://YOUR_ID.github.io/YOUR_REPO/?tab=todo",
+      MAX_ITEMS: 5
+    };
+
+    const params = new URLSearchParams(location.search);
+    const token = params.get("t");
+    if (params.get("bg") === "transparent") document.body.classList.add("transparent");
+
+    document.body.addEventListener("click", () => {
+      location.href = CONFIG.APP_TODO_URL;
+    });
+
+    function parseFsValue(v) {
+      if (!v) return null;
+      if ("stringValue" in v) return v.stringValue;
+      if ("booleanValue" in v) return v.booleanValue;
+      if ("integerValue" in v) return Number(v.integerValue);
+      if ("doubleValue" in v) return Number(v.doubleValue);
+      if ("arrayValue" in v) return (v.arrayValue.values || []).map(parseFsValue);
+      if ("mapValue" in v) {
+        const obj = {};
+        for (const [k, val] of Object.entries(v.mapValue.fields || {})) {
+          obj[k] = parseFsValue(val);
+        }
+        return obj;
+      }
+      return null;
+    }
+
+    function formatTodayKST() {
+      const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Seoul" }));
+      const days = ["일", "월", "화", "수", "목", "금", "토"];
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      return `${m}.${d} (${days[now.getDay()]})`;
+    }
+
+    async function init() {
+      document.getElementById("date-label").textContent = formatTodayKST();
+      const listEl = document.getElementById("todo-list");
+      const badgeEl = document.getElementById("count-badge");
+      const moreEl = document.getElementById("more-label");
+
+      if (!token) {
+        listEl.innerHTML = `<div class="empty">토큰(?t=)이 필요합니다</div>`;
+        return;
+      }
+
+      try {
+        const url = `https://firestore.googleapis.com/v1/projects/${CONFIG.PROJECT_ID}/databases/(default)/documents/widget_public/${encodeURIComponent(token)}`;
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error("Fetch failed");
+        const json = await res.json();
+        const data = parseFsValue({ mapValue: { fields: json.fields || {} } }) || {};
+        const todos = Array.isArray(data.todayTodos) ? data.todayTodos : [];
+
+        const doneCount = todos.filter(t => t.done).length;
+        badgeEl.textContent = `${doneCount}/${todos.length}`;
+
+        if (todos.length === 0) {
+          listEl.innerHTML = `<div class="empty">오늘 등록된 할 일이 없습니다</div>`;
+          return;
+        }
+
+        // 미완료 상단 정렬
+        const sorted = [...todos].sort((a, b) => Number(Boolean(a.done)) - Number(Boolean(b.done)));
+        const visible = sorted.slice(0, CONFIG.MAX_ITEMS);
+
+        listEl.innerHTML = visible.map(item => `
+          <div class="item ${item.done ? "done" : ""}">
+            <div class="check">${item.done ? "✓" : ""}</div>
+            <div class="text">${escapeHtml(item.text || "")}</div>
+          </div>
+        `).join("");
+
+        if (sorted.length > CONFIG.MAX_ITEMS) {
+          moreEl.style.display = "block";
+          moreEl.textContent = `+${sorted.length - CONFIG.MAX_ITEMS}개 더보기`;
+        }
+      } catch (e) {
+        listEl.innerHTML = `<div class="empty">데이터 로드 실패</div>`;
+      }
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    init();
+  </script>
+</body>
+</html>
