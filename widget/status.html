@@ -82,8 +82,10 @@
 
   <script>
     const CONFIG = {
-      PROJECT_ID: "YOUR_FIREBASE_PROJECT_ID",
-      APP_HOME_URL: "https://YOUR_ID.github.io/YOUR_REPO/",
+      PROJECT_ID: "myapp-80b2a",
+      APP_HOME_URL: location.protocol.startsWith("http")
+        ? new URL("../", location.href).href
+        : "https://st0nny.github.io/powerHOME/",
       // Firestore에 값이 없을 때 사용할 기본값 (서울 기준, 입대일/전역일 수정)
       DEFAULT_LAT: 37.5665,
       DEFAULT_LON: 126.9780,

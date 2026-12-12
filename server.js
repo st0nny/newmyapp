@@ -16,6 +16,9 @@ const PUBLIC_FILES = new Set([
   "/sw.js",
   "/icon-192.png",
   "/icon-512.png",
+  "/widget/today.html",
+  "/widget/calendar.html",
+  "/widget/status.html",
 ]);
 
 const MIME_TYPES = {
@@ -75,7 +78,17 @@ app.get("/config.js", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Vary", "Accept-Encoding");
   if (!process.env.FIREBASE_API_KEY) {
-    return sendAsset(req, res, path.join(ROOT, "config.js"), "no-store");
+    if (!process.env.WIDGET_TOKEN) {
+      return sendAsset(req, res, path.join(ROOT, "config.js"), "no-store");
+    }
+    const rawCfg = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
+    const patched = `${rawCfg}\nwindow.__APP_CONFIG__ = Object.assign({}, window.__APP_CONFIG__ || {}, { widgetToken: ${JSON.stringify(process.env.WIDGET_TOKEN)} });\n`;
+    res.setHeader("Content-Type", "application/javascript; charset=UTF-8");
+    if (acceptsGzip(req)) {
+      res.setHeader("Content-Encoding", "gzip");
+      return res.send(zlib.gzipSync(patched));
+    }
+    return res.send(patched);
   }
   const cfg = {
     firebase: {
@@ -88,6 +101,7 @@ app.get("/config.js", (req, res) => {
     vapidKey: process.env.FIREBASE_VAPID_KEY || "",
     hasTmdb: Boolean(process.env.TMDB_API_KEY),
     hasKakao: Boolean(process.env.KAKAO_REST_API_KEY),
+    widgetToken: process.env.WIDGET_TOKEN || "",
   };
   const body = `window.__APP_CONFIG__=${JSON.stringify(cfg)};`;
   res.setHeader("Content-Type", "application/javascript; charset=UTF-8");

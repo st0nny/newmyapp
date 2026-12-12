@@ -88,8 +88,10 @@
 
   <script>
     const CONFIG = {
-      PROJECT_ID: "YOUR_FIREBASE_PROJECT_ID",
-      APP_TODO_URL: "https://YOUR_ID.github.io/YOUR_REPO/?tab=todo",
+      PROJECT_ID: "myapp-80b2a",
+      APP_TODO_URL: location.protocol.startsWith("http")
+        ? new URL("../todo", location.href).href
+        : "https://st0nny.github.io/powerHOME/todo",
       MAX_PER_DAY: 3
     };
 

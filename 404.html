@@ -1557,6 +1557,7 @@ var APP_CFG=window.__APP_CONFIG__||{};
 var FIREBASE_CONFIG=APP_CFG.firebase||{};
 var VAPID_KEY=APP_CFG.vapidKey||"";
 var API_BASE=(APP_CFG.apiBase||"").replace(/\/+$/,"");
+var WIDGET_TOKEN=String(APP_CFG.widgetToken||APP_CFG.WIDGET_TOKEN||"").trim();
 function apiUrl(p){return API_BASE?(API_BASE+"/"+p.replace(/^\/+/,"")):p;}
 var user=null,auth=null,fdb=null,swr=null;
 var BOOT_USER_KEY="ph_boot_user",BOOT_DB_NAME="powerhome_boot_db",BOOT_STORE="snapshots";
@@ -1634,11 +1635,64 @@ function cleanDoc(o){
  }
  return o;
 }
+var _widgetSyncTimer=null,_widgetInitSynced=false;
+function kstTodayInfo(){
+ var parts={};
+ try{
+  new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).forEach(function(p){parts[p.type]=p.value;});
+ }catch(e){}
+ if(!parts.year||!parts.month||!parts.day){
+  var d=new Date(Date.now()+9*3600000);
+  return {year:d.getUTCFullYear(),month:d.getUTCMonth()+1,day:d.getUTCDate(),todayStr:d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate())};
+ }
+ return {year:+parts.year,month:+parts.month,day:+parts.day,todayStr:parts.year+"-"+parts.month+"-"+parts.day};
+}
+function syncWidgetPublic(){
+ if(!WIDGET_TOKEN||!fdb||!user||user.uid==="local"||user._cached)return Promise.resolve();
+ var kst=kstTodayInfo();
+ var todayStr=kst.todayStr,y=kst.year,m=kst.month;
+ var dim=new Date(y,m,0).getDate();
+ var todos=items.filter(function(x){return x&&x.kind==="todo";});
+ var todayTodos=todos.filter(function(x){return todoOnDate(x,todayStr);}).sort(function(a,b){return cmpTodoCal(a,b,todayStr);}).map(function(x){
+  return {id:x.id||"",text:x.text||"",done:tst(x)==="done"};
+ });
+ var monthlyTodos={};
+ for(var d=1;d<=dim;d++){
+  var dk=y+"-"+pad(m)+"-"+pad(d);
+  var dayList=todos.filter(function(x){return todoOnDate(x,dk);}).sort(function(a,b){return cmpTodoCal(a,b,dk);});
+  monthlyTodos[dk]=dayList.map(function(x){
+   return {text:x.text||"",done:tst(x)==="done"};
+  });
+ }
+ var milCfg=typeof getMilCfg==="function"?getMilCfg():null;
+ var loc=typeof wxLocSync==="function"?wxLocSync():WX_PRESETS[0];
+ var payload={
+  todayTodos:todayTodos,
+  monthlyTodos:monthlyTodos,
+  service:{
+   startDate:(milCfg&&milCfg.enlist)||"",
+   endDate:(milCfg&&milCfg.discharge)||""
+  },
+  weather:{
+   lat:loc&&loc.lat!=null?+loc.lat:37.5665,
+   lon:loc&&loc.lon!=null?+loc.lon:126.978,
+   city:(loc&&loc.name)||"서울"
+  },
+  updatedAt:new Date().toISOString()
+ };
+ return fdb.collection("widget_public").doc(WIDGET_TOKEN).set(payload,{merge:true}).catch(function(){});
+}
+function scheduleWidgetSync(){
+ if(!WIDGET_TOKEN||!fdb||!user||user.uid==="local"||user._cached)return;
+ clearTimeout(_widgetSyncTimer);
+ _widgetSyncTimer=setTimeout(function(){syncWidgetPublic();},300);
+}
 function saveQuiet(it){
  var clean=cleanDoc(it);
  var i=items.findIndex(function(x){return x.id===clean.id;});if(i<0)items.unshift(clean);else items[i]=clean;
  if(store){try{store.doc(clean.id).set(clean).catch(function(){setStatus("저장 실패");});}catch(e){setStatus("저장 실패");}}
  else if(user&&user._cached){queueWrite("set",clean);}
+ if(clean&&(clean.kind==="todo"||clean.kind==="mil_cfg"||clean.id==="mil_cfg"))scheduleWidgetSync();
  scheduleBootCache();
 }
 function save(it){
@@ -1646,9 +1700,11 @@ function save(it){
  render();
 }
 function del(id){
+ var prev=items.filter(function(x){return x.id===id;})[0];
  items=items.filter(function(x){return x.id!==id;});
  if(store)store.doc(id).delete().catch(function(){});
  else if(user&&user._cached){queueWrite("del",id);}
+ if(prev&&(prev.kind==="todo"||prev.kind==="mil_cfg"||prev.id==="mil_cfg"))scheduleWidgetSync();
  scheduleBootCache();
  render();
 }
@@ -1729,6 +1785,7 @@ function init(){
   bootResolved=true;bootRendered=true;
   user=u;
   if(!u){
+   _widgetInitSynced=false;
    try{localStorage.removeItem(BOOT_USER_KEY);}catch(e){}
    pendingWrites=[];store=null;items=[];
    refreshNetStatus();render();return;
@@ -1740,6 +1797,7 @@ function init(){
   store.onSnapshot(function(sn){
    items=sn.docs.map(function(d){return d.data();}).sort(function(a,b){return (b.created||0)-(a.created||0);});
    scheduleBootCache();
+   if(!_widgetInitSynced){_widgetInitSynced=true;scheduleWidgetSync();}
    var fa=document.activeElement;if(!_todoDragging&&!(fa&&(fa.form||(fa.classList&&fa.classList.contains("qi"))||(fa.closest&&fa.closest(".sheet"))))&&!(formDirty&&document.querySelector(".sheet form")))render();afterLoad();
   },function(err){
    if(err&&err.code==="permission-denied")setStatus("권한 오류 (보안 규칙 확인)");
@@ -1857,9 +1915,16 @@ function saveMany(arr){
    else if(user&&user._cached){queueWrite("set",it);}
   });
  }
+ if(cleaned.some(function(it){return it&&(it.kind==="todo"||it.kind==="mil_cfg"||it.id==="mil_cfg");}))scheduleWidgetSync();
  scheduleBootCache();render();
 }
-function delMany(ids){items=items.filter(function(x){return ids.indexOf(x.id)<0;});ids.forEach(function(id){if(store)store.doc(id).delete().catch(function(){});else if(user&&user._cached){queueWrite("del",id);}});scheduleBootCache();render();}
+function delMany(ids){
+ var hadRel=items.some(function(x){return ids.indexOf(x.id)>=0&&(x.kind==="todo"||x.kind==="mil_cfg"||x.id==="mil_cfg");});
+ items=items.filter(function(x){return ids.indexOf(x.id)<0;});
+ ids.forEach(function(id){if(store)store.doc(id).delete().catch(function(){});else if(user&&user._cached){queueWrite("del",id);}});
+ if(hadRel)scheduleWidgetSync();
+ scheduleBootCache();render();
+}
 function push(m){cfgOpen=false;stack.push(m);render();}
 function pop(){var top=stack[stack.length-1];if(top&&top._onClose){try{top._onClose();}catch(z){}}stack.pop();render();}
 function finish(o){stack.pop();save(o);}
@@ -3676,6 +3741,9 @@ function applyRoute(){
  }
  var rel=location.href.split("#")[0].split("?")[0].slice(BASE.length).replace(/\/+$/,"").replace(/\/?(index|404)\.html$/,""),seg=rel.split("/"),sub=seg[1]||"",sub2=seg[2]||"";
  page="home";
+ if(!seg[0]){
+  try{var sp=new URLSearchParams(location.search),tb=sp.get("tab");if(tb==="todo"){page="todo";tv="할 일";}}catch(e){}
+ }
  if(seg[0]==="todo"){page="todo";tv=sub==="box"?"보관함":sub==="search"?"검색":sub==="settings"?"설정":"할 일";}
  else if(seg[0]==="watched"){page="media";ms.view=sub==="library"?"보관함":sub==="search"?"검색":sub==="settings"?"설정":"캘린더";}
  else if(seg[0]==="bookmark"){
@@ -4978,6 +5046,7 @@ function applyRestoredPrefs(prefs){
  }
  if(prefs.wxloc&&prefs.wxloc.lat!=null&&prefs.wxloc.lon!=null&&prefs.wxloc.name){
   try{localStorage.setItem("wxloc",JSON.stringify(prefs.wxloc));localStorage.removeItem(WX_CACHE_KEY);}catch(e){}
+  scheduleWidgetSync();
  }
  if(["메모순","별점높은순","읽은순","가나다순"].indexOf(prefs.qtSort)>=0){
   qtSort=prefs.qtSort;
@@ -5016,7 +5085,7 @@ function restoreAllBackup(file){
     }
     idx=end;
     if(idx<cleaned.length){setTimeout(step,20);}
-    else{scheduleBootCache();render();toast(cleaned.length+"개 항목을 복원했어요");}
+    else{scheduleWidgetSync();scheduleBootCache();render();toast(cleaned.length+"개 항목을 복원했어요");}
    })();
   },"복원");
  });
@@ -5112,6 +5181,7 @@ function wxWriteCache(L,h,d,utcOff){
 function wxSaveLoc(o){
  try{localStorage.setItem("wxloc",JSON.stringify(o));localStorage.removeItem(WX_CACHE_KEY);}catch(e){}
  wxData=null;wxErr="";wxLoad(true);
+ scheduleWidgetSync();
 }
 function wxlocSheet(){
  var inp=$("input",{placeholder:"도시·지역 검색 (예: 강남구, 춘천, 도쿄)"}),res=$("div",{class:"chips",style:"margin-top:8px"}),st=$("div",{class:"s",style:"margin-top:6px"});
