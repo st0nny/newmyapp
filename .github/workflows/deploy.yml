@@ -1,0 +1,63 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Inject config.js secrets
+        env:
+          WIDGET_TOKEN: ${{ secrets.WIDGET_TOKEN }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_VAPID_KEY: ${{ secrets.FIREBASE_VAPID_KEY }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const vm = require("vm");
+            const ctx = { window: {} };
+            try { vm.runInNewContext(fs.readFileSync("config.js", "utf8"), ctx); } catch (_) {}
+            const base = ctx.window.__APP_CONFIG__ || {};
+            const fb = Object.assign({}, base.firebase || {});
+            if (process.env.FIREBASE_API_KEY) fb.apiKey = process.env.FIREBASE_API_KEY;
+            if (process.env.FIREBASE_AUTH_DOMAIN) fb.authDomain = process.env.FIREBASE_AUTH_DOMAIN;
+            if (process.env.FIREBASE_PROJECT_ID) fb.projectId = process.env.FIREBASE_PROJECT_ID;
+            if (process.env.FIREBASE_MESSAGING_SENDER_ID) fb.messagingSenderId = process.env.FIREBASE_MESSAGING_SENDER_ID;
+            if (process.env.FIREBASE_APP_ID) fb.appId = process.env.FIREBASE_APP_ID;
+            const cfg = {
+              firebase: fb,
+              vapidKey: process.env.FIREBASE_VAPID_KEY || base.vapidKey || "",
+              apiBase: base.apiBase || "",
+              widgetToken: process.env.WIDGET_TOKEN || base.widgetToken || ""
+            };
+            fs.writeFileSync("config.js", "window.__APP_CONFIG__ = " + JSON.stringify(cfg, null, 2) + ";\n");
+          '
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: "."
+      - id: deployment
+        uses: actions/deploy-pages@v4

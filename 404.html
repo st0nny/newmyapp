@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<script>(function(){var p=location.pathname.replace(/\/(todo|watched|bookmark|military|quotes|days|fanfic)(\/[^\/]*)?\/?$/,"/").replace(/(index|404)\.html$/,"");document.write('<base href="'+location.origin+p+'">');})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>powerHOME</title>
+<meta name="description" content="개인 대시보드 PWA — 할 일, 시청기록, 북마크, 군 복무, 독서 문구, 디데이 관리">
+<meta property="og:title" content="powerHOME">
+<meta property="og:description" content="개인 대시보드 PWA — 할 일, 시청기록, 북마크, 군 복무, 독서 문구, 디데이 관리">
+<script src="config.js"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#f2f4f6">
+<link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://image.tmdb.org">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap" media="print" onload="this.media='all'">
+<noscript>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap">
+</noscript>
+<script>
+(function(){
+  var t=localStorage.getItem("theme");
+  if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);
+  var isDark=t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches);
+  var m=document.querySelector('meta[name="theme-color"]');
+  if(m)m.content=isDark?"#0b0c10":"#f2f4f6";
+})();
+</script>
+<script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<link rel="stylesheet" href="style.css?v=16">
+</head>
+<body>
+<div class="wrap">
+<header id="hd"></header>
+<div id="view"></div>
+<nav id="bbar" class="bbar-dock" style="display:none"></nav>
+</div>
+<script src="app-1-core.js?v=10"></script>
+<script src="app-2-ui.js?v=15"></script>
+<script src="app-3-records.js?v=5"></script>
+<script src="app-4-todo.js?v=5"></script>
+<script src="app-5-settings.js?v=7"></script>
+<script src="app-6-military.js?v=3"></script>
+<script src="app-7-quotes-days.js?v=6"></script>
+<script src="app-8-fanfic.js?v=22"></script>
+<script src="app-9-boot.js?v=2"></script>
+</body>
+</html>
