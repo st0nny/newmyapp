@@ -82,9 +82,20 @@ class MainActivity : AppCompatActivity() {
         cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
     }
 
+    private var notifPermRequestTime = 0L
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { }
+    ) { granted ->
+        val elapsed = System.currentTimeMillis() - notifPermRequestTime
+        if (!granted && elapsed < 350L && notifPermRequestTime > 0L) {
+            openNotificationSettings()
+        }
+        val isGranted = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        webView.evaluateJavascript(
+            "window.__phNative && window.__phNative.onNotifPermissionResult && window.__phNative.onNotifPermissionResult($isGranted);",
+            null
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,7 +109,7 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-            insets
+            WindowInsetsCompat.CONSUMED
         }
 
         val initialDark = io.github.st0nny.powerhome.widgets.WidgetTheme.isDark(this, prefs.getThemeMode())
@@ -107,7 +118,11 @@ class MainActivity : AppCompatActivity() {
         bridge = WebAppBridge(
             context = this,
             onThemeSync = { isDark -> applySystemBarsTheme(isDark) },
-            onGoogleSignIn = { launchGoogleSignIn() }
+            onGoogleSignIn = { launchGoogleSignIn() },
+            onRequestNotifPerm = { requestNotificationPermissionFromWeb() },
+            onOpenNotifSettings = { openNotificationSettings() },
+            onOpenExactAlarmSettings = { openExactAlarmSettings() },
+            onEvalJs = { js -> webView.evaluateJavascript(js, null) }
         )
 
         setupWebView()
@@ -299,7 +314,45 @@ class MainActivity : AppCompatActivity() {
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
+                notifPermRequestTime = System.currentTimeMillis()
                 notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    fun requestNotificationPermissionFromWeb() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifPermRequestTime = System.currentTimeMillis()
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            openNotificationSettings()
+        }
+    }
+
+    fun openNotificationSettings() {
+        try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun openExactAlarmSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
             }
         }
     }

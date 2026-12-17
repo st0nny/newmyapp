@@ -1,7 +1,10 @@
 package io.github.st0nny.powerhome.bridge
 
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -12,6 +15,10 @@ import android.os.VibratorManager
 import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.JavascriptInterface
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import io.github.st0nny.powerhome.MainActivity
+import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.alarms.AlarmScheduler
 import io.github.st0nny.powerhome.data.AppPrefs
 import io.github.st0nny.powerhome.model.AlarmSpec
@@ -19,12 +26,23 @@ import io.github.st0nny.powerhome.model.SnapshotData
 import io.github.st0nny.powerhome.widgets.DdayImageCache
 import io.github.st0nny.powerhome.widgets.DdayWidgetProvider
 import io.github.st0nny.powerhome.widgets.WidgetUpdater
+import org.json.JSONObject
+import java.io.BufferedReader
 import java.io.File
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import kotlin.concurrent.thread
 
 class WebAppBridge(
     private val context: Context,
     private val onThemeSync: (Boolean) -> Unit,
-    private val onGoogleSignIn: () -> Unit
+    private val onGoogleSignIn: () -> Unit,
+    private val onRequestNotifPerm: () -> Unit = {},
+    private val onOpenNotifSettings: () -> Unit = {},
+    private val onOpenExactAlarmSettings: () -> Unit = {},
+    private val onEvalJs: (String) -> Unit = {}
 ) {
     private val prefs = AppPrefs(context)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -101,6 +119,63 @@ class WebAppBridge(
     }
 
     @JavascriptInterface
+    fun hasNotificationPermission(): Boolean {
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    @JavascriptInterface
+    fun requestNotificationPermission() {
+        mainHandler.post { onRequestNotifPerm() }
+    }
+
+    @JavascriptInterface
+    fun openNotificationSettings() {
+        mainHandler.post { onOpenNotifSettings() }
+    }
+
+    @JavascriptInterface
+    fun openExactAlarmSettings() {
+        mainHandler.post { onOpenExactAlarmSettings() }
+    }
+
+    @JavascriptInterface
+    fun sendTestNotification(): Boolean {
+        AlarmScheduler.ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+        val pi = PendingIntent.getActivity(
+            context,
+            9999,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = NotificationCompat.Builder(context, AlarmScheduler.CHANNEL_TODO)
+            .setSmallIcon(R.drawable.ic_stat_powerhome)
+            .setContentTitle("powerHOME 테스트 알림")
+            .setContentText("알림이 정상적으로 동작하고 있어요.")
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        nm.notify(9999, n)
+        return true
+    }
+
+    @JavascriptInterface
+    fun fetchPageThumbnailAsync(reqId: String, rawUrl: String) {
+        if (reqId.isBlank() || rawUrl.isBlank()) return
+        thread(isDaemon = true) {
+            val thumb = extractHeadThumbnail(rawUrl)
+            mainHandler.post {
+                val safeReq = JSONObject.quote(reqId)
+                val safeThumb = if (thumb != null) JSONObject.quote(thumb) else "null"
+                onEvalJs("window.__phNative && window.__phNative.onThumbResult && window.__phNative.onThumbResult($safeReq, $safeThumb);")
+            }
+        }
+    }
+
+    @JavascriptInterface
     fun hasExactAlarms(): Boolean {
         return AlarmScheduler.canScheduleExact(context)
     }
@@ -120,6 +195,112 @@ class WebAppBridge(
     }
 
     companion object {
+        private fun extractHeadThumbnail(rawUrl: String): String? {
+            var currentUrl = rawUrl.trim()
+            if (!currentUrl.startsWith("http://", ignoreCase = true) &&
+                !currentUrl.startsWith("https://", ignoreCase = true)
+            ) {
+                currentUrl = "https://$currentUrl"
+            }
+
+            var conn: HttpURLConnection? = null
+            var redirectCount = 0
+            while (redirectCount < 5) {
+                try {
+                    val url = URL(currentUrl)
+                    conn = (url.openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 7000
+                        readTimeout = 7000
+                        setRequestProperty(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+                        )
+                        setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    }
+                    val code = conn.responseCode
+                    if (code in 301..308) {
+                        val loc = conn.getHeaderField("Location") ?: break
+                        currentUrl = resolveUrl(currentUrl, loc)
+                        conn.disconnect()
+                        redirectCount++
+                        continue
+                    }
+                    if (code !in 200..299) {
+                        conn.disconnect()
+                        return null
+                    }
+                    break
+                } catch (_: Exception) {
+                    conn?.disconnect()
+                    return null
+                }
+            }
+
+            val activeConn = conn ?: return null
+            val htmlChunk = StringBuilder()
+            try {
+                val reader = BufferedReader(InputStreamReader(activeConn.inputStream, Charsets.UTF_8))
+                val buffer = CharArray(4096)
+                var bytesReadTotal = 0
+                while (bytesReadTotal < 200_000) {
+                    val read = reader.read(buffer)
+                    if (read == -1) break
+                    htmlChunk.append(buffer, 0, read)
+                    bytesReadTotal += read
+                    if (htmlChunk.contains("</head>", ignoreCase = true) || htmlChunk.contains("<body", ignoreCase = true)) {
+                        break
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                activeConn.disconnect()
+            }
+
+            val html = htmlChunk.toString()
+            val patterns = listOf(
+                Regex("""<meta[^>]+property=["']og:image:secure_url["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image:secure_url["']""", RegexOption.IGNORE_CASE),
+                Regex("""<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']""", RegexOption.IGNORE_CASE),
+                Regex("""<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image["']""", RegexOption.IGNORE_CASE),
+                Regex("""<meta[^>]+itemprop=["']image["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""<link[^>]+rel=["']apple-touch-icon["'][^>]+href=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            )
+
+            for (p in patterns) {
+                val m = p.find(html)
+                if (m != null) {
+                    val rawFound = unescapeHtml(m.groupValues[1].trim())
+                    if (rawFound.isNotBlank()) {
+                        return resolveUrl(currentUrl, rawFound)
+                    }
+                }
+            }
+            return null
+        }
+
+        private fun resolveUrl(baseUrl: String, relOrAbs: String): String {
+            return try {
+                val base = URI(baseUrl)
+                base.resolve(relOrAbs).toString()
+            } catch (_: Exception) {
+                if (relOrAbs.startsWith("//")) "https:$relOrAbs" else relOrAbs
+            }
+        }
+
+        private fun unescapeHtml(input: String): String {
+            return input
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'")
+                .replace("&#39;", "'")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+        }
+
         private fun sanitizeFileName(raw: String): String {
             val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()
             return base.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "powerhome-backup.json" }

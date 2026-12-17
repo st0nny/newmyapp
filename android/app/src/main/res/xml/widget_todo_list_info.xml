@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:configure="io.github.st0nny.powerhome.widgets.WidgetConfigActivity"
     android:description="@string/widget_todo_list_desc"
     android:initialLayout="@layout/widget_todo_list"
     android:minWidth="130dp"
@@ -11,5 +10,5 @@
     android:targetCellWidth="2"
     android:targetCellHeight="2"
     android:updatePeriodMillis="1800000"
-    android:widgetCategory="home_screen"
-    android:widgetFeatures="reconfigurable" />
+    android:widgetCategory="home_screen" />
+
