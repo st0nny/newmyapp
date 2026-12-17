@@ -1,68 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/todo_list_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_card_bg"
-    android:orientation="vertical"
-    android:padding="12dp">
+    android:layout_height="match_parent">
+
+    <!-- 개별 배경색(흰/검) 및 투명도 적용 레이어 -->
+    <ImageView
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_card_bg" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingBottom="6dp">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/todo_list_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="할 일"
+                android:textColor="@color/ph_tx"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/todo_list_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:textColor="@color/ph_sub"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/todo_list_add"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/widget_btn_bg"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="+"
+                android:textColor="@color/ph_ac"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- wrap_content로 설정해 항목 아래 빈 공간 클릭이 todo_list_root로 전달되도록 함 -->
+        <ListView
+            android:id="@+id/todo_list_lv"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="0dp"
+            android:scrollbars="none" />
 
         <TextView
-            android:id="@+id/todo_list_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:id="@+id/todo_list_empty"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
             android:layout_weight="1"
-            android:text="할 일"
-            android:textColor="@color/ph_tx"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/todo_list_count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:gravity="center"
+            android:text="어제 · 오늘 · 내일 할 일 없음"
             android:textColor="@color/ph_sub"
             android:textSize="12sp"
-            android:textStyle="bold" />
+            android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/todo_list_add"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
-            android:background="@drawable/widget_btn_bg"
-            android:gravity="center"
-            android:text="+"
-            android:textColor="@color/ph_ac"
-            android:textSize="16sp"
-            android:textStyle="bold" />
     </LinearLayout>
-
-    <ListView
-        android:id="@+id/todo_list_lv"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:divider="@android:color/transparent"
-        android:dividerHeight="0dp"
-        android:scrollbars="none" />
-
-    <TextView
-        android:id="@+id/todo_list_empty"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:gravity="center"
-        android:text="어제 · 오늘 · 내일 할 일 없음"
-        android:textColor="@color/ph_sub"
-        android:textSize="12sp"
-        android:visibility="gone" />
-
-</LinearLayout>
+</FrameLayout>
