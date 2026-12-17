@@ -14,14 +14,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.11.1"
+          cache-provider: "basic"
 
       - name: Accept Android SDK Licenses
         run: |
@@ -36,12 +37,29 @@ jobs:
 
       - name: Print Debug Keystore Fingerprints
         run: |
-          if [ -f "$HOME/.android/debug.keystore" ]; then
-            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ] && [ -f "$APK_PATH" ]; then
+            CERT_OUT="$("$APKSIGNER" verify --print-certs "$APK_PATH" || true)"
+            RAW_SHA1="$(printf '%s\n' "$CERT_OUT" | sed -n 's/.*SHA-1 digest: \([0-9a-fA-F]*\).*/\1/p' | head -n 1 | tr 'a-f' 'A-F' | sed 's/\(..\)/\1:/g; s/:$//')"
+            RAW_SHA256="$(printf '%s\n' "$CERT_OUT" | sed -n 's/.*SHA-256 digest: \([0-9a-fA-F]*\).*/\1/p' | head -n 1 | tr 'a-f' 'A-F' | sed 's/\(..\)/\1:/g; s/:$//')"
+            echo "SHA1: ${RAW_SHA1}"
+            echo "SHA256: ${RAW_SHA256}"
+            if [ -n "$RAW_SHA1" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### Debug APK Certificate"
+                echo "- **SHA-1**: \`${RAW_SHA1}\`"
+                echo "- **SHA-256**: \`${RAW_SHA256}\`"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          KS="$(find "$HOME" -maxdepth 4 -name "debug.keystore" 2>/dev/null | head -n 1)"
+          if [ -n "$KS" ] && [ -f "$KS" ]; then
+            keytool -list -v -keystore "$KS" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
           fi
 
       - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: powerHOME-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
@@ -65,7 +83,7 @@ jobs:
 
       - name: Upload Release APK
         if: env.HAS_RELEASE_APK == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: powerHOME-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
