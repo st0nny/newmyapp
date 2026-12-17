@@ -27,17 +27,17 @@
 </noscript>
 <script>
 (function(){
-  var t=localStorage.getItem("theme");
-  if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);
-  var isDark=t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches);
-  var m=document.querySelector('meta[name="theme-color"]');
-  if(m)m.content=isDark?"#0b0c10":"#f2f4f6";
+ var t=localStorage.getItem("theme");
+ if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t);
+ var isDark=t==="dark"||(!t&&matchMedia("(prefers-color-scheme:dark)").matches);
+ var m=document.querySelector('meta[name="theme-color"]');
+ if(m)m.content=isDark?"#0b0c10":"#f2f4f6";
 })();
 </script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <div class="wrap">
@@ -45,14 +45,15 @@
 <div id="view"></div>
 <nav id="bbar" class="bbar-dock" style="display:none"></nav>
 </div>
-<script src="app-1-core.js?v=10"></script>
-<script src="app-2-ui.js?v=15"></script>
-<script src="app-3-records.js?v=5"></script>
-<script src="app-4-todo.js?v=5"></script>
-<script src="app-5-settings.js?v=7"></script>
-<script src="app-6-military.js?v=3"></script>
-<script src="app-7-quotes-days.js?v=6"></script>
-<script src="app-8-fanfic.js?v=22"></script>
+<script src="app-0-native.js?v=1"></script>
+<script src="app-1-core.js?v=12"></script>
+<script src="app-2-ui.js?v=17"></script>
+<script src="app-3-records.js?v=7"></script>
+<script src="app-4-todo.js?v=6"></script>
+<script src="app-5-settings.js?v=8"></script>
+<script src="app-6-military.js?v=4"></script>
+<script src="app-7-quotes-days.js?v=7"></script>
+<script src="app-8-fanfic.js?v=23"></script>
 <script src="app-9-boot.js?v=2"></script>
 </body>
 </html>
