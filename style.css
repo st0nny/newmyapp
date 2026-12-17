@@ -149,7 +149,7 @@ input:not([type=file]):not([type=checkbox]):not([type=range]):focus,select:focus
   outline:none;border-color:var(--ac);background:var(--card);box-shadow:0 0 0 2.5px var(--ac2);
 }
 textarea{resize:vertical;min-height:60px}
-button{font:inherit;color:var(--tx);transition:transform .15s ease,opacity .15s ease,background .15s ease}
+button{font:inherit;color:var(--tx);transition:transform .14s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.16,1,.3,1),background .14s ease}
 button:active{transform:scale(.96)}
 
 .btn,.ghost{
@@ -2077,3 +2077,64 @@ body.has-bbar.ff-sel-mode .wrap{padding-bottom:calc(168px + env(safe-area-inset-
 .ff-imgpop-nav.prev{left:12px}
 .ff-imgpop-nav.next{right:12px}
 
+/* Global Tabular Numerals & Instant Interaction Feedback */
+.hero-date,.wxt,.wxs,.wx-wk-pr,.hcard-cnt,.tb2-cnt,
+.cl,.cal .n,.cal-wk-num .n,.day .bd,.pp2,.tbadge,.dh .dt,
+.cnt,.gr,.wd-score,.wd-dt,.wd-ser-r,.wsr-r,.frow .fc,
+.hd-chip .hdc-d,.mil-dday,.mil-meta,.mil-stat .ms-v,.mil-step .st-d,.mil-step .st-dd,
+.mil-hcell-sub,.mil-vp-cell .vpv,.mil-vac-badge,.mil-combo-step input,
+.q-cnt,.q-meta,.dd-w-date,.dd-an-row,.calc-res,.ym-opt,
+.ff-card-rate,.ff-card-meta,.ff-pg-btn,.ff-cp-sub,.ff-bulk-cnt,.ff-tag-cnt,
+.ff-ep-cnt,.ff-ep-num,.ff-ep-m,.ff-rnav-m,.ff-rd-smeta,.ff-rd-m,.ff-sp-num,.ff-sp-meta,.ff-imgm-num{
+  font-variant-numeric:tabular-nums;
+}
+
+.htile,.wxp,.wx-loc-btn,.hcard-more,.ht-row,.hw-row,.hbm-slide,
+.chip,.mini-pill,.gear-btn,.pen,.dots,.set-row,.opt,.act,.pk,.xb,.tl,.cb,
+.cal .day,.cal-wk-bg .day-bg,.pp2,.wsr-row,.wd-ser-row,.wf-pth,
+.hd-chip,.mil-stat,.mil-vac-row,.mil-type-row,.mil-hamb,.mil-row-hamb,
+.q-sw,.dd-an-row,.dd-grad-sw,.trow .tb,.trow .tm2,
+.ff-pg-btn,.ff-read-btn,.ff-dd-item,.ff-bulk-btn,.ff-chk-row,.ff-ep-btn,
+.ff-rbar-btn,.ff-ed-sbtn,.ff-rd-row,.ff-imgpop-btn,.ff-cp-thumb-btn{
+  transition:transform .14s cubic-bezier(.16,1,.3,1),opacity .14s cubic-bezier(.16,1,.3,1),background-color .14s ease;
+}
+
+.htile:active,.hd-chip:active,.mil-stat:active,.mil-vac-row:active,.mil-type-row:active,
+.wsr-row:active,.wd-ser-row:active,.wf-pth:active,.act:active,.pk:active,
+.ff-chk-row:active,.set-row:active,.opt:active,.hw-row:active,.hbm-slide:active,
+.ff-rd-row:active,.dd-an-row:active,.ht-row:active{
+  transform:scale(.985);
+}
+
+.chip:active,.mini-pill:active,.gear-btn:active,.pen:active,.dots:active,.cb:active,
+.pp2:active,.q-sw:active,.dd-grad-sw:active,.ff-pg-btn:active,.ff-read-btn:active,
+.ff-bulk-btn:active,.ff-ep-btn:active,.ff-rbar-btn:active,.ff-ed-sbtn:active,
+.ff-imgpop-btn:active,.ff-cp-thumb-btn:active,.wx-loc-btn:active,.hcard-more:active,
+.mil-hamb:active,.mil-row-hamb:active,.xb:active,.tl:active{
+  transform:scale(.94);
+}
+
+.cal .day:active,.cal-wk-bg .day-bg:active{
+  background-color:var(--gy);
+}
+
+button:focus-visible,a:focus-visible,select:focus-visible,
+.htile:focus-visible,.frow:focus-visible,.dd-widget:focus-visible,
+.ff-card:focus-visible,.ff-cp-card:focus-visible,.q-card:focus-visible,.q-book:focus-visible{
+  outline:2px solid var(--ac);
+  outline-offset:2px;
+}
+
+@media (prefers-reduced-motion:reduce){
+  button,.htile,.wxp,.wx-loc-btn,.hcard-more,.ht-row,.hw-row,.hbm-slide,
+  .chip,.mini-pill,.gear-btn,.pen,.dots,.set-row,.opt,.act,.pk,.xb,.tl,.cb,
+  .cal .day,.cal-wk-bg .day-bg,.pp2,.wsr-row,.wd-ser-row,.wf-pth,
+  .hd-chip,.mil-stat,.mil-vac-row,.mil-type-row,.mil-hamb,.mil-row-hamb,
+  .q-sw,.dd-an-row,.dd-grad-sw,.gi,.frow,.bbar-btn,.mil-hcell,.mil-blk,
+  .q-book,.q-book3d,.q-card,.dd-widget,.dd-log-row,.ff-card,.ff-cp-card,
+  .ff-tag-pill,.ff-pg-btn,.ff-read-btn,.ff-dd-item,.ff-bulk-btn,.ff-chk-row,
+  .ff-ep-btn,.ff-rbar-btn,.ff-ed-sbtn,.ff-rd-row,.ff-imgpop-btn,.ff-cp-thumb-btn{
+    transition:none !important;
+  }
+  .sheet.anim{animation:none !important;}
+}

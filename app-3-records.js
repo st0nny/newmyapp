@@ -28,7 +28,7 @@ function mediaSearch(v){
    if(qq)return normSearch(srcStr).indexOf(qq)>=0;
    return srcStr.toLowerCase().indexOf(rawQ)>=0;
   }).sort(SORTS[msr.sort]);
-  var sl=opts($("select",{style:"flex:none;width:auto;border:0;background:none;font-weight:600",onchange:function(){msr.sort=this.value;draw();}}),Object.keys(SORTS),msr.sort);
+  var sl=opts($("select",{style:"flex:none;width:auto;border:0;background:none;font-weight:600",onchange:function(){msr.sort=this.value;if(msr.sort==="무작위 순")refreshMediaRandSeed();draw();}}),Object.keys(SORTS),msr.sort);
   box.appendChild($("div",{class:"cnt"},list.length+"개",sl));
   if(!list.length){box.appendChild($("div",{class:"empty",textContent:"검색 결과가 없어요"}));return;}
   mountPaged(box,list,function(){return $("div",{class:"wsr-list"});},function(x){
@@ -80,9 +80,10 @@ function mediaView(v){
   if(ms.tab==="보는중")return !!fObj[x.watchTag||"미분류"];
   return !!fObj[x.priority||"미분류"];
  }).sort(SORTS[ms.sort]);
- var sl=opts($("select",{style:"flex:none;width:auto;border:0;background:none;font-weight:600",onchange:function(){ms.sort=this.value;render();}}),Object.keys(SORTS),ms.sort);
+ var sl=opts($("select",{style:"flex:none;width:auto;border:0;background:none;font-weight:600",onchange:function(){ms.sort=this.value;if(ms.sort==="무작위 순")refreshMediaRandSeed();render();}}),Object.keys(SORTS),ms.sort);
+ var shufBtn=ms.sort==="무작위 순"?$("button",{type:"button",class:"gear-btn sm",title:"다시 섞기",innerHTML:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>',on:{click:function(){refreshMediaRandSeed();render();}}}):null;
  var gearBtn=$("button",{type:"button",class:"gear-btn sm"+(msf.open||activeKeys.length?" on":""),title:"필터",innerHTML:filterIconSvg(14),on:{click:function(){msf.open=!msf.open;render();}}});
- v.appendChild($("div",{class:"cnt"},$("span",{textContent:list.length+"개"}),$("div",{style:"display:flex;align-items:center;gap:6px"},gearBtn,sl)));
+ v.appendChild($("div",{class:"cnt"},$("span",{textContent:list.length+"개"}),$("div",{style:"display:flex;align-items:center;gap:6px"},shufBtn,gearBtn,sl)));
  if(msf.open){
   var fOpts=ms.tab==="평가한"?M_RATINGS:ms.tab==="보는중"?M_WATCH_TAGS.concat(["미분류"]):M_PRIORITIES.concat(["미분류"]);
   var fTitle=ms.tab==="평가한"?"별점 필터":ms.tab==="보는중"?"시청 태그 필터":"순위 필터";

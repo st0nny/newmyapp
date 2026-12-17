@@ -18,6 +18,20 @@ var M_PRIORITIES=["1순위","2순위","3순위","4순위","5순위"];
 function gearIconSvg(sz){return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';}
 function filterIconSvg(sz){return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>';}
 function hourglassIconSvg(sz){return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>';}
+var _msRandSeed=(Date.now()^((Math.random()*0x100000000)>>>0))>>>0;
+function refreshMediaRandSeed(){
+ _msRandSeed=((_msRandSeed*1664525+1013904223)^(Date.now()&0xffff)^((Math.random()*0x100000000)>>>0))>>>0;
+}
+function mediaRandKey(x,seed){
+ var str=String((x&&x.id)||"")+"|"+String(seed>>>0);
+ var h=2166136261^((seed>>>0)&0xff);
+ for(var i=0;i<str.length;i++){
+  h^=str.charCodeAt(i);
+  h=Math.imul(h,16777619);
+ }
+ h^=h>>>13;h=Math.imul(h,0x5bd1e995);h^=h>>>15;
+ return h>>>0;
+}
 var SORTS={
  "최근에 담은 순":function(a,b){return (b.created||0)-(a.created||0);},
  "오래된 담은 순":function(a,b){return (a.created||0)-(b.created||0);},
@@ -26,7 +40,12 @@ var SORTS={
  "가나다순":function(a,b){return a.title.localeCompare(b.title,"ko");},
  "역가나다순":function(a,b){return b.title.localeCompare(a.title,"ko");},
  "최근 본 순":function(a,b){var la=mdates(a).sort().pop()||"",lb=mdates(b).sort().pop()||"";return lb.localeCompare(la);},
- "오래된 본 순":function(a,b){var la=mdates(a).sort().pop()||"9999-99-99",lb=mdates(b).sort().pop()||"9999-99-99";return la.localeCompare(lb);}
+ "오래된 본 순":function(a,b){var la=mdates(a).sort().pop()||"9999-99-99",lb=mdates(b).sort().pop()||"9999-99-99";return la.localeCompare(lb);},
+ "무작위 순":function(a,b){
+  var d=mediaRandKey(a,_msRandSeed)-mediaRandKey(b,_msRandSeed);
+  if(d!==0)return d;
+  return String((a&&a.id)||"").localeCompare(String((b&&b.id)||""));
+ }
 };
 sel.todo=today();
 var el=function(i){return document.getElementById(i);};
