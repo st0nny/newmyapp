@@ -1,0 +1,461 @@
+package io.github.st0nny.powerhome
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.util.Base64
+import android.webkit.CookieManager
+import android.webkit.DownloadListener
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.lifecycle.lifecycleScope
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import io.github.st0nny.powerhome.alarms.AlarmScheduler
+import io.github.st0nny.powerhome.alarms.MidnightRescheduleWorker
+import io.github.st0nny.powerhome.bridge.WebAppBridge
+import io.github.st0nny.powerhome.data.AppPrefs
+import io.github.st0nny.powerhome.weather.WeatherWorker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var rootContainer: FrameLayout
+    private lateinit var webView: WebView
+    private lateinit var prefs: AppPrefs
+    private lateinit var bridge: WebAppBridge
+
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pageLoaded = false
+    private var lastBackAt = 0L
+
+    private val filePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cb = fileChooserCallback
+        fileChooserCallback = null
+        if (cb == null) return@registerForActivityResult
+        if (result.resultCode != RESULT_OK || result.data == null) {
+            cb.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+        val data = result.data!!
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i)?.uri?.let { uris.add(it) }
+            }
+        }
+        if (uris.isEmpty()) {
+            data.data?.let { uris.add(it) }
+        }
+        cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+    }
+
+    private val notifPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContentView(R.layout.activity_main)
+
+        prefs = AppPrefs(this)
+        rootContainer = findViewById(R.id.root_container)
+        webView = findViewById(R.id.webview)
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        val initialDark = io.github.st0nny.powerhome.widgets.WidgetTheme.isDark(this, prefs.getThemeMode())
+        applySystemBarsTheme(initialDark)
+
+        bridge = WebAppBridge(
+            context = this,
+            onThemeSync = { isDark -> applySystemBarsTheme(isDark) },
+            onGoogleSignIn = { launchGoogleSignIn() }
+        )
+
+        setupWebView()
+        AlarmScheduler.ensureChannels(this)
+        MidnightRescheduleWorker.enqueueNext(this)
+        WeatherWorker.schedulePeriodic(this)
+        requestNotificationPermissionIfNeeded()
+
+        handleIncomingIntent(intent, fromNewIntent = false)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                webView.evaluateJavascript(
+                    "(function(){return !!(window.__phNative&&window.__phNative.onBackPressed());})();"
+                ) { result ->
+                    if (result != "true") {
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackAt < 2000L) {
+                            finish()
+                        } else {
+                            lastBackAt = now
+                            Toast.makeText(this@MainActivity, "한 번 더 누르면 종료해요", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        })
+
+        if (savedInstanceState != null) {
+            webView.restoreState(savedInstanceState)
+        } else {
+            webView.loadUrl(BuildConfig.SITE_URL)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent, fromNewIntent = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+        if (pageLoaded) {
+            webView.evaluateJavascript("window.__phNative&&window.__phNative.syncPending();", null)
+        }
+    }
+
+    override fun onPause() {
+        webView.onPause()
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        webView.saveState(outState)
+    }
+
+    override fun onDestroy() {
+        fileChooserCallback?.onReceiveValue(null)
+        fileChooserCallback = null
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWebView() {
+        val ws = webView.settings
+        ws.javaScriptEnabled = true
+        ws.domStorageEnabled = true
+        ws.databaseEnabled = true
+        ws.allowFileAccess = false
+        ws.allowContentAccess = true
+        ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        ws.cacheMode = WebSettings.LOAD_DEFAULT
+        ws.useWideViewPort = true
+        ws.loadWithOverviewMode = true
+        ws.mediaPlaybackRequiresUserGesture = false
+        ws.userAgentString = ws.userAgentString.replace("; wv", "")
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+
+        webView.addJavascriptInterface(bridge, "PowerHomeNative")
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                fileChooserCallback?.onReceiveValue(null)
+                fileChooserCallback = filePathCallback
+                return try {
+                    val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                    if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                    filePickerLauncher.launch(intent)
+                    true
+                } catch (_: Exception) {
+                    fileChooserCallback?.onReceiveValue(null)
+                    fileChooserCallback = null
+                    false
+                }
+            }
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val uri = request?.url ?: return false
+                val scheme = uri.scheme?.lowercase() ?: return false
+                if (scheme != "http" && scheme != "https") {
+                    return try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        true
+                    } catch (_: Exception) {
+                        true
+                    }
+                }
+                val host = uri.host?.lowercase() ?: ""
+                val isInternal = host == "st0nny.github.io" ||
+                    host.endsWith(".firebaseapp.com") ||
+                    host.endsWith(".web.app") ||
+                    host == "accounts.google.com"
+                if (isInternal) return false
+
+                return try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                pageLoaded = true
+                webView.evaluateJavascript(
+                    "if(window.__phNative){window.__phNative.syncTheme();window.__phNative.syncPending();}",
+                    null
+                )
+            }
+        }
+
+        webView.setDownloadListener(DownloadListener { url, _, contentDisposition, mimetype, _ ->
+            if (url.isNullOrBlank()) return@DownloadListener
+            if (url.startsWith("data:", ignoreCase = true) || url.startsWith("blob:", ignoreCase = true)) {
+                val guessName = URLUtil.guessFileName(url, contentDisposition, mimetype)
+                if (url.startsWith("data:", ignoreCase = true)) {
+                    val ok = WebAppBridge.saveBytesToDownloads(
+                        this,
+                        guessName,
+                        mimetype ?: "application/octet-stream",
+                        url.toByteArray(Charsets.UTF_8)
+                    )
+                    if (ok) {
+                        Toast.makeText(this, "다운로드 폴더에 저장했어요", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                return@DownloadListener
+            }
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: Exception) {
+            }
+        })
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applySystemBarsTheme(isDark: Boolean) {
+        val bg = Color.parseColor(if (isDark) "#0B0C10" else "#F2F4F6")
+        rootContainer.setBackgroundColor(bg)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDark
+        controller.isAppearanceLightNavigationBars = !isDark
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    private fun launchGoogleSignIn() {
+        val clientId = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
+        if (clientId.isEmpty()) {
+            val msg = JSONObject.quote("Google 로그인 설정이 아직 완료되지 않았어요")
+            webView.evaluateJavascript("window.__phNative&&window.__phNative.onGoogleSignInError($msg);", null)
+            return
+        }
+
+        val credentialManager = CredentialManager.create(this)
+        val googleIdOption = GetGoogleIdOption.Builder()
+            .setFilterByAuthorizedAccounts(false)
+            .setServerClientId(clientId)
+            .setAutoSelectEnabled(false)
+            .build()
+
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(googleIdOption)
+            .build()
+
+        lifecycleScope.launch {
+            try {
+                val response = credentialManager.getCredential(this@MainActivity, request)
+                val cred = GoogleIdTokenCredential.createFrom(response.credential.data)
+                val quotedToken = JSONObject.quote(cred.idToken)
+                webView.evaluateJavascript(
+                    "window.__phNative&&window.__phNative.onGoogleIdToken($quotedToken);",
+                    null
+                )
+            } catch (_: GetCredentialCancellationException) {
+                webView.evaluateJavascript(
+                    "window.__phNative&&window.__phNative.onGoogleIdToken('');",
+                    null
+                )
+            } catch (e: Exception) {
+                val errMsg = JSONObject.quote(e.localizedMessage ?: "Google 로그인에 실패했어요")
+                webView.evaluateJavascript(
+                    "window.__phNative&&window.__phNative.onGoogleSignInError($errMsg);",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?, fromNewIntent: Boolean) {
+        if (intent == null) return
+
+        val deepAction = intent.getStringExtra(EXTRA_DEEP_ACTION)
+        if (!deepAction.isNullOrBlank()) {
+            val payload = intent.getStringExtra(EXTRA_DEEP_PAYLOAD) ?: ""
+            prefs.setPendingDeepLink(deepAction, payload)
+            intent.removeExtra(EXTRA_DEEP_ACTION)
+            intent.removeExtra(EXTRA_DEEP_PAYLOAD)
+            if (fromNewIntent && pageLoaded) {
+                webView.evaluateJavascript("window.__phNative&&window.__phNative.syncPending();", null)
+            }
+            return
+        }
+
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+
+        val streamUris = mutableListOf<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let {
+                streamUris.add(it)
+            }
+        } else {
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let {
+                streamUris.addAll(it)
+            }
+        }
+
+        if (streamUris.isNotEmpty()) {
+            val urisCopy = streamUris.toList()
+            intent.action = null
+            lifecycleScope.launch {
+                val filesJson = withContext(Dispatchers.IO) { readSharedStreamsAsJson(urisCopy) }
+                if (filesJson != null) {
+                    prefs.setPendingSharedFilesJson(filesJson)
+                    if (pageLoaded) {
+                        webView.evaluateJavascript("window.__phNative&&window.__phNative.syncPending();", null)
+                    }
+                } else {
+                    Toast.makeText(this@MainActivity, "공유된 파일을 읽지 못했어요", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
+
+        if (action == Intent.ACTION_SEND) {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+            val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: ""
+            if (sharedText.isNotBlank() || sharedSubject.isNotBlank()) {
+                val urlMatch = Regex("https?://\\S+").find(sharedText)?.value ?: ""
+                prefs.setPendingSharedLink(urlMatch, sharedSubject, sharedText)
+                intent.action = null
+                if (fromNewIntent && pageLoaded) {
+                    webView.evaluateJavascript("window.__phNative&&window.__phNative.syncPending();", null)
+                }
+            }
+        }
+    }
+
+    private fun readSharedStreamsAsJson(uris: List<Uri>): String? {
+        val arr = JSONArray()
+        val buf = ByteArray(16 * 1024)
+        var totalBytes = 0L
+        val maxTotalBytes = 24L * 1024L * 1024L
+
+        for (uri in uris) {
+            try {
+                val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+                val name = resolveDisplayName(uri) ?: "shared_file.html"
+                val bos = ByteArrayOutputStream()
+                contentResolver.openInputStream(uri)?.use { input ->
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        totalBytes += read
+                        if (totalBytes > maxTotalBytes) break
+                        bos.write(buf, 0, read)
+                    }
+                }
+                val bytes = bos.toByteArray()
+                if (bytes.isEmpty()) continue
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                arr.put(JSONObject().apply {
+                    put("name", name)
+                    put("mime", mime)
+                    put("base64", b64)
+                })
+            } catch (_: Exception) {
+            }
+        }
+        return if (arr.length() > 0) arr.toString() else null
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    val v = cursor.getString(idx)
+                    if (!v.isNullOrBlank()) return v
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')
+    }
+
+    companion object {
+        const val EXTRA_DEEP_ACTION = "extra_deep_action"
+        const val EXTRA_DEEP_PAYLOAD = "extra_deep_payload"
+    }
+}

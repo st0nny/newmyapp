@@ -120,6 +120,7 @@ function attachTodoDrag(wrap,date){
   if(dragEl)dragEl.classList.remove("dragging");
   dragEl=null;mode=null;changed=false;
   _blockClickUntil=Date.now()+280;
+  if(window.__phNative&&__phNative.haptic)__phNative.haptic("drop");
   if(did){
    if(m0==="item")saveTodoOrder();
    else if(m0==="tag")saveTagOrder();
@@ -142,74 +143,77 @@ function attachTodoDrag(wrap,date){
    if(!dragEl)return;
    active=true;_todoDragging=true;
    lockScroll(true);
-   dragEl.classList.add("dragging");
-   if(navigator.vibrate)try{navigator.vibrate(25);}catch(z){}
-   try{capTarget.setPointerCapture(pid);}catch(z){}
-  },300);
- });
- wrap.addEventListener("pointermove",function(e){
-  if(!dragEl)return;
-  if(!active){
-   if(Math.hypot(e.clientX-sx,e.clientY-sy)>10){clearTimeout(timer);timer=null;dragEl=null;mode=null;}
-   return;
-  }
-  e.preventDefault();
-  var y=e.clientY;
-  if(mode==="tag"){
-   var grps=Array.prototype.slice.call(wrap.querySelectorAll(".tgrp"));
-   for(var i=0;i<grps.length;i++){
-    var g=grps[i];if(g===dragEl)continue;
-    var rc=g.getBoundingClientRect();
-    if(y>=rc.top&&y<=rc.bottom){
-     var iD=grps.indexOf(dragEl);
-     if(iD<i)wrap.insertBefore(dragEl,g.nextSibling);
-     else wrap.insertBefore(dragEl,g);
-     changed=true;break;
+    dragEl.classList.add("dragging");
+    if(window.__phNative&&__phNative.haptic)__phNative.haptic("start");
+    else if(navigator.vibrate)try{navigator.vibrate(25);}catch(z){}
+    try{capTarget.setPointerCapture(pid);}catch(z){}
+   },300);
+  });
+  wrap.addEventListener("pointermove",function(e){
+   if(!dragEl)return;
+   if(!active){
+    if(Math.hypot(e.clientX-sx,e.clientY-sy)>10){clearTimeout(timer);timer=null;dragEl=null;mode=null;}
+    return;
+   }
+   e.preventDefault();
+   var y=e.clientY;
+   if(mode==="tag"){
+    var grps=Array.prototype.slice.call(wrap.querySelectorAll(".tgrp"));
+    for(var i=0;i<grps.length;i++){
+     var g=grps[i];if(g===dragEl)continue;
+     var rc=g.getBoundingClientRect();
+     if(y>=rc.top&&y<=rc.bottom){
+      var iD=grps.indexOf(dragEl);
+      if(iD<i)wrap.insertBefore(dragEl,g.nextSibling);
+      else wrap.insertBefore(dragEl,g);
+      changed=true;
+      if(window.__phNative&&__phNative.haptic)__phNative.haptic("move");
+      break;
+     }
     }
+    return;
    }
-   return;
-  }
-  var rows=Array.prototype.slice.call(wrap.querySelectorAll(".trow[data-id]"));
-  var moved=false;
-  for(var j=0;j<rows.length;j++){
-   var r=rows[j];if(r===dragEl)continue;
-   var rrc=r.getBoundingClientRect();
-   if(y>=rrc.top&&y<=rrc.bottom){
-    var box=r.parentNode;
-    var mid=rrc.top+rrc.height/2;
-    if(y<mid){if(dragEl.nextSibling!==r){box.insertBefore(dragEl,r);changed=true;}}
-    else{if(r.nextSibling!==dragEl){box.insertBefore(dragEl,r.nextSibling);changed=true;}}
-    setTgt(box.closest(".tgrp"));
-    moved=true;break;
-   }
-  }
-  if(!moved){
-   var hds=Array.prototype.slice.call(wrap.querySelectorAll(".tagp[data-tag-hd]"));
-   for(var k=0;k<hds.length;k++){
-    var hrc=hds[k].getBoundingClientRect();
-    if(y>=hrc.top-6&&y<=hrc.bottom+8){
-     var tgGrp=hds[k].closest(".tgrp"),itBox=tgGrp.querySelector(".tgrp-items");
-     var qEl=itBox.querySelector(".qrow");
-     var ref=qEl?qEl.nextSibling:itBox.firstChild;
-     if(dragEl.parentNode!==itBox||dragEl!==ref){itBox.insertBefore(dragEl,ref);changed=true;}
-     setTgt(tgGrp);
+   var rows=Array.prototype.slice.call(wrap.querySelectorAll(".trow[data-id]"));
+   var moved=false;
+   for(var j=0;j<rows.length;j++){
+    var r=rows[j];if(r===dragEl)continue;
+    var rrc=r.getBoundingClientRect();
+    if(y>=rrc.top&&y<=rrc.bottom){
+     var box=r.parentNode;
+     var mid=rrc.top+rrc.height/2;
+     if(y<mid){if(dragEl.nextSibling!==r){box.insertBefore(dragEl,r);changed=true;if(window.__phNative&&__phNative.haptic)__phNative.haptic("move");}}
+     else{if(r.nextSibling!==dragEl){box.insertBefore(dragEl,r.nextSibling);changed=true;if(window.__phNative&&__phNative.haptic)__phNative.haptic("move");}}
+     setTgt(box.closest(".tgrp"));
      moved=true;break;
     }
    }
-  }
-  if(!moved){
-   var allG=Array.prototype.slice.call(wrap.querySelectorAll(".tgrp"));
-   for(var g0=0;g0<allG.length;g0++){
-    var grc=allG[g0].getBoundingClientRect();
-    if(y>=grc.top&&y<=grc.bottom){
-     var ib0=allG[g0].querySelector(".tgrp-items");
-     if(ib0.lastChild!==dragEl){ib0.appendChild(dragEl);changed=true;}
-     setTgt(allG[g0]);
-     break;
+   if(!moved){
+    var hds=Array.prototype.slice.call(wrap.querySelectorAll(".tagp[data-tag-hd]"));
+    for(var k=0;k<hds.length;k++){
+     var hrc=hds[k].getBoundingClientRect();
+     if(y>=hrc.top-6&&y<=hrc.bottom+8){
+      var tgGrp=hds[k].closest(".tgrp"),itBox=tgGrp.querySelector(".tgrp-items");
+      var qEl=itBox.querySelector(".qrow");
+      var ref=qEl?qEl.nextSibling:itBox.firstChild;
+      if(dragEl.parentNode!==itBox||dragEl!==ref){itBox.insertBefore(dragEl,ref);changed=true;if(window.__phNative&&__phNative.haptic)__phNative.haptic("move");}
+      setTgt(tgGrp);
+      moved=true;break;
+     }
     }
    }
-  }
- });
+   if(!moved){
+    var allG=Array.prototype.slice.call(wrap.querySelectorAll(".tgrp"));
+    for(var g0=0;g0<allG.length;g0++){
+     var grc=allG[g0].getBoundingClientRect();
+     if(y>=grc.top&&y<=grc.bottom){
+      var ib0=allG[g0].querySelector(".tgrp-items");
+      if(ib0.lastChild!==dragEl){ib0.appendChild(dragEl);changed=true;if(window.__phNative&&__phNative.haptic)__phNative.haptic("move");}
+      setTgt(allG[g0]);
+      break;
+     }
+    }
+   }
+  });
  wrap.addEventListener("pointerup",finishDrag);
  wrap.addEventListener("pointercancel",finishDrag);
 }
@@ -1793,6 +1797,7 @@ function afterLoad(){
   else if(page==="media")push({t:"pick"});
  }
  if(u||Q.get("new")){try{history.replaceState(null,"",location.pathname);}catch(e){}}
+ if(window.__phNative&&__phNative.onAppReady)__phNative.onAppReady();
 }
 function clr(el,ta){
  var upd=function(){b.style.display=el.value?"":"none";};

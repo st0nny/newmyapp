@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/todo_cal_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_card_bg"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="2dp"
+        android:paddingBottom="6dp">
+
+        <TextView
+            android:id="@+id/cal_month_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="2026년 12월"
+            android:textColor="@color/ph_tx"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cal_btn_today"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="오늘"
+            android:textColor="@color/ph_ac"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cal_btn_prev"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="‹"
+            android:textColor="@color/ph_tx"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cal_btn_next"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:background="@drawable/widget_btn_bg"
+            android:gravity="center"
+            android:text="›"
+            android:textColor="@color/ph_tx"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="18dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:weightSum="7">
+
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="일" android:textColor="#EF4444" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="월" android:textColor="@color/ph_sub" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="화" android:textColor="@color/ph_sub" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="수" android:textColor="@color/ph_sub" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="목" android:textColor="@color/ph_sub" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="금" android:textColor="@color/ph_sub" android:textSize="10sp" android:textStyle="bold" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="토" android:textColor="#3182F6" android:textSize="10sp" android:textStyle="bold" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/cal_grid_img"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/widget_todo_cal_label"
+            android:scaleType="fitXY" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <LinearLayout android:id="@+id/cal_wk_0" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                <TextView android:id="@+id/cal_cell_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/cal_wk_1" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                <TextView android:id="@+id/cal_cell_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_10" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_11" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_12" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_13" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/cal_wk_2" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                <TextView android:id="@+id/cal_cell_14" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_15" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_16" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_17" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_18" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_19" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_20" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/cal_wk_3" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                <TextView android:id="@+id/cal_cell_21" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_22" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_23" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_24" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_25" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_26" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_27" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/cal_wk_4" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                <TextView android:id="@+id/cal_cell_28" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_29" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_30" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_31" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_32" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_33" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_34" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/cal_wk_5" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                <TextView android:id="@+id/cal_cell_35" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_36" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_37" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_38" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_39" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_40" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                <TextView android:id="@+id/cal_cell_41" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+
+</LinearLayout>

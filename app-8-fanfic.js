@@ -5892,17 +5892,16 @@ function ffBatchSheet(m){
  };
  drawSplitOpt();
  var defTags=ffTokenInput("공통 작품 태그",[],function(){return ffFieldValues("g");});
- var statusEl=$("div",{class:"s",style:"font-weight:700;margin-top:4px",textContent:"zip, html, htm, mht, mhtml 파일을 선택하세요"});
+ var sharedList=(m&&Array.isArray(m.sharedFiles))?m.sharedFiles.slice():null;
+ var statusEl=$("div",{class:"s",style:"font-weight:700;margin-top:4px",textContent:sharedList&&sharedList.length?("공유된 파일 "+sharedList.length+"개 준비됨"):"zip, html, htm, mht, mhtml, txt 파일을 선택하세요"});
  var logEl=$("div",{class:"ff-batch-log",style:"display:none"});
 
  var prevLog=null;
  try{prevLog=JSON.parse(localStorage.getItem("ff_last_batch_log")||"null");}catch(e){}
  var yieldUi=function(){return new Promise(function(r){setTimeout(r,0);});};
 
- var fileInp=$("input",{type:"file",multiple:true,accept:".zip,.html,.htm,.mht,.mhtml",style:"display:none",onchange:function(){
-  var files=[].slice.call(this.files||[]);
-  this.value="";
-  if(!files.length)return;
+ var runBatchFiles=function(files){
+  if(!files||!files.length)return;
   var cmnCpList=defCp.values();
   var cmnSeries=batchSeries?serAuto.value():"";
   var batchSeriesSnap=batchSeries;
@@ -5923,12 +5922,16 @@ function ffBatchSheet(m){
     prog(2,"파일 준비 중");
     var entries=[];
     var zipImgMaps=[];
+    var readBuf=function(fileObj){
+     if(fileObj.bytes)return Promise.resolve(fileObj.bytes);
+     return fileObj.arrayBuffer().then(function(b){return new Uint8Array(b);});
+    };
     for(var fi=0;fi<files.length;fi++){
      var f=files[fi];
      if(/\.zip$/i.test(f.name)){
       prog(5,"ZIP 압축 해제 중");
       var JSZip=await ffLoadJsZip();
-      var ab=await f.arrayBuffer();
+      var ab=f.bytes?f.bytes:(await f.arrayBuffer());
       var zip=await JSZip.loadAsync(ab);
       var imgIdx={};
       var mapIdx=zipImgMaps.length;
@@ -5936,15 +5939,15 @@ function ffBatchSheet(m){
       zip.forEach(function(relPath,zObj){
        if(zObj.dir)return;
        if(/(^|\/)__MACOSX\//i.test(relPath)||/(^|\/)\._/.test(relPath))return;
-       if(/\.(mhtml?|html?)$/i.test(relPath)){
+       if(/\.(mhtml?|html?|txt)$/i.test(relPath)){
         entries.push({name:relPath,zipImgMapIdx:mapIdx,readBytes:function(){return zObj.async("uint8array");}});
        }else if(/\.(jpe?g|png|gif|webp|bmp|svg)$/i.test(relPath)){
         imgIdx[relPath.toLowerCase()]=zObj;
        }
       });
-     }else if(/\.(mhtml?|html?)$/i.test(f.name)){
+     }else if(/\.(mhtml?|html?|txt)$/i.test(f.name)){
       (function(file){
-       entries.push({name:file.name,zipImgMapIdx:-1,readBytes:function(){return file.arrayBuffer().then(function(b){return new Uint8Array(b);});}});
+       entries.push({name:file.name,zipImgMapIdx:-1,readBytes:function(){return readBuf(file);}});
       })(f);
      }
     }
@@ -6282,6 +6285,11 @@ function ffBatchSheet(m){
     throw err;
    }
   });
+ };
+ var fileInp=$("input",{type:"file",multiple:true,accept:".zip,.html,.htm,.mht,.mhtml,.txt",style:"display:none",onchange:function(){
+  var files=[].slice.call(this.files||[]);
+  this.value="";
+  runBatchFiles(files);
  }});
 
  var prevBtn=(prevLog&&Array.isArray(prevLog.lines)&&prevLog.lines.length)
@@ -6313,7 +6321,9 @@ function ffBatchSheet(m){
   $("div",{class:"row",style:"margin-top:14px;flex-wrap:nowrap"},
    btn("닫기",pop,"gbtn"),
    prevBtn,
-   $("button",{type:"button",class:"gbtn ok",textContent:"파일 선택",on:{click:function(){fileInp.click();}}})
+   sharedList&&sharedList.length
+    ?$("button",{type:"button",class:"gbtn ok",textContent:"공유 파일 업로드",on:{click:function(){runBatchFiles(sharedList);}}})
+    :$("button",{type:"button",class:"gbtn ok",textContent:"파일 선택",on:{click:function(){fileInp.click();}}})
   )
  );
 }

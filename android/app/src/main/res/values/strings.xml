@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">powerHOME</string>
+    <string name="widget_military_label">군 복무율</string>
+    <string name="widget_military_desc">현재 계급과 실시간 복무율</string>
+    <string name="widget_todo_list_label">할 일 목록</string>
+    <string name="widget_todo_list_desc">어제 오늘 내일 할 일 목록</string>
+    <string name="widget_todo_cal_label">할 일 캘린더</string>
+    <string name="widget_todo_cal_desc">월간 할 일 캘린더 보기</string>
+    <string name="widget_weather_label">날씨</string>
+    <string name="widget_weather_desc">24시간 기온과 눈·비 예보</string>
+    <string name="widget_dday_label">디데이 카드</string>
+    <string name="widget_dday_desc">선택한 디데이 카드 1개 표시</string>
+    <string name="shortcut_todo_new">할 일 추가</string>
+    <string name="shortcut_mark_new">북마크 추가</string>
+    <string name="shortcut_fanfic">팬픽</string>
+    <string name="dday_config_title">디데이 위젯 선택</string>
+</resources>

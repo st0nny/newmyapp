@@ -55,6 +55,8 @@ jobs:
             };
             fs.writeFileSync("config.js", "window.__APP_CONFIG__ = " + JSON.stringify(cfg, null, 2) + ";\n");
           '
+      - name: Exclude native Android project from Pages
+        run: rm -rf android
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -564,6 +564,7 @@ function saveQuiet(it){
   if(removed.length)deleteUnusedCloudinaryUrls(removed);
  }
  if(clean&&clean.kind==="todo")scheduleWidgetSync();
+ if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
  scheduleBootCache();
 }
 function save(it){
@@ -580,6 +581,7 @@ function delQuiet(id){
  else if(user&&user._cached){queueWrite("del",id);}
  if(prevUrls.length)deleteUnusedCloudinaryUrls(prevUrls);
  if(prev&&prev.kind==="todo")scheduleWidgetSync();
+ if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
  scheduleBootCache();
  return prev;
 }
@@ -715,8 +717,10 @@ function init(){
    if(_storeListeningUid!==listenUid)return;
    if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
    if(!_widgetInitSynced&&!fromCache){_widgetInitSynced=true;scheduleWidgetSync();}
+   if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
    refreshNetStatus(fromCache);
    var fa=document.activeElement;if(!_todoDragging&&!(fa&&(fa.form||(fa.classList&&fa.classList.contains("qi"))||(fa.closest&&fa.closest(".sheet"))))&&!(formDirty&&document.querySelector(".sheet form")))render();afterLoad();
+   if(window.__phNative&&__phNative.applyPendingWhenReady)__phNative.applyPendingWhenReady();
    if(!fromCache&&!_fsQuotaExceeded){
     if(typeof ffSyncIndexIfNeeded==="function")ffSyncIndexIfNeeded();
     if(_ffPreloadedUid!==listenUid){

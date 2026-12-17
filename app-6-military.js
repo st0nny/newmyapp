@@ -1029,6 +1029,7 @@ function attachListDragReorder(box,rowSel,onDone){
   if(dragEl)dragEl.classList.remove("dragging");
   dragEl=null;
   _blockClickUntil=Date.now()+280;
+  if(window.__phNative&&__phNative.haptic)__phNative.haptic("drop");
   if(changed){
    var ids=Array.prototype.slice.call(box.querySelectorAll(rowSel)).map(function(el0){return el0.getAttribute("data-id");});
    onDone(ids);
@@ -1045,7 +1046,8 @@ function attachListDragReorder(box,rowSel,onDone){
     active=true;
     lockScroll(true);
     dragEl.classList.add("dragging");
-    if(navigator.vibrate)try{navigator.vibrate(25);}catch(z){}
+    if(window.__phNative&&__phNative.haptic)__phNative.haptic("start");
+    else if(navigator.vibrate)try{navigator.vibrate(25);}catch(z){}
     try{dragEl.setPointerCapture(e.pointerId);}catch(z){}
    },320);
   });
@@ -1066,6 +1068,7 @@ function attachListDragReorder(box,rowSel,onDone){
      if(iD<iR)box.insertBefore(dragEl,r.nextSibling);
      else box.insertBefore(dragEl,r);
      changed=true;
+     if(window.__phNative&&__phNative.haptic)__phNative.haptic("move");
      break;
     }
    }

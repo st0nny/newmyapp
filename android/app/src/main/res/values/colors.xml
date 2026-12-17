@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ph_bg">#F2F4F6</color>
+    <color name="ph_card">#FFFFFF</color>
+    <color name="ph_pill">#F2F4F6</color>
+    <color name="ph_border">#14191F28</color>
+    <color name="ph_tx">#191F28</color>
+    <color name="ph_sub">#6B7684</color>
+    <color name="ph_ac">#3182F6</color>
+    <color name="ph_ok">#00B87C</color>
+    <color name="ph_gy">#E8ECF0</color>
+</resources>

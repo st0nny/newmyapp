@@ -1,0 +1,312 @@
+package io.github.st0nny.powerhome.model
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class MilitarySnapshot(
+    val configured: Boolean = false,
+    val branch: String = "",
+    val enlist: String = "",
+    val discharge: String = "",
+    val rankPfc: String = "",
+    val rankCpl: String = "",
+    val rankSgt: String = "",
+    val pct: Double = 0.0,
+    val rank: String = ""
+)
+
+data class TodoGroupItem(
+    val id: String,
+    val text: String,
+    val status: String,
+    val done: Boolean,
+    val tag: String,
+    val color: String,
+    val time: String,
+    val endTime: String,
+    val due: String,
+    val end: String,
+    val isRange: Boolean
+)
+
+data class TodoDayGroup(
+    val date: String,
+    val label: String,
+    val items: List<TodoGroupItem>
+)
+
+data class TodoCalItem(
+    val id: String,
+    val text: String,
+    val due: String,
+    val end: String,
+    val status: String,
+    val done: Boolean,
+    val tag: String,
+    val color: String,
+    val order: Int,
+    val time: String
+)
+
+data class TodoSnapshot(
+    val yesterdayDate: String = "",
+    val todayDate: String = "",
+    val tomorrowDate: String = "",
+    val calYear: Int = 2026,
+    val calMonth: Int = 1,
+    val groups: List<TodoDayGroup> = emptyList(),
+    val calendarItems: List<TodoCalItem> = emptyList()
+)
+
+data class WeatherSnapshot(
+    val available: Boolean = false,
+    val locName: String = "서울",
+    val lat: Double = 37.5665,
+    val lon: Double = 126.978,
+    val ts: Long = 0L,
+    val curTemp: Int = 0,
+    val curCode: Int = 0,
+    val curIcon: String = "☀️",
+    val minTemp: Int = 0,
+    val maxTemp: Int = 0,
+    val tempHead: String = "24시간 기온",
+    val tempRange: String = "--° ~ --°",
+    val evIcon: String = "☂️",
+    val evHead: String = "24시간 눈·비",
+    val evText: String = "눈·비 예보 없음",
+    val hasPrecip: Boolean = false
+)
+
+data class DdayItem(
+    val id: String,
+    val title: String,
+    val emoji: String,
+    val date: String,
+    val cal: String,
+    val lunarLeap: Boolean,
+    val mode: String,
+    val folder: String,
+    val bgType: String,
+    val bgColor: String,
+    val bgGrad: String,
+    val bgImage: String,
+    val align: String,
+    val textColor: String,
+    val accentColor: String,
+    val accentFallback: String,
+    val textSize: Float,
+    val accentSize: Float,
+    val label: String,
+    val dateText: String,
+    val targetSolar: String
+)
+
+data class SnapshotData(
+    val generatedAt: Long = 0L,
+    val today: String = "",
+    val theme: String = "auto",
+    val loggedIn: Boolean = false,
+    val uid: String = "",
+    val military: MilitarySnapshot = MilitarySnapshot(),
+    val todo: TodoSnapshot = TodoSnapshot(),
+    val weather: WeatherSnapshot = WeatherSnapshot(),
+    val ddays: List<DdayItem> = emptyList()
+) {
+    companion object {
+        fun fromJson(raw: String?): SnapshotData {
+            if (raw.isNullOrBlank()) return SnapshotData()
+            return try {
+                val root = JSONObject(raw)
+                val mObj = root.optJSONObject("military")
+                val ranksObj = mObj?.optJSONObject("ranks")
+                val mil = if (mObj != null) {
+                    MilitarySnapshot(
+                        configured = mObj.optBoolean("configured", false),
+                        branch = mObj.optString("branch", ""),
+                        enlist = mObj.optString("enlist", ""),
+                        discharge = mObj.optString("discharge", ""),
+                        rankPfc = ranksObj?.optString("pfc", "") ?: "",
+                        rankCpl = ranksObj?.optString("cpl", "") ?: "",
+                        rankSgt = ranksObj?.optString("sgt", "") ?: "",
+                        pct = mObj.optDouble("pct", 0.0),
+                        rank = mObj.optString("rank", "")
+                    )
+                } else MilitarySnapshot()
+
+                val tObj = root.optJSONObject("todo")
+                val groups = mutableListOf<TodoDayGroup>()
+                val gArr = tObj?.optJSONArray("groups") ?: JSONArray()
+                for (i in 0 until gArr.length()) {
+                    val g = gArr.optJSONObject(i) ?: continue
+                    val itemsArr = g.optJSONArray("items") ?: JSONArray()
+                    val rowList = mutableListOf<TodoGroupItem>()
+                    for (j in 0 until itemsArr.length()) {
+                        val r = itemsArr.optJSONObject(j) ?: continue
+                        rowList.add(
+                            TodoGroupItem(
+                                id = r.optString("id", ""),
+                                text = r.optString("text", ""),
+                                status = r.optString("status", "todo"),
+                                done = r.optBoolean("done", false),
+                                tag = r.optString("tag", "기본"),
+                                color = r.optString("color", "#3182F6"),
+                                time = r.optString("time", ""),
+                                endTime = r.optString("endTime", ""),
+                                due = r.optString("due", ""),
+                                end = r.optString("end", ""),
+                                isRange = r.optBoolean("isRange", false)
+                            )
+                        )
+                    }
+                    groups.add(
+                        TodoDayGroup(
+                            date = g.optString("date", ""),
+                            label = g.optString("label", ""),
+                            items = rowList
+                        )
+                    )
+                }
+                val calItems = mutableListOf<TodoCalItem>()
+                val cArr = tObj?.optJSONArray("calendarItems") ?: JSONArray()
+                for (i in 0 until cArr.length()) {
+                    val c = cArr.optJSONObject(i) ?: continue
+                    calItems.add(
+                        TodoCalItem(
+                            id = c.optString("id", ""),
+                            text = c.optString("text", ""),
+                            due = c.optString("due", ""),
+                            end = c.optString("end", ""),
+                            status = c.optString("status", "todo"),
+                            done = c.optBoolean("done", false),
+                            tag = c.optString("tag", "기본"),
+                            color = c.optString("color", "#3182F6"),
+                            order = c.optInt("order", 999999),
+                            time = c.optString("time", "")
+                        )
+                    )
+                }
+                val todo = if (tObj != null) {
+                    TodoSnapshot(
+                        yesterdayDate = tObj.optString("yesterdayDate", ""),
+                        todayDate = tObj.optString("todayDate", ""),
+                        tomorrowDate = tObj.optString("tomorrowDate", ""),
+                        calYear = tObj.optInt("calYear", 2026),
+                        calMonth = tObj.optInt("calMonth", 1),
+                        groups = groups,
+                        calendarItems = calItems
+                    )
+                } else TodoSnapshot()
+
+                val wObj = root.optJSONObject("weather")
+                val locObj = wObj?.optJSONObject("loc")
+                val weather = if (wObj != null) {
+                    WeatherSnapshot(
+                        available = wObj.optBoolean("available", false),
+                        locName = locObj?.optString("name", "서울") ?: "서울",
+                        lat = locObj?.optDouble("lat", 37.5665) ?: 37.5665,
+                        lon = locObj?.optDouble("lon", 126.978) ?: 126.978,
+                        ts = wObj.optLong("ts", 0L),
+                        curTemp = wObj.optInt("curTemp", 0),
+                        curCode = wObj.optInt("curCode", 0),
+                        curIcon = wObj.optString("curIcon", "☀️"),
+                        minTemp = wObj.optInt("minTemp", 0),
+                        maxTemp = wObj.optInt("maxTemp", 0),
+                        tempHead = wObj.optString("tempHead", "24시간 기온"),
+                        tempRange = wObj.optString("tempRange", "--° ~ --°"),
+                        evIcon = wObj.optString("evIcon", "☂️"),
+                        evHead = wObj.optString("evHead", "24시간 눈·비"),
+                        evText = wObj.optString("evText", "눈·비 예보 없음"),
+                        hasPrecip = wObj.optBoolean("hasPrecip", false)
+                    )
+                } else WeatherSnapshot()
+
+                val dList = mutableListOf<DdayItem>()
+                val dArr = root.optJSONArray("ddays") ?: JSONArray()
+                for (i in 0 until dArr.length()) {
+                    val d = dArr.optJSONObject(i) ?: continue
+                    dList.add(
+                        DdayItem(
+                            id = d.optString("id", ""),
+                            title = d.optString("title", "제목 없음"),
+                            emoji = d.optString("emoji", ""),
+                            date = d.optString("date", ""),
+                            cal = d.optString("cal", "solar"),
+                            lunarLeap = d.optBoolean("lunarLeap", false),
+                            mode = d.optString("mode", "dday"),
+                            folder = d.optString("folder", ""),
+                            bgType = d.optString("bgType", "card"),
+                            bgColor = d.optString("bgColor", "#1c1e24"),
+                            bgGrad = d.optString("bgGrad", ""),
+                            bgImage = d.optString("bgImage", ""),
+                            align = d.optString("align", "split"),
+                            textColor = d.optString("textColor", ""),
+                            accentColor = d.optString("accentColor", ""),
+                            accentFallback = d.optString("accentFallback", "#ec4899"),
+                            textSize = d.optDouble("textSize", 0.0).toFloat(),
+                            accentSize = d.optDouble("accentSize", 0.0).toFloat(),
+                            label = d.optString("label", "—"),
+                            dateText = d.optString("dateText", ""),
+                            targetSolar = d.optString("targetSolar", "")
+                        )
+                    )
+                }
+
+                SnapshotData(
+                    generatedAt = root.optLong("generatedAt", 0L),
+                    today = root.optString("today", ""),
+                    theme = root.optString("theme", "auto"),
+                    loggedIn = root.optBoolean("loggedIn", false),
+                    uid = root.optString("uid", ""),
+                    military = mil,
+                    todo = todo,
+                    weather = weather,
+                    ddays = dList
+                )
+            } catch (_: Exception) {
+                SnapshotData()
+            }
+        }
+    }
+}
+
+data class AlarmSpec(
+    val key: String,
+    val triggerAt: Long,
+    val title: String,
+    val body: String,
+    val channel: String,
+    val action: String,
+    val payload: String
+) {
+    fun requestCode(): Int = (key.hashCode() and 0x7FFFFFFF).coerceAtLeast(100)
+
+    companion object {
+        fun listFromJson(raw: String?): List<AlarmSpec> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return try {
+                val arr = JSONArray(raw)
+                val out = mutableListOf<AlarmSpec>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val key = o.optString("key", "")
+                    val triggerAt = o.optLong("triggerAt", 0L)
+                    if (key.isBlank() || triggerAt <= 0L) continue
+                    out.add(
+                        AlarmSpec(
+                            key = key,
+                            triggerAt = triggerAt,
+                            title = o.optString("title", "powerHOME"),
+                            body = o.optString("body", ""),
+                            channel = o.optString("channel", "todo"),
+                            action = o.optString("action", "home"),
+                            payload = o.optString("payload", "")
+                        )
+                    )
+                }
+                out
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+}

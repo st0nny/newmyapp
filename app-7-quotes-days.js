@@ -514,6 +514,7 @@ function attachDdDragReorder(grid,sorted){
   clearTarget();
   dragCard=null;
   _blockClickUntil=Date.now()+280;
+  if(window.__phNative&&__phNative.haptic)__phNative.haptic("drop");
   if(changed){
    ddSort="직접 정렬";
    var kids=Array.prototype.slice.call(grid.children);
@@ -534,7 +535,8 @@ function attachDdDragReorder(grid,sorted){
     if(!dragCard)return;
     active=true;
     dragCard.classList.add("dragging");
-    if(navigator.vibrate)try{navigator.vibrate(25);}catch(z){}
+    if(window.__phNative&&__phNative.haptic)__phNative.haptic("start");
+    else if(navigator.vibrate)try{navigator.vibrate(25);}catch(z){}
     try{dragCard.setPointerCapture(e.pointerId);}catch(z){}
    },350);
   });
@@ -556,6 +558,7 @@ function attachDdDragReorder(grid,sorted){
     if(iDrag<iOver)grid.insertBefore(dragCard,over.nextSibling);
     else grid.insertBefore(dragCard,over);
     changed=true;
+    if(window.__phNative&&__phNative.haptic)__phNative.haptic("move");
    }
   });
   card.addEventListener("pointerup",finishDrag);

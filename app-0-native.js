@@ -1,0 +1,761 @@
+/* Android WebView Native Bridge */
+(function(){
+ var _syncTimer=null,_lastSnapSig="",_lastAlarmSig="";
+ var _pendingRoute=null,_pendingLink=null,_pendingFiles=null,_pendingToggles=[];
+
+ function nativeObj(){
+  return (typeof window.PowerHomeNative==="object"&&window.PowerHomeNative)?window.PowerHomeNative:null;
+ }
+ function isNative(){
+  return !!nativeObj();
+ }
+ function callNative(name){
+  var b=nativeObj();
+  if(!b||typeof b[name]!=="function")return undefined;
+  try{
+   var args=Array.prototype.slice.call(arguments,1);
+   return b[name].apply(b,args);
+  }catch(e){return undefined;}
+ }
+
+ function haptic(phase){
+  var p=phase||"start";
+  if(isNative()){
+   callNative("haptic",String(p));
+   return;
+  }
+  if(p==="start"&&typeof navigator!=="undefined"&&navigator.vibrate){
+   try{navigator.vibrate(25);}catch(e){}
+  }
+ }
+
+ function syncTheme(){
+  var t="";
+  try{t=localStorage.getItem("theme")||"auto";}catch(e){t="auto";}
+  var isDark=t==="dark"||(t!=="light"&&typeof matchMedia==="function"&&matchMedia("(prefers-color-scheme:dark)").matches);
+  callNative("onThemeChanged",!!isDark,String(t));
+ }
+
+ try{
+  if(typeof matchMedia==="function"){
+   var mq=matchMedia("(prefers-color-scheme:dark)");
+   var onMq=function(){
+    var t="";try{t=localStorage.getItem("theme")||"";}catch(e){}
+    if(!t||t==="auto")syncTheme();
+   };
+   if(mq.addEventListener)mq.addEventListener("change",onMq);
+   else if(mq.addListener)mq.addListener(onMq);
+  }
+ }catch(e){}
+
+ function hasExactAlarms(){
+  if(!isNative())return false;
+  return !!callNative("hasExactAlarms");
+ }
+
+ function signInGoogle(){
+  if(!isNative())return false;
+  if(typeof auth==="undefined"||!auth){
+   if(typeof toast==="function")toast("연결 준비 중이에요. 잠시 후 다시 시도하세요");
+   return true;
+  }
+  callNative("requestGoogleSignIn");
+  return true;
+ }
+
+ function onGoogleIdToken(idToken){
+  if(!idToken){
+   if(typeof toast==="function")toast("Google 로그인을 취소했어요");
+   return;
+  }
+  if(typeof auth==="undefined"||!auth||typeof firebase==="undefined"||!firebase.auth){
+   if(typeof toast==="function")toast("인증 모듈이 아직 준비되지 않았어요");
+   return;
+  }
+  var cred=firebase.auth.GoogleAuthProvider.credential(String(idToken));
+  auth.signInWithCredential(cred).catch(function(e){
+   if(typeof setStatus==="function")setStatus((e&&e.message)||"로그인 실패");
+   if(typeof toast==="function")toast("로그인 실패: "+((e&&e.message)||"다시 시도해 주세요"));
+  });
+ }
+
+ function onGoogleSignInError(msg){
+  if(typeof setStatus==="function")setStatus(msg||"로그인 실패");
+  if(typeof toast==="function")toast(msg||"Google 로그인에 실패했어요");
+ }
+
+ function saveFile(filename,mimeType,textContent){
+  if(!isNative())return false;
+  var res=callNative("saveToDownloads",String(filename||"powerhome.json"),String(mimeType||"application/octet-stream"),String(textContent||""));
+  return res!==false;
+ }
+
+ function ddayNextTargetSolar(x,t){
+  if(!x||!x.date)return "";
+  var isLunar=x.cal==="lunar",leap=!!x.lunarLeap,p=x.date.split("-");
+  if(isLunar&&typeof solarToLunar==="function"&&typeof lunarToSolar==="function"){
+   var ly=+p[0],lm=+p[1],ld=+p[2];
+   if(x.mode==="yearly"){
+    var tl=solarToLunar(t)||{y:+t.slice(0,4),m:1,d:1,leap:false};
+    var candL=lunarToSolar(tl.y,lm,ld,leap);
+    if(!candL||candL<t)candL=lunarToSolar(tl.y+1,lm,ld,leap);
+    return candL||"";
+   }
+   if(x.mode==="monthly"){
+    var tl2=solarToLunar(t)||{y:+t.slice(0,4),m:1,d:1,leap:false};
+    var candM=lunarToSolar(tl2.y,tl2.m,ld,tl2.leap);
+    if((!candM||candM<t)&&typeof nextLunarMonth==="function"){
+     var nm=nextLunarMonth(tl2.y,tl2.m,tl2.leap);
+     candM=lunarToSolar(nm.y,nm.m,ld,nm.leap);
+    }
+    return candM||"";
+   }
+   return lunarToSolar(ly,lm,ld,leap)||"";
+  }
+  if(x.mode==="yearly"){
+   var ty=+t.slice(0,4),cand=ty+"-"+p[1]+"-"+p[2];
+   if(typeof ymd==="function"){
+    cand=ymd(ty,+p[1]-1,+p[2]);
+    if(cand<t)cand=ymd(ty+1,+p[1]-1,+p[2]);
+   }else if(cand<t){
+    cand=(ty+1)+"-"+p[1]+"-"+p[2];
+   }
+   return cand;
+  }
+  if(x.mode==="monthly"){
+   var nowD=new Date(),day=+x.date.slice(8),ty2=nowD.getFullYear(),tm2=nowD.getMonth();
+   var maxD=new Date(ty2,tm2+1,0).getDate(),cand2=ymd(ty2,tm2,Math.min(day,maxD));
+   if(cand2<t){
+    var nx=new Date(ty2,tm2+1,1),maxD2=new Date(nx.getFullYear(),nx.getMonth()+1,0).getDate();
+    cand2=ymd(nx.getFullYear(),nx.getMonth(),Math.min(day,maxD2));
+   }
+   return cand2;
+  }
+  return x.date;
+ }
+
+ function buildTodoSnapshots(t){
+  var yest=typeof addDaysStr==="function"?addDaysStr(t,-1):t;
+  var tomo=typeof addDaysStr==="function"?addDaysStr(t,1):t;
+  var allTodos=(typeof items!=="undefined"&&Array.isArray(items))?items.filter(function(x){return x&&x.kind==="todo";}):[];
+  var mapTodoRow=function(x,dateKey){
+   var st=typeof tst==="function"?tst(x):(x.done?"done":"todo");
+   var col=typeof colorOf==="function"?colorOf(x):"#3182f6";
+   var tag=typeof tagOf==="function"?tagOf(x):(x.tag||"기본");
+   return {
+    id:String(x.id||""),
+    text:String(x.text||""),
+    status:st,
+    done:st==="done",
+    tag:tag,
+    color:col,
+    time:String(x.time||""),
+    endTime:String(x.endTime||""),
+    due:String(x.due||""),
+    end:String(x.end||""),
+    isRange:!!(x.due&&x.end&&x.end>x.due),
+    order:typeof todoOrdExplicit==="function"?todoOrdExplicit(x,dateKey):null
+   };
+  };
+  var dates=[{date:yest,label:"어제"},{date:t,label:"오늘"},{date:tomo,label:"내일"}];
+  var groups=dates.map(function(dObj){
+   var dayList=allTodos.filter(function(x){
+    return typeof todoOnDate==="function"?todoOnDate(x,dObj.date):(x.due===dObj.date);
+   });
+   dayList.sort(function(a,b){
+    if(typeof cmpTodoCal==="function")return cmpTodoCal(a,b,dObj.date);
+    return String(a.text||"").localeCompare(String(b.text||""),"ko");
+   });
+   return {
+    date:dObj.date,
+    label:dObj.label,
+    items:dayList.map(function(x){return mapTodoRow(x,dObj.date);})
+   };
+  });
+  var curMonth=(typeof cur!=="undefined"&&cur&&cur.todo)?cur.todo:{y:new Date().getFullYear(),m:new Date().getMonth()};
+  var calTodos=allTodos.filter(function(x){return !!x.due;}).map(function(x){
+   var st=typeof tst==="function"?tst(x):(x.done?"done":"todo");
+   var col=typeof colorOf==="function"?colorOf(x):"#3182f6";
+   var tag=typeof tagOf==="function"?tagOf(x):(x.tag||"기본");
+   return {
+    id:String(x.id||""),
+    text:String(x.text||""),
+    due:String(x.due||""),
+    end:String(x.end||""),
+    status:st,
+    done:st==="done",
+    tag:tag,
+    color:col,
+    order:typeof x.order==="number"?x.order:999999,
+    time:String(x.time||"")
+   };
+  });
+  return {
+   yesterdayDate:yest,
+   todayDate:t,
+   tomorrowDate:tomo,
+   calYear:curMonth.y,
+   calMonth:curMonth.m+1,
+   groups:groups,
+   calendarItems:calTodos
+  };
+ }
+
+ function buildWeatherSnapshot(){
+  var loc=(typeof wxLocSync==="function")?wxLocSync():{name:"서울",lat:37.5665,lon:126.978};
+  var d=(typeof wxData!=="undefined"&&wxData)?wxData:null;
+  if(!d&&typeof wxReadCache==="function"){
+   var c=wxReadCache(loc);
+   if(c)d={L:loc,h:c.h,d:c.d,utcOffset:c.utcOffset,ts:c.ts,fromCache:true};
+  }
+  if(!d||!d.h||typeof wxAnalyze24h!=="function"){
+   return {
+    available:false,
+    loc:{name:String(loc.name||"서울"),lat:+loc.lat||37.5665,lon:+loc.lon||126.978},
+    ts:0
+   };
+  }
+  var info=wxAnalyze24h(d);
+  var wIcon=(typeof wcode==="function")?wcode(info.curCode):"☀️";
+  var evIcon="☂️",evHead="24시간 눈·비"+(info.maxProb>0?" · 최대 "+info.maxProb+"%":""),evText="눈·비 예보 없음";
+  if(info.evHours&&info.evHours.length){
+   evIcon=info.hasSnow&&info.hasRain?"🌨️":info.hasSnow?"❄️":((info.evHours[0]&&info.evHours[0].icon)||"🌧️");
+   var kLbl=info.hasSnow&&info.hasRain?"눈·비":info.hasSnow?"눈":"비";
+   evHead="24시간 "+kLbl+(info.maxProb>0?" · 최대 "+info.maxProb+"%":"");
+   if(info.evRanges.length<=2){
+    evText=info.evRanges.map(function(rg){return rg.text;}).join("\n");
+   }else{
+    var shown=info.evRanges.slice(0,3).map(function(rg){return rg.text;});
+    var rest=info.evRanges.length-3;
+    evText=shown.join(" · ")+(rest>0?" 외 "+rest+"건":"");
+   }
+  }
+  return {
+   available:true,
+   loc:{name:String(loc.name||"서울"),lat:+loc.lat||37.5665,lon:+loc.lon||126.978},
+   ts:Number(d.ts)||Date.now(),
+   curTemp:info.curTemp,
+   curCode:info.curCode,
+   curIcon:wIcon,
+   minTemp:info.min,
+   maxTemp:info.max,
+   tempHead:"24시간 기온 · 현재 "+info.curTemp+"°",
+   tempRange:info.min+"° ~ "+info.max+"°",
+   evIcon:evIcon,
+   evHead:evHead,
+   evText:evText,
+   hasPrecip:!!(info.evHours&&info.evHours.length)
+  };
+ }
+
+ function buildMilitarySnapshot(){
+  if(typeof getMilCfg!=="function")return {configured:false};
+  var cfg=getMilCfg();
+  var configured=!!(cfg&&cfg.enlist&&cfg.discharge);
+  var m=(configured&&typeof milMetrics==="function")?milMetrics(cfg):null;
+  return {
+   configured:configured,
+   branch:String((cfg&&cfg.branch)||""),
+   enlist:String((cfg&&cfg.enlist)||""),
+   discharge:String((cfg&&cfg.discharge)||""),
+   ranks:(cfg&&cfg.ranks)||{pfc:"",cpl:"",sgt:""},
+   pct:m?Number(m.pct):0,
+   rank:m?String(m.rank||"이병"):""
+  };
+ }
+
+ function buildDdaySnapshots(t){
+  if(typeof items==="undefined"||!Array.isArray(items))return [];
+  var list=items.filter(function(x){return x&&x.kind==="dday";});
+  var rankSort=list.slice().sort(function(a,b){
+   var oa=(a.order!=null)?+a.order:999999,ob=(b.order!=null)?+b.order:999999;
+   if(oa!==ob)return oa-ob;
+   return (b.created||0)-(a.created||0);
+  });
+  return rankSort.map(function(x){
+   var r=(typeof ddayCalc==="function")?ddayCalc(x):{label:"—",dateText:""};
+   var align=(x.align==="bottom"?"bl":x.align)||"split";
+   return {
+    id:String(x.id||""),
+    title:String(x.title||"제목 없음"),
+    emoji:String(x.emoji||""),
+    date:String(x.date||""),
+    cal:String(x.cal||"solar"),
+    lunarLeap:!!x.lunarLeap,
+    mode:String(x.mode||"dday"),
+    folder:typeof ddFolderOf==="function"?ddFolderOf(x):String(x.folder||""),
+    bgType:String(x.bgType||"card"),
+    bgColor:String(x.bgColor||"#1c1e24"),
+    bgGrad:String(x.bgGrad||""),
+    bgImage:String(x.bgImage||""),
+    align:align,
+    textColor:String(x.textColor||""),
+    accentColor:String(x.accentColor||""),
+    accentFallback:String(x.color||"#ec4899"),
+    textSize:x.textSize?+x.textSize:0,
+    accentSize:x.accentSize?+x.accentSize:0,
+    label:String(r.label||"—"),
+    dateText:String(r.dateText||""),
+    targetSolar:ddayNextTargetSolar(x,t)
+   };
+  });
+ }
+
+ function buildSnapshots(){
+  var t=typeof today==="function"?today():"";
+  var th="auto";try{th=localStorage.getItem("theme")||"auto";}catch(e){}
+  var logged=!!(typeof user!=="undefined"&&user);
+  return {
+   generatedAt:Date.now(),
+   today:t,
+   theme:th,
+   loggedIn:logged,
+   uid:logged?String(user.uid||""):"",
+   military:buildMilitarySnapshot(),
+   todo:buildTodoSnapshots(t),
+   weather:buildWeatherSnapshot(),
+   ddays:buildDdaySnapshots(t)
+  };
+ }
+
+ function buildAlarms(){
+  var logged=!!(typeof user!=="undefined"&&user);
+  if(!logged||typeof items==="undefined"||!Array.isArray(items))return [];
+  var now=Date.now(),td=typeof today==="function"?today():"";
+  var horizonMs=now+14*86400000;
+  var out=[],seen={};
+  var addAlarm=function(obj){
+   if(!obj||!obj.triggerAt||obj.triggerAt<=now-5000||obj.triggerAt>horizonMs)return;
+   if(seen[obj.key])return;
+   seen[obj.key]=1;
+   out.push(obj);
+  };
+  var lblFn=typeof alertLabel==="function"?alertLabel:function(m){return m===0?"시간이에요":(m%60===0?(m/60)+"시간 전":m+"분 전");};
+  var stFn=typeof tst==="function"?tst:function(x){return x.status||(x.done?"done":"todo");};
+
+  items.forEach(function(x){
+   if(!x||x.kind!=="todo"||stFn(x)==="done"||!x.due)return;
+   var hasRng=!!(x.end&&x.end>x.due);
+   if(x.time){
+    var dueMs=new Date(x.due+"T"+x.time+":00").getTime();
+    if(!isNaN(dueMs)){
+     (x.alerts||[]).forEach(function(m){
+      var am=Math.max(0,parseInt(m,10)||0);
+      addAlarm({
+       key:"todo|s|"+x.id+"|"+x.due+"|"+x.time+"|"+am,
+       triggerAt:dueMs-am*60000,
+       title:"⏰ "+x.text,
+       body:(hasRng?"시작 · ":"")+lblFn(am)+" · "+x.time,
+       channel:"todo",
+       action:"todo_day",
+       payload:x.due
+      });
+     });
+    }
+   }
+   if(hasRng&&x.endTime){
+    var endMs=new Date(x.end+"T"+x.endTime+":00").getTime();
+    if(!isNaN(endMs)){
+     (x.endAlerts||[]).forEach(function(m){
+      var am=Math.max(0,parseInt(m,10)||0);
+      addAlarm({
+       key:"todo|e|"+x.id+"|"+x.end+"|"+x.endTime+"|"+am,
+       triggerAt:endMs-am*60000,
+       title:"⏰ "+x.text,
+       body:"종료 · "+lblFn(am)+" · "+x.endTime,
+       channel:"todo",
+       action:"todo_day",
+       payload:x.end
+      });
+     });
+    }
+   }
+   if(hasRng&&Array.isArray(x.dailyAlerts)&&x.dailyAlerts.length&&typeof addDaysStr==="function"){
+    var startDay=x.due>td?x.due:td;
+    for(var off=0;off<14;off++){
+     var dk=addDaysStr(td,off);
+     if(dk<startDay||dk>x.end)continue;
+     x.dailyAlerts.forEach(function(tm){
+      if(!tm)return;
+      if(dk===x.due&&x.time&&tm<x.time)return;
+      if(dk===x.end&&x.endTime&&tm>x.endTime)return;
+      var atMs=new Date(dk+"T"+tm+":00").getTime();
+      if(!isNaN(atMs)){
+       addAlarm({
+        key:"todo|d|"+x.id+"|"+dk+"|"+tm,
+        triggerAt:atMs,
+        title:"⏰ "+x.text,
+        body:tm,
+        channel:"todo",
+        action:"todo_day",
+        payload:dk
+       });
+      }
+     });
+    }
+   }
+  });
+
+  var sd=items.filter(function(x){return x&&x.id==="settings"&&x.kind==="settings";})[0];
+  if(sd&&Array.isArray(sd.daily)&&sd.daily.length&&typeof addDaysStr==="function"){
+   for(var doff=0;doff<7;doff++){
+    var dKey=addDaysStr(td,doff);
+    var dayPending=items.filter(function(x){
+     return x&&x.kind==="todo"&&stFn(x)!=="done"&&(typeof todoOnDate==="function"?todoOnDate(x,dKey):x.due===dKey);
+    }).length;
+    sd.daily.forEach(function(tm){
+     if(!tm)return;
+     var dAt=new Date(dKey+"T"+tm+":00").getTime();
+     if(!isNaN(dAt)){
+      addAlarm({
+       key:"daily|"+dKey+"|"+tm,
+       triggerAt:dAt,
+       title:"📋 오늘 할 일",
+       body:dayPending>0?("남은 할 일 "+dayPending+"개"):"오늘 할 일 확인하기",
+       channel:"daily",
+       action:"todo_day",
+       payload:dKey
+      });
+     }
+    });
+   }
+  }
+
+  if(typeof getPinnedSched==="function"&&typeof effectiveSchedSlots==="function"&&typeof slotAlertsOf==="function"&&typeof addDaysStr==="function"){
+   var sched=getPinnedSched();
+   if(sched){
+    for(var moff=0;moff<7;moff++){
+     var mDate=addDaysStr(td,moff);
+     var dw=new Date(mDate+"T00:00:00").getDay();
+     var isHol=(dw===0||dw===6);
+     var slist=effectiveSchedSlots(sched,isHol);
+     slist.forEach(function(sl){
+      if(!sl||sl._skipAlert||!sl.start)return;
+      var als=slotAlertsOf(sl);
+      if(!als.length)return;
+      var dueMs=new Date(mDate+"T"+sl.start+":00").getTime();
+      if(isNaN(dueMs))return;
+      als.forEach(function(am){
+       addAlarm({
+        key:"mil|"+sched.id+"|"+sl.id+"|"+mDate+"|"+sl.start+"|"+am,
+        triggerAt:dueMs-am*60000,
+        title:"⏰ ["+sched.name+"] "+sl.title,
+        body:(am===0?"지금 시작해요":am+"분 전 알림")+" · "+sl.start+"~"+sl.end,
+        channel:"military",
+        action:"military",
+        payload:""
+       });
+      });
+     });
+    }
+   }
+  }
+
+  out.sort(function(a,b){return a.triggerAt-b.triggerAt;});
+  if(out.length>160)out=out.slice(0,160);
+  return out;
+ }
+
+ function flushSyncNow(){
+  if(!isNative())return;
+  try{
+   var snap=buildSnapshots();
+   var snapJson=JSON.stringify(snap);
+   if(snapJson!==_lastSnapSig){
+    _lastSnapSig=snapJson;
+    callNative("syncSnapshots",snapJson);
+   }
+  }catch(e){}
+  try{
+   var alarms=buildAlarms();
+   var alarmJson=JSON.stringify(alarms);
+   if(alarmJson!==_lastAlarmSig){
+    _lastAlarmSig=alarmJson;
+    callNative("syncAlarms",alarmJson);
+   }
+  }catch(e){}
+ }
+
+ function scheduleSync(delayMs){
+  if(!isNative())return;
+  clearTimeout(_syncTimer);
+  _syncTimer=setTimeout(flushSyncNow,typeof delayMs==="number"?delayMs:180);
+ }
+
+ function consumePendingNativeActions(){
+  if(!isNative())return;
+  try{
+   var pendJson=callNative("consumePendingActions");
+   if(pendJson){
+    var p=JSON.parse(String(pendJson));
+    if(p&&Array.isArray(p.toggles)&&p.toggles.length){
+     _pendingToggles=_pendingToggles.concat(p.toggles);
+    }
+    if(p&&p.deepLink){
+     _pendingRoute=p.deepLink;
+    }
+    if(p&&p.sharedLink){
+     _pendingLink=p.sharedLink;
+    }
+    if(p&&Array.isArray(p.sharedFiles)&&p.sharedFiles.length){
+     _pendingFiles=p.sharedFiles;
+    }
+   }
+  }catch(e){}
+  applyPendingWhenReady();
+ }
+
+ function applyPendingTodoToggles(){
+  if(!_pendingToggles.length)return;
+  if(typeof user==="undefined"||!user||typeof items==="undefined"||typeof setT!=="function")return;
+  var list=_pendingToggles.slice();
+  _pendingToggles=[];
+  var changed=false;
+  list.forEach(function(tg){
+   var id=tg&&tg.id;
+   var targetDone=tg&&typeof tg.done==="boolean"?tg.done:null;
+   if(!id)return;
+   var it=items.filter(function(x){return x&&x.id===id&&x.kind==="todo";})[0];
+   if(!it)return;
+   var nextSt=targetDone===null?(tst(it)==="done"?"todo":"done"):(targetDone?"done":"todo");
+   if(tst(it)!==nextSt){
+    it.status=nextSt;
+    it.done=nextSt==="done";
+    if(typeof saveQuiet==="function")saveQuiet(it);
+    else if(typeof save==="function")save(it);
+    changed=true;
+   }
+  });
+  if(changed&&typeof render==="function"){
+   render();
+   scheduleSync(50);
+  }
+ }
+
+ function openDeepLink(action,payload){
+  if(typeof user==="undefined"||!user){
+   _pendingRoute={action:action,payload:payload||""};
+   return;
+  }
+  _pendingRoute=null;
+  cfgOpen=false;bgJobsOpen=false;
+  if(action==="todo_day"){
+   page="todo";tv="할 일";q="";
+   var d=payload||(typeof today==="function"?today():"");
+   if(d&&typeof cur!=="undefined"&&cur.todo){
+    var p=d.split("-");
+    if(p.length===3){cur.todo.y=+p[0];cur.todo.m=+p[1]-1;sel.todo=d;}
+   }
+   stack=[{t:"day",date:d}];
+   render();
+  }else if(action==="todo_calendar"){
+   page="todo";tv="할 일";q="";stack=[];
+   if(payload&&typeof cur!=="undefined"&&cur.todo){
+    var cp=String(payload).split("-");
+    if(cp.length>=2){cur.todo.y=+cp[0];cur.todo.m=+cp[1]-1;}
+   }
+   render();
+  }else if(action==="todo_new"){
+   page="todo";tv="할 일";q="";stack=[{t:"form",k:"todo",id:null,date:payload||(typeof today==="function"?today():"")}];
+   render();
+  }else if(action==="todo_item"){
+   page="todo";tv="할 일";q="";
+   var it=items.filter(function(x){return x&&x.id===payload;})[0];
+   stack=it?(it.due?[{t:"day",date:it.due},{t:"item",id:it.id}]:[{t:"item",id:it.id}]):[{t:"day",date:typeof today==="function"?today():""}];
+   render();
+  }else if(action==="mark_new"){
+   page="mark";bt="서랍";bf=null;bfEnteredFromDrawer=false;q="";stack=[{t:"form",k:"mark",id:null}];
+   render();
+  }else if(action==="fanfic"){
+   page="fanfic";if(typeof ffTab!=="undefined")ffTab="백업";q="";stack=[];
+   render();
+  }else if(action==="weather_detail"){
+   page="home";q="";stack=[{t:"wx",tab:payload==="week"?"week":"detail"}];
+   render();
+  }else if(action==="military"){
+   page="military";milTab="홈";q="";stack=[];
+   if(typeof getPinnedSched==="function"){var ps=getPinnedSched();if(ps)milSelSched=ps.id;}
+   render();
+  }else if(action==="dday"){
+   page="days";ddTab="디데이";q="";
+   var dIt=payload?items.filter(function(x){return x&&x.id===payload&&x.kind==="dday";})[0]:null;
+   stack=dIt?[{t:"ddview",id:dIt.id}]:[];
+   render();
+  }else if(action==="home"){
+   page="home";q="";stack=[];render();
+  }
+ }
+
+ function handleSharedLink(url,title,text){
+  if(typeof user==="undefined"||!user){
+   _pendingLink={url:url||"",title:title||"",text:text||""};
+   return;
+  }
+  _pendingLink=null;
+  var rawUrl=String(url||"").trim();
+  if(!rawUrl&&text){
+   var m=String(text).match(/https?:\/\/\S+/);
+   if(m)rawUrl=m[0];
+  }
+  if(!rawUrl)return;
+  if(typeof normUrl==="function")rawUrl=normUrl(rawUrl);
+  page="mark";bt="서랍";bf=null;bfEnteredFromDrawer=false;q="";
+  var ex=items.filter(function(x){return x.kind==="mark"&&x.url===rawUrl;})[0];
+  if(ex){
+   stack=[{t:"form",k:"mark",id:ex.id}];
+   render();
+   if(typeof toast==="function")toast("이미 저장된 링크예요");
+   return;
+  }
+  var host=rawUrl;try{host=new URL(rawUrl).hostname.replace(/^www\./,"");}catch(e){}
+  var cleanTitle=String(title||"").trim()||String(text||"").replace(rawUrl,"").trim()||host;
+  var o={id:nid(),kind:"mark",url:rawUrl,title:cleanTitle,tags:[],note:"",thumb:"",folder:"",created:Date.now()};
+  stack=[{t:"form",k:"mark",id:o.id,auto:true}];
+  save(o);
+  if(typeof toast==="function")toast("북마크에 저장했어요");
+ }
+
+ function decodeSharedFilesArray(filesArr){
+  return (filesArr||[]).map(function(f){
+   var bin=atob(String(f.base64||""));
+   var bytes=new Uint8Array(bin.length);
+   for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+   return {name:String(f.name||"shared.html"),mime:String(f.mime||""),bytes:bytes};
+  }).filter(function(f){return f.bytes&&f.bytes.length>0;});
+ }
+
+ function handleSharedFiles(filesJsonOrArr){
+  var arr=filesJsonOrArr;
+  if(typeof arr==="string"){try{arr=JSON.parse(arr);}catch(e){arr=[];}}
+  if(!Array.isArray(arr)||!arr.length)return;
+  if(typeof user==="undefined"||!user){
+   _pendingFiles=arr;
+   return;
+  }
+  _pendingFiles=null;
+  var decoded=decodeSharedFilesArray(arr);
+  if(!decoded.length){
+   if(typeof toast==="function")toast("읽을 수 있는 파일이 없어요");
+   return;
+  }
+  page="fanfic";
+  if(typeof ffTab!=="undefined")ffTab="설정";
+  q="";
+  stack=[{t:"ffbatch",sharedFiles:decoded}];
+  render();
+ }
+
+ function applyPendingWhenReady(){
+  if(typeof user==="undefined"||!user)return;
+  applyPendingTodoToggles();
+  if(_pendingFiles){
+   handleSharedFiles(_pendingFiles);
+   return;
+  }
+  if(_pendingLink){
+   handleSharedLink(_pendingLink.url,_pendingLink.title,_pendingLink.text);
+   return;
+  }
+  if(_pendingRoute){
+   openDeepLink(_pendingRoute.action,_pendingRoute.payload);
+  }
+ }
+
+ function toggleTodo(id,done){
+  if(!id)return;
+  if(typeof user==="undefined"||!user||typeof items==="undefined"){
+   _pendingToggles.push({id:id,done:done});
+   return;
+  }
+  _pendingToggles.push({id:id,done:done});
+  applyPendingTodoToggles();
+ }
+
+ function onBackPressed(){
+  var cropOv=document.querySelector(".dd-crop-ov");
+  if(cropOv){cropOv.remove();return true;}
+  if(typeof cfgOpen!=="undefined"&&typeof bgJobsOpen!=="undefined"&&(cfgOpen||bgJobsOpen)){
+   cfgOpen=false;bgJobsOpen=false;
+   if(typeof syncHeaderPopovers==="function")syncHeaderPopovers();
+   return true;
+  }
+  if(typeof ffSelMode!=="undefined"&&ffSelMode&&typeof ffClearSel==="function"&&!(typeof stack!=="undefined"&&stack.length)){
+   ffClearSel();
+   return true;
+  }
+  if(typeof stack!=="undefined"&&stack.length>0){
+   if(typeof pop==="function")pop();
+   return true;
+  }
+  if(typeof q!=="undefined"&&q){
+   q="";
+   if(typeof render==="function")render();
+   return true;
+  }
+  if(typeof page!=="undefined"&&page==="mark"&&typeof bt!=="undefined"&&bt==="서랍"&&typeof bf!=="undefined"&&bf){
+   if(typeof leaveMarkFolder==="function")leaveMarkFolder();
+   else{bf=null;render();}
+   return true;
+  }
+  if(typeof page!=="undefined"&&page==="quotes"&&typeof qtTab!=="undefined"&&qtTab==="책장"){
+   if(typeof qBook!=="undefined"&&qBook){
+    if(typeof leaveQuoteBook==="function")leaveQuoteBook();
+    else{qBook=null;render();}
+    return true;
+   }
+   if(typeof qArchive!=="undefined"&&qArchive){
+    if(typeof leaveQuoteArchive==="function")leaveQuoteArchive();
+    else{qArchive=false;render();}
+    return true;
+   }
+  }
+  if(typeof page!=="undefined"&&page!=="home"){
+   page="home";q="";stack=[];
+   if(typeof render==="function")render();
+   return true;
+  }
+  return false;
+ }
+
+ function onAppReady(){
+  syncTheme();
+  scheduleSync(80);
+  consumePendingNativeActions();
+ }
+
+ window.__phNative={
+  isNative:isNative,
+  haptic:haptic,
+  syncTheme:syncTheme,
+  hasExactAlarms:hasExactAlarms,
+  signInGoogle:signInGoogle,
+  onGoogleIdToken:onGoogleIdToken,
+  onGoogleSignInError:onGoogleSignInError,
+  saveFile:saveFile,
+  scheduleSync:scheduleSync,
+  flushSyncNow:flushSyncNow,
+  openDeepLink:openDeepLink,
+  onSharedLink:handleSharedLink,
+  onSharedFiles:handleSharedFiles,
+  toggleTodo:toggleTodo,
+  onBackPressed:onBackPressed,
+  onAppReady:onAppReady,
+  syncPending:consumePendingNativeActions,
+  applyPendingWhenReady:applyPendingWhenReady,
+  buildSnapshots:buildSnapshots,
+  buildAlarms:buildAlarms
+ };
+
+ if(document.readyState==="loading"){
+  document.addEventListener("DOMContentLoaded",function(){syncTheme();consumePendingNativeActions();});
+ }else{
+  syncTheme();
+  consumePendingNativeActions();
+ }
+ window.addEventListener("focus",function(){
+  if(isNative())consumePendingNativeActions();
+ });
+ document.addEventListener("visibilitychange",function(){
+  if(!document.hidden&&isNative())consumePendingNativeActions();
+ });
+})();

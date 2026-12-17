@@ -276,6 +276,7 @@ function fillPill(el,p,c){el.textContent=p+"%";el.style.background="linear-gradi
 function pctPill(p,c,cls){var e=$("span",{class:"pp2"+(cls?" "+cls:"")});fillPill(e,p,c);return e;}
 function alertLabel(m){return m===0?"시간이에요":(m%60===0?(m/60)+"시간 전":m+"분 전");}
 function notifyCheck2(){
+ if(window.__phNative&&__phNative.hasExactAlarms&&__phNative.hasExactAlarms())return;
  if(localStorage.getItem("pushOn"))return;
  if(!("Notification" in window)||Notification.permission!=="granted")return;
  var now=Date.now(),td=today(),seen;try{seen=JSON.parse(localStorage.getItem("notified")||"{}");}catch(e){seen={};}
@@ -448,7 +449,13 @@ function backupSection(v,label,kinds){
 }
 function exportBackup(label,kinds){
  var data={app:"powerHOME",service:label,exported:new Date().toISOString(),items:items.filter(function(x){return kinds.indexOf(x.kind)>=0;})};
- var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:"application/json"}));a.download="powerHOME-"+label+"-"+today().replace(/-/g,"")+".json";document.body.appendChild(a);a.click();a.remove();
+ var fn="powerHOME-"+label+"-"+today().replace(/-/g,"")+".json";
+ var jsonStr=JSON.stringify(data,null,1);
+ if(window.__phNative&&__phNative.saveFile&&__phNative.saveFile(fn,"application/json",jsonStr)){
+  toast(data.items.length+"개를 다운로드 폴더에 저장했어요");
+  return;
+ }
+ var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([jsonStr],{type:"application/json"}));a.download=fn;document.body.appendChild(a);a.click();a.remove();
  toast(data.items.length+"개를 내보냈어요");
 }
 function restoreBackup(file,kinds){
@@ -496,19 +503,24 @@ function exportAllBackup(){
     items:allItems,
     fanfic:ffData
    };
-   var url=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:"application/json"}));
-   var a=document.createElement("a");
-   a.href=url;
-   a.download="powerHOME-all-"+today().replace(/-/g,"")+".json";
-   document.body.appendChild(a);
-   a.click();
-   a.remove();
-   setTimeout(function(){try{URL.revokeObjectURL(url);}catch(e){}},1500);
+   var allFn="powerHOME-all-"+today().replace(/-/g,"")+".json";
+   var allJson=JSON.stringify(data,null,1);
+   var savedDirect=!!(window.__phNative&&__phNative.saveFile&&__phNative.saveFile(allFn,"application/json",allJson));
+   if(!savedDirect){
+    var url=URL.createObjectURL(new Blob([allJson],{type:"application/json"}));
+    var a=document.createElement("a");
+    a.href=url;
+    a.download=allFn;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){try{URL.revokeObjectURL(url);}catch(e){}},1500);
+   }
    try{localStorage.setItem("ph_last_backup",today());}catch(e){}
    prog(100,"백업 완료");
    renderIfIdle();
    var ffCnt=(ffData&&Array.isArray(ffData.novels))?ffData.novels.length:0;
-   toast("전체 "+allItems.length+"개 항목"+(ffCnt?" · 팬픽 "+ffCnt+"편":"")+"을 백업했어요");
+   toast(savedDirect?("전체 "+allItems.length+"개 항목"+(ffCnt?" · 팬픽 "+ffCnt+"편":"")+"을 다운로드 폴더에 저장했어요"):("전체 "+allItems.length+"개 항목"+(ffCnt?" · 팬픽 "+ffCnt+"편":"")+"을 백업했어요"));
   }finally{
    _exportingAllBackup=false;
   }
@@ -755,10 +767,13 @@ function wxReadCache(L){
 }
 function wxWriteCache(L,h,d,utcOff){
  try{localStorage.setItem(WX_CACHE_KEY,JSON.stringify({lat:L.lat,lon:L.lon,name:L.name,h:h,d:d,utcOffset:utcOff,ts:Date.now()}));}catch(e){}
+ if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync(60);
 }
 function wxSaveLoc(o){
  try{localStorage.setItem("wxloc",JSON.stringify(o));localStorage.removeItem(WX_CACHE_KEY);}catch(e){}
- wxData=null;wxErr="";wxLoad(true);
+ wxData=null;wxErr="";
+ if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync(60);
+ wxLoad(true);
 }
 function wxlocSheet(){
  var inp=$("input",{placeholder:"도시·지역 검색 (예: 강남구, 춘천, 도쿄)"}),res=$("div",{class:"chips",style:"margin-top:8px"}),st=$("div",{class:"s",style:"margin-top:6px"});
@@ -1221,6 +1236,7 @@ function wxWeekSheet(){return wxSheet({t:"wx",tab:"week"});}
 
 function fire(x){var t="⏰ "+x.text,o={body:x.memo||x.time};if(swr&&swr.showNotification)swr.showNotification(t,o);else new Notification(t,o);}
 function notifyCheck(){
+ if(window.__phNative&&__phNative.hasExactAlarms&&__phNative.hasExactAlarms())return;
  if(localStorage.getItem("pushOn"))return;
  if(!("Notification" in window)||Notification.permission!=="granted")return;
  var n=new Date(),d=today(),mins=n.getHours()*60+n.getMinutes(),seen;

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_todo"
+        android:shortcutId="todo_new"
+        android:shortcutShortLabel="@string/shortcut_todo_new">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="io.github.st0nny.powerhome.MainActivity"
+            android:targetPackage="io.github.st0nny.powerhome">
+            <extra android:name="extra_deep_action" android:value="todo_new" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_mark"
+        android:shortcutId="mark_new"
+        android:shortcutShortLabel="@string/shortcut_mark_new">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="io.github.st0nny.powerhome.MainActivity"
+            android:targetPackage="io.github.st0nny.powerhome">
+            <extra android:name="extra_deep_action" android:value="mark_new" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_fanfic"
+        android:shortcutId="fanfic"
+        android:shortcutShortLabel="@string/shortcut_fanfic">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="io.github.st0nny.powerhome.MainActivity"
+            android:targetPackage="io.github.st0nny.powerhome">
+            <extra android:name="extra_deep_action" android:value="fanfic" />
+        </intent>
+    </shortcut>
+</shortcuts>

@@ -162,6 +162,7 @@ function saveMany(arr){
   cleaned.forEach(function(it){queueWrite("set",it);});
  }
  if(cleaned.some(function(it){return it&&it.kind==="todo";}))scheduleWidgetSync();
+ if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
  scheduleBootCache();render();
 }
 function delMany(ids){
@@ -194,6 +195,7 @@ function delMany(ids){
  }
  if(prevUrls.length)deleteUnusedCloudinaryUrls(prevUrls);
  if(hadRel)scheduleWidgetSync();
+ if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
  scheduleBootCache();render();
 }
 function push(m){cfgOpen=false;bgJobsOpen=false;stack.push(m);render();}
@@ -317,6 +319,7 @@ function setThemeMode(next){
  else{localStorage.setItem("theme",next);document.documentElement.setAttribute("data-theme",next);}
  var isDark=next==="dark"||(next==="auto"&&matchMedia("(prefers-color-scheme:dark)").matches);
  var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=isDark?"#0b0c10":"#f2f4f6";
+ if(window.__phNative&&__phNative.syncTheme)__phNative.syncTheme();
  render();
 }
 function cfgSeg(optsList,curVal,onPick){
@@ -555,7 +558,7 @@ function render(){
   document.documentElement.classList.remove("sheet-open");document.body.classList.remove("sheet-open");
   var bb0=el("bbar");if(bb0){bb0.style.display="none";bb0.textContent="";bbarRenderedPage=null;}
   hd.appendChild($("h1",{textContent:"powerHOME"}));
-  root.appendChild($("div",{class:"card empty"},$("p",{textContent:"로그인이 필요해요"}),$("button",{class:"btn",textContent:"Google로 로그인",on:{click:function(){if(!auth){toast("연결 준비 중이에요. 잠시 후 다시 시도하세요");return;}auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(function(e){setStatus(e.message);});}}}),$("button",{class:"ghost",style:"margin-left:8px",textContent:"로컬 모드로 시작",on:{click:startLocalMode}})));
+  root.appendChild($("div",{class:"card empty"},$("p",{textContent:"로그인이 필요해요"}),$("button",{class:"btn",textContent:"Google로 로그인",on:{click:function(){if(window.__phNative&&__phNative.isNative()&&__phNative.signInGoogle())return;if(!auth){toast("연결 준비 중이에요. 잠시 후 다시 시도하세요");return;}auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(function(e){setStatus(e.message);});}}}),$("button",{class:"ghost",style:"margin-left:8px",textContent:"로컬 모드로 시작",on:{click:startLocalMode}})));
   return;
  }
  if(!bgJobs.length)bgJobsOpen=false;
