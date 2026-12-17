@@ -12,6 +12,6 @@
     <string name="widget_dday_desc">선택한 디데이 카드 1개 표시</string>
     <string name="shortcut_todo_new">할 일 추가</string>
     <string name="shortcut_mark_new">북마크 추가</string>
-    <string name="shortcut_fanfic">팬픽</string>
-    <string name="dday_config_title">디데이 위젯 선택</string>
+    <string name="shortcut_watched_new">시청기록 추가</string>
+    <string name="widget_config_title">위젯 설정</string>
 </resources>

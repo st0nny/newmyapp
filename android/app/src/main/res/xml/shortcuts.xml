@@ -26,14 +26,14 @@
     </shortcut>
     <shortcut
         android:enabled="true"
-        android:icon="@drawable/ic_shortcut_fanfic"
-        android:shortcutId="fanfic"
-        android:shortcutShortLabel="@string/shortcut_fanfic">
+        android:icon="@drawable/ic_shortcut_watched"
+        android:shortcutId="watched_new"
+        android:shortcutShortLabel="@string/shortcut_watched_new">
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="io.github.st0nny.powerhome.MainActivity"
             android:targetPackage="io.github.st0nny.powerhome">
-            <extra android:name="extra_deep_action" android:value="fanfic" />
+            <extra android:name="extra_deep_action" android:value="watched_new" />
         </intent>
     </shortcut>
 </shortcuts>

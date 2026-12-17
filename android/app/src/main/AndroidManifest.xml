@@ -97,7 +97,7 @@
         </activity>
 
         <activity
-            android:name=".widgets.DdayConfigureActivity"
+            android:name=".widgets.WidgetConfigActivity"
             android:exported="true"
             android:theme="@style/Theme.PowerHome.Dialog">
             <intent-filter>
