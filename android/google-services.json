@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "909545697275",
+    "project_id": "myapp-80b2a",
+    "storage_bucket": "myapp-80b2a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:909545697275:android:5593404f02a0220564655e",
+        "android_client_info": {
+          "package_name": "io.github.st0nny.powerhome"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "909545697275-upsh0k5155b00mtj727bt1f8tk19ppdk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDkB0pdvyRiAQREMGfTsqcSTuikLkZfoX0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "909545697275-upsh0k5155b00mtj727bt1f8tk19ppdk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
