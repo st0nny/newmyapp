@@ -12,6 +12,7 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import io.github.st0nny.powerhome.data.AppPrefs
 import io.github.st0nny.powerhome.model.WeatherSnapshot
+import io.github.st0nny.powerhome.widgets.MilitaryRateWidgetProvider
 import io.github.st0nny.powerhome.widgets.WeatherWidgetProvider
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -50,6 +51,7 @@ class WeatherWorker(
             val parsed = analyzeOpenMeteo(json, locName, lat, lon) ?: return Result.retry()
             prefs.saveWeatherOverride(parsed)
             WeatherWidgetProvider.updateAll(applicationContext)
+            MilitaryRateWidgetProvider.updateAll(applicationContext)
             Result.success()
         } catch (_: Exception) {
             Result.retry()

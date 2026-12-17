@@ -3,6 +3,15 @@ package io.github.st0nny.powerhome.model
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class MilitarySlot(
+    val id: String = "",
+    val title: String = "",
+    val start: String = "",
+    val end: String = "",
+    val color: String = "",
+    val kind: String = "wk"
+)
+
 data class MilitarySnapshot(
     val configured: Boolean = false,
     val branch: String = "",
@@ -12,7 +21,10 @@ data class MilitarySnapshot(
     val rankCpl: String = "",
     val rankSgt: String = "",
     val pct: Double = 0.0,
-    val rank: String = ""
+    val rank: String = "",
+    val schedName: String = "",
+    val weekdaySlots: List<MilitarySlot> = emptyList(),
+    val holidaySlots: List<MilitarySlot> = emptyList()
 )
 
 data class TodoGroupItem(
@@ -120,6 +132,26 @@ data class SnapshotData(
                 val mObj = root.optJSONObject("military")
                 val ranksObj = mObj?.optJSONObject("ranks")
                 val mil = if (mObj != null) {
+                    val parseSlots = { key: String ->
+                        val out = mutableListOf<MilitarySlot>()
+                        val arr = mObj.optJSONArray(key) ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val st = o.optString("start", "")
+                            if (st.isBlank()) continue
+                            out.add(
+                                MilitarySlot(
+                                    id = o.optString("id", ""),
+                                    title = o.optString("title", ""),
+                                    start = st,
+                                    end = o.optString("end", ""),
+                                    color = o.optString("color", ""),
+                                    kind = o.optString("kind", "wk")
+                                )
+                            )
+                        }
+                        out
+                    }
                     MilitarySnapshot(
                         configured = mObj.optBoolean("configured", false),
                         branch = mObj.optString("branch", ""),
@@ -129,7 +161,10 @@ data class SnapshotData(
                         rankCpl = ranksObj?.optString("cpl", "") ?: "",
                         rankSgt = ranksObj?.optString("sgt", "") ?: "",
                         pct = mObj.optDouble("pct", 0.0),
-                        rank = mObj.optString("rank", "")
+                        rank = mObj.optString("rank", ""),
+                        schedName = mObj.optString("schedName", ""),
+                        weekdaySlots = parseSlots("weekdaySlots"),
+                        holidaySlots = parseSlots("holidaySlots")
                     )
                 } else MilitarySnapshot()
 

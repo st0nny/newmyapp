@@ -253,6 +253,21 @@
   var cfg=getMilCfg();
   var configured=!!(cfg&&cfg.enlist&&cfg.discharge);
   var m=(configured&&typeof milMetrics==="function")?milMetrics(cfg):null;
+  var pin=(typeof getPinnedSched==="function")?getPinnedSched():null;
+  var mapSlots=function(arr){
+   return (arr||[]).map(function(s){
+    return {
+     id:String((s&&s.id)||""),
+     title:String((s&&s.title)||""),
+     start:String((s&&s.start)||""),
+     end:String((s&&s.end)||""),
+     color:String((s&&s.color)||""),
+     kind:String((s&&s._kind)||"wk")
+    };
+   }).filter(function(s){return !!s.start;});
+  };
+  var wkSlots=(pin&&typeof effectiveSchedSlots==="function")?mapSlots(effectiveSchedSlots(pin,false)):[];
+  var hlSlots=(pin&&typeof effectiveSchedSlots==="function")?mapSlots(effectiveSchedSlots(pin,true)):[];
   return {
    configured:configured,
    branch:String((cfg&&cfg.branch)||""),
@@ -260,7 +275,10 @@
    discharge:String((cfg&&cfg.discharge)||""),
    ranks:(cfg&&cfg.ranks)||{pfc:"",cpl:"",sgt:""},
    pct:m?Number(m.pct):0,
-   rank:m?String(m.rank||"이병"):""
+   rank:m?String(m.rank||"이병"):"",
+   schedName:pin?String(pin.name||"기본 일과"):"",
+   weekdaySlots:wkSlots,
+   holidaySlots:hlSlots
   };
  }
 
@@ -573,7 +591,7 @@
    page="home";q="";stack=[{t:"wx",tab:payload==="week"?"week":"detail"}];
    render();
   }else if(action==="military"){
-   page="military";milTab="홈";q="";stack=[];
+   page="military";milTab=payload==="sched"?"일과":"홈";q="";stack=[];
    if(typeof getPinnedSched==="function"){var ps=getPinnedSched();if(ps)milSelSched=ps.id;}
    render();
   }else if(action==="dday"){

@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">powerHOME</string>
-    <string name="widget_military_label">군 복무율</string>
-    <string name="widget_military_desc">현재 계급과 실시간 복무율</string>
+    <string name="widget_military_label">군 복무 · 일과</string>
+    <string name="widget_military_desc">현재 계급, 복무율, 실시간 일과</string>
     <string name="widget_todo_list_label">할 일 목록</string>
     <string name="widget_todo_list_desc">어제 오늘 내일 할 일 목록</string>
     <string name="widget_todo_cal_label">할 일 캘린더</string>

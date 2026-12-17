@@ -11,13 +11,16 @@ import android.graphics.Color
 import android.util.Base64
 import io.github.st0nny.powerhome.MainActivity
 import io.github.st0nny.powerhome.model.DdayItem
+import io.github.st0nny.powerhome.model.MilitarySlot
 import io.github.st0nny.powerhome.model.MilitarySnapshot
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -135,6 +138,101 @@ object LiveCalc {
         } catch (_: Exception) {
             LiveMil(m.configured, m.pct, m.rank, m.branch)
         }
+    }
+
+    data class LiveMilSched(
+        val hasSched: Boolean,
+        val schedName: String,
+        val isHol: Boolean,
+        val cur: MilitarySlot?,
+        val next: MilitarySlot?,
+        val progPct: Double,
+        val remMin: Int
+    )
+
+    private fun hmToSec(hm: String): Int {
+        val parts = hm.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        return h * 3600 + m * 60
+    }
+
+    private data class SlotMatch(val cur: MilitarySlot, val prog: Double, val remMin: Int)
+
+    private fun matchSlotAtSec(list: List<MilitarySlot>, nowSec: Int): SlotMatch? {
+        for (s in list) {
+            val st = hmToSec(s.start)
+            var en = hmToSec(s.end)
+            if (en == st) en = st + 1800
+            if (en > st) {
+                if (nowSec in st until en) {
+                    val prog = (((nowSec - st).toDouble() / (en - st).toDouble()) * 100.0).coerceIn(0.0, 100.0)
+                    val remMin = ceil((en - nowSec) / 60.0).toInt().coerceAtLeast(1)
+                    return SlotMatch(s, prog, remMin)
+                }
+            } else {
+                val dur = (en + 86400) - st
+                if (nowSec >= st) {
+                    val prog = (((nowSec - st).toDouble() / dur.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+                    val remMin = ceil(((en + 86400) - nowSec) / 60.0).toInt().coerceAtLeast(1)
+                    return SlotMatch(s, prog, remMin)
+                } else if (nowSec < en) {
+                    val prog = ((((nowSec + 86400) - st).toDouble() / dur.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+                    val remMin = ceil((en - nowSec) / 60.0).toInt().coerceAtLeast(1)
+                    return SlotMatch(s, prog, remMin)
+                }
+            }
+        }
+        return null
+    }
+
+    fun calcMilitarySchedule(m: MilitarySnapshot): LiveMilSched {
+        val dw = LocalDate.now().dayOfWeek
+        val isHol = (dw == DayOfWeek.SATURDAY || dw == DayOfWeek.SUNDAY)
+        val list = if (isHol && m.holidaySlots.isNotEmpty()) m.holidaySlots else m.weekdaySlots
+        if (list.isEmpty()) {
+            return LiveMilSched(
+                hasSched = false,
+                schedName = m.schedName,
+                isHol = isHol,
+                cur = null,
+                next = null,
+                progPct = 0.0,
+                remMin = 0
+            )
+        }
+        val nowT = LocalTime.now()
+        val nowSec = nowT.hour * 3600 + nowT.minute * 60 + nowT.second
+        val hit = if (isHol) {
+            matchSlotAtSec(list.filter { it.kind == "hl" }, nowSec)
+                ?: matchSlotAtSec(list.filter { it.kind != "hl" }, nowSec)
+        } else {
+            matchSlotAtSec(list, nowSec)
+        }
+
+        var nextSlot: MilitarySlot? = null
+        var bestDelta = 86401
+        val cur = hit?.cur
+        for (s in list) {
+            if (cur != null && s.id == cur.id && s.start == cur.start && s.kind == cur.kind) continue
+            val st2 = hmToSec(s.start)
+            var delta = st2 - nowSec
+            if (delta <= 0) delta += 86400
+            if (delta < bestDelta) {
+                bestDelta = delta
+                nextSlot = s
+            }
+        }
+
+        return LiveMilSched(
+            hasSched = true,
+            schedName = m.schedName.ifBlank { "기본 일과" },
+            isHol = isHol,
+            cur = cur,
+            next = nextSlot,
+            progPct = hit?.prog ?: 0.0,
+            remMin = hit?.remMin ?: 0
+        )
     }
 
     fun calcDdayLabel(d: DdayItem): String {

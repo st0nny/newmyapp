@@ -673,7 +673,7 @@ function init(){
  }
  if(!firebase.apps||!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
  auth=firebase.auth();fdb=firebase.firestore();
- try{fdb.settings({experimentalAutoDetectLongPolling:true,ignoreUndefinedProperties:true});}catch(e){}
+ try{fdb.settings({experimentalForceLongPolling:true,ignoreUndefinedProperties:true});}catch(e){}
  try{
   fdb.enablePersistence({synchronizeTabs:true}).catch(function(err){
    if(err&&err.code==="failed-precondition")fdb.enablePersistence().catch(function(){});

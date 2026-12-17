@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.github.st0nny.powerhome.MainActivity
 import io.github.st0nny.powerhome.R
+import io.github.st0nny.powerhome.widgets.MilitaryRateWidgetProvider
 
 class ExactAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -64,6 +65,9 @@ class ExactAlarmReceiver : BroadcastReceiver() {
 
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify((key.hashCode() and 0x7FFFFFFF).coerceAtLeast(10), notif)
+        if (channelType == "military") {
+            MilitaryRateWidgetProvider.updateAll(context)
+        }
     }
 
     companion object {
