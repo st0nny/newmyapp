@@ -4,214 +4,44 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- 개별 배경색(흰/검) 및 투명도 적용 레이어 -->
+    <!-- 배경·헤더·요일·달력 전체를 위젯 실제 크기로 그린 Bitmap (찌그러짐 없음) -->
     <ImageView
-        android:id="@+id/widget_bg"
+        android:id="@+id/cal_canvas"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:contentDescription="@null"
-        android:scaleType="fitXY"
-        android:src="@drawable/widget_card_bg" />
+        android:contentDescription="@string/widget_todo_cal_label"
+        android:scaleType="fitXY" />
 
+    <!-- 투명 터치 영역: Bitmap의 dp 레이아웃과 동일 (패딩 8/8/8/6, 헤더 36, 요일 18) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingStart="10dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="8dp">
+        android:paddingStart="8dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="6dp">
 
-        <!-- 카카오톡 스타일 상단 헤더: ‹ 2026년 12월 ›   |   오늘   + -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="34dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="2dp"
-            android:paddingEnd="2dp">
-
-            <TextView
-                android:id="@+id/cal_btn_prev"
-                android:layout_width="28dp"
-                android:layout_height="32dp"
-                android:background="@android:color/transparent"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="‹"
-                android:textColor="@color/ph_tx"
-                android:textSize="22sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/cal_month_title"
-                android:layout_width="wrap_content"
-                android:layout_height="32dp"
-                android:gravity="center_vertical"
-                android:includeFontPadding="false"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:text="2026년 12월"
-                android:textColor="@color/ph_tx"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/cal_btn_next"
-                android:layout_width="28dp"
-                android:layout_height="32dp"
-                android:background="@android:color/transparent"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="›"
-                android:textColor="@color/ph_tx"
-                android:textSize="22sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1" />
-
-            <TextView
-                android:id="@+id/cal_btn_today"
-                android:layout_width="wrap_content"
-                android:layout_height="28dp"
-                android:layout_marginEnd="6dp"
-                android:background="@android:color/transparent"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:text="오늘"
-                android:textColor="@color/ph_tx"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/cal_btn_add"
-                android:layout_width="30dp"
-                android:layout_height="32dp"
-                android:background="@android:color/transparent"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="+"
-                android:textColor="@color/ph_tx"
-                android:textSize="22sp" />
+            android:layout_height="36dp"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/cal_btn_prev" android:layout_width="32dp" android:layout_height="match_parent" />
+            <TextView android:id="@+id/cal_month_title" android:layout_width="112dp" android:layout_height="match_parent" />
+            <TextView android:id="@+id/cal_btn_next" android:layout_width="32dp" android:layout_height="match_parent" />
+            <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+            <TextView android:id="@+id/cal_btn_today" android:layout_width="52dp" android:layout_height="match_parent" />
+            <TextView android:id="@+id/cal_btn_cfg" android:layout_width="34dp" android:layout_height="match_parent" />
+            <TextView android:id="@+id/cal_btn_add" android:layout_width="34dp" android:layout_height="match_parent" />
         </LinearLayout>
 
-        <!-- 요일 행 -->
+        <FrameLayout android:layout_width="match_parent" android:layout_height="18dp" />
+
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="20dp"
-            android:layout_marginTop="2dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:weightSum="7">
-
-            <TextView
-                android:id="@+id/cal_dw_0"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="일"
-                android:textColor="#F04452"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/cal_dw_1"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="월"
-                android:textColor="@color/ph_sub"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/cal_dw_2"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="화"
-                android:textColor="@color/ph_sub"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/cal_dw_3"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="수"
-                android:textColor="@color/ph_sub"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/cal_dw_4"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="목"
-                android:textColor="@color/ph_sub"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/cal_dw_5"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="금"
-                android:textColor="@color/ph_sub"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/cal_dw_6"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="토"
-                android:textColor="#3182F6"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- 달력 본문 Bitmap + 투명 터치 영역(42칸) -->
-        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1">
-
-            <ImageView
-                android:id="@+id/cal_grid_img"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@string/widget_todo_cal_label"
-                android:scaleType="fitXY" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical">
-
+            android:layout_weight="1"
+            android:orientation="vertical">
                 <LinearLayout android:id="@+id/cal_wk_0" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
                     <TextView android:id="@+id/cal_cell_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
@@ -221,7 +51,6 @@
                     <TextView android:id="@+id/cal_cell_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                 </LinearLayout>
-
                 <LinearLayout android:id="@+id/cal_wk_1" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
                     <TextView android:id="@+id/cal_cell_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
@@ -231,7 +60,6 @@
                     <TextView android:id="@+id/cal_cell_12" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_13" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                 </LinearLayout>
-
                 <LinearLayout android:id="@+id/cal_wk_2" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
                     <TextView android:id="@+id/cal_cell_14" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_15" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
@@ -241,7 +69,6 @@
                     <TextView android:id="@+id/cal_cell_19" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_20" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                 </LinearLayout>
-
                 <LinearLayout android:id="@+id/cal_wk_3" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
                     <TextView android:id="@+id/cal_cell_21" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_22" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
@@ -251,7 +78,6 @@
                     <TextView android:id="@+id/cal_cell_26" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_27" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                 </LinearLayout>
-
                 <LinearLayout android:id="@+id/cal_wk_4" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
                     <TextView android:id="@+id/cal_cell_28" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_29" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
@@ -261,7 +87,6 @@
                     <TextView android:id="@+id/cal_cell_33" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_34" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                 </LinearLayout>
-
                 <LinearLayout android:id="@+id/cal_wk_5" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
                     <TextView android:id="@+id/cal_cell_35" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_36" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
@@ -271,8 +96,6 @@
                     <TextView android:id="@+id/cal_cell_40" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                     <TextView android:id="@+id/cal_cell_41" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
                 </LinearLayout>
-            </LinearLayout>
-        </FrameLayout>
-
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>

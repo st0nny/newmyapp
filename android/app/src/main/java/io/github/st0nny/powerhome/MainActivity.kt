@@ -201,6 +201,7 @@ class MainActivity : AppCompatActivity() {
         ws.allowContentAccess = true
         ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         ws.cacheMode = WebSettings.LOAD_DEFAULT
+        ws.textZoom = 100
         ws.useWideViewPort = true
         ws.loadWithOverviewMode = true
         ws.mediaPlaybackRequiresUserGesture = false
