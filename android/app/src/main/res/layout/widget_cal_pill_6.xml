@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="6">
+
+    <ImageView
+        android:id="@+id/cal_pill_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/cal_pill_both" />
+
+    <TextView
+        android:id="@+id/cal_pill_tx"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:ellipsize="end"
+        android:gravity="center_vertical|start"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:paddingStart="3.5dp"
+        android:paddingEnd="3.5dp"
+        android:singleLine="true"
+        android:textSize="9.5sp"
+        android:textStyle="bold" />
+</FrameLayout>

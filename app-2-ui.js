@@ -384,7 +384,7 @@ function getWebVersionLabel(){
 }
 function ensureWebVersionFetched(){
  if((window.__APP_CONFIG__&&window.__APP_CONFIG__.buildTime)||_ghCommitCache)return;
- fetch("https://api.github.com/repos/st0nny/powerHOME/commits/main",{cache:"no-store"}).then(function(r){return r.ok?r.json():null;}).then(function(j){
+ fetch("https://api.github.com/repos/st0nny/newmyapp/commits/main",{cache:"no-store"}).then(function(r){return r.ok?r.json():null;}).then(function(j){
   var dt=j&&j.commit&&j.commit.committer&&j.commit.committer.date;
   if(dt){
    _ghCommitCache=dt;

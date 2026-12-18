@@ -70,31 +70,29 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- wrap_content로 설정해 항목 아래 빈 공간 클릭이 todo_list_spacer/root로 전달되도록 함 -->
-        <ListView
-            android:id="@+id/todo_list_lv"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:divider="@android:color/transparent"
-            android:dividerHeight="0dp"
-            android:scrollbars="none" />
-
-        <View
-            android:id="@+id/todo_list_spacer"
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1">
 
-        <TextView
-            android:id="@+id/todo_list_empty"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:text="어제 · 오늘 · 내일 할 일 없음"
-            android:textColor="@color/ph_sub"
-            android:textSize="12sp"
-            android:visibility="gone" />
+            <ListView
+                android:id="@+id/todo_list_lv"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="0dp"
+                android:scrollbars="none" />
+
+            <TextView
+                android:id="@+id/todo_list_empty"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:text="어제 · 오늘 · 내일 할 일 없음"
+                android:textColor="@color/ph_sub"
+                android:textSize="12sp"
+                android:visibility="gone" />
+        </FrameLayout>
 
     </LinearLayout>
 </FrameLayout>

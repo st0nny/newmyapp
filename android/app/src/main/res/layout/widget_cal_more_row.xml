@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="11dp"
+    android:layout_marginTop="1dp"
+    android:orientation="horizontal"
+    android:weightSum="7">
+
+    <TextView android:id="@+id/cal_more_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:textSize="8.5sp" android:textStyle="bold" />
+    <TextView android:id="@+id/cal_more_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:textSize="8.5sp" android:textStyle="bold" />
+    <TextView android:id="@+id/cal_more_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:textSize="8.5sp" android:textStyle="bold" />
+    <TextView android:id="@+id/cal_more_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:textSize="8.5sp" android:textStyle="bold" />
+    <TextView android:id="@+id/cal_more_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:textSize="8.5sp" android:textStyle="bold" />
+    <TextView android:id="@+id/cal_more_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:textSize="8.5sp" android:textStyle="bold" />
+    <TextView android:id="@+id/cal_more_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:includeFontPadding="false" android:textSize="8.5sp" android:textStyle="bold" />
+</LinearLayout>

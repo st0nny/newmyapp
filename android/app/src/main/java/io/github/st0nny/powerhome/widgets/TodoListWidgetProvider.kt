@@ -7,7 +7,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.view.View
 import android.widget.RemoteViews
 import io.github.st0nny.powerhome.MainActivity
 import io.github.st0nny.powerhome.R
@@ -102,7 +101,6 @@ class TodoListWidgetProvider : AppWidgetProvider() {
                     setInt(R.id.todo_list_add, "setBackgroundResource", btnBg)
 
                     setOnClickPendingIntent(R.id.todo_list_root, openTodoPending)
-                    setOnClickPendingIntent(R.id.todo_list_spacer, openTodoPending)
                     setOnClickPendingIntent(R.id.todo_list_empty, openTodoPending)
                     setOnClickPendingIntent(R.id.todo_list_title, openTodoPending)
 
@@ -122,9 +120,6 @@ class TodoListWidgetProvider : AppWidgetProvider() {
                     setRemoteAdapter(R.id.todo_list_lv, svcIntent)
                     setPendingIntentTemplate(R.id.todo_list_lv, rowPi)
                     setEmptyView(R.id.todo_list_lv, R.id.todo_list_empty)
-                    setViewVisibility(R.id.todo_list_lv, if (allItems.isEmpty()) View.GONE else View.VISIBLE)
-                    setViewVisibility(R.id.todo_list_spacer, if (allItems.isEmpty()) View.GONE else View.VISIBLE)
-                    setViewVisibility(R.id.todo_list_empty, if (allItems.isEmpty()) View.VISIBLE else View.GONE)
                 }
                 mgr.updateAppWidget(appWidgetId, views)
             } catch (_: Exception) {
