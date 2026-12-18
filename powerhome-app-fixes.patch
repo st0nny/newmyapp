@@ -1,0 +1,1835 @@
+diff --git a/404.html b/404.html
+index 7ced9e2..adbe77b 100644
+--- a/404.html
++++ b/404.html
+@@ -3,6 +3,7 @@
+ <head>
+ <meta charset="utf-8">
+ <script>(function(){var p=location.pathname.replace(/\/(todo|watched|bookmark|military|quotes|days|fanfic)(\/[^\/]*)?\/?$/,"/").replace(/(index|404)\.html$/,"");document.write('<base href="'+location.origin+p+'">');})();</script>
++<script>if(window.PowerHomeNative)document.documentElement.classList.add("ph-native");</script>
+ <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+ <meta name="referrer" content="no-referrer">
+ <title>powerHOME</title>
+@@ -37,7 +38,7 @@
+ <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+ <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+ <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+-<link rel="stylesheet" href="style.css?v=17">
++<link rel="stylesheet" href="style.css?v=18">
+ </head>
+ <body>
+ <div class="wrap">
+@@ -45,9 +46,9 @@
+ <div id="view"></div>
+ <nav id="bbar" class="bbar-dock" style="display:none"></nav>
+ </div>
+-<script src="app-0-native.js?v=1"></script>
++<script src="app-0-native.js?v=2"></script>
+ <script src="app-1-core.js?v=12"></script>
+-<script src="app-2-ui.js?v=17"></script>
++<script src="app-2-ui.js?v=18"></script>
+ <script src="app-3-records.js?v=7"></script>
+ <script src="app-4-todo.js?v=6"></script>
+ <script src="app-5-settings.js?v=8"></script>
+diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/MainActivity.kt b/android/app/src/main/java/io/github/st0nny/powerhome/MainActivity.kt
+index 0edf4bb..89f3dab 100644
+--- a/android/app/src/main/java/io/github/st0nny/powerhome/MainActivity.kt
++++ b/android/app/src/main/java/io/github/st0nny/powerhome/MainActivity.kt
+@@ -201,6 +201,7 @@ class MainActivity : AppCompatActivity() {
+         ws.allowContentAccess = true
+         ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+         ws.cacheMode = WebSettings.LOAD_DEFAULT
++        ws.textZoom = 100
+         ws.useWideViewPort = true
+         ws.loadWithOverviewMode = true
+         ws.mediaPlaybackRequiresUserGesture = false
+diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/DdayWidgetProvider.kt b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/DdayWidgetProvider.kt
+index f174a5a..6e0bdab 100644
+--- a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/DdayWidgetProvider.kt
++++ b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/DdayWidgetProvider.kt
+@@ -52,20 +52,24 @@ class DdayWidgetProvider : AppWidgetProvider() {
+         fun updateWidget(context: Context, mgr: AppWidgetManager, appWidgetId: Int) {
+             val prefs = AppPrefs(context)
+             val snap = prefs.getSnapshots()
+-            val isDark = WidgetTheme.isDark(context, snap.theme)
++            val style = WidgetStylePrefs.load(context, appWidgetId)
++            val isDark = style.isDark
+             val chosenId = prefs.getWidgetDdayId(appWidgetId)
+             val item = snap.ddays.firstOrNull { it.id == chosenId }
+ 
+             val opts = mgr.getAppWidgetOptions(appWidgetId)
+-            val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160).coerceAtLeast(110)
+-            val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140).coerceAtLeast(90)
++            val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160).coerceAtLeast(40)
++            val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140).coerceAtLeast(40)
+             val density = context.resources.displayMetrics.density.coerceIn(1.5f, 3.0f)
+-            val bmpW = (wDp * density).toInt().coerceIn(240, 1000)
+-            val bmpH = (hDp * density).toInt().coerceIn(200, 1000)
++            val bmpW = (wDp * density).toInt().coerceIn(120, 1000)
++            val bmpH = (hDp * density).toInt().coerceIn(120, 1000)
+ 
+-            val bmp = renderBitmap(context, bmpW, bmpH, density, isDark, item)
++            val bmp = renderBitmap(context, bmpW, bmpH, density, isDark, style.alpha255, item)
+             val views = RemoteViews(context.packageName, R.layout.widget_dday).apply {
+                 setImageViewBitmap(R.id.dday_widget_canvas, bmp)
++                if (item != null && item.bgType != "card") {
++                    setInt(R.id.dday_widget_canvas, "setImageAlpha", style.alpha255)
++                }
+                 setOnClickPendingIntent(
+                     R.id.dday_widget_root,
+                     WidgetUpdater.mainIntentPending(context, 5000 + appWidgetId, "dday", item?.id ?: "")
+@@ -80,6 +84,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
+             h: Int,
+             d: Float,
+             isDark: Boolean,
++            bgAlpha: Int,
+             item: DdayItem?
+         ): Bitmap {
+             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+@@ -94,6 +99,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
+             if (item == null) {
+                 val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                     color = if (isDark) Color.parseColor("#181A24") else Color.WHITE
++                    alpha = bgAlpha
+                 }
+                 c.drawRect(cardRect, bg)
+                 val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+@@ -104,7 +110,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
+                 c.drawRoundRect(RectF(0.6f * d, 0.6f * d, w - 0.6f * d, h - 0.6f * d), radius, radius, border)
+                 val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                     color = if (isDark) Color.parseColor("#8B95A5") else Color.parseColor("#6B7684")
+-                    textSize = 13f * d
++                    textSize = 11f * d
+                     textAlign = Paint.Align.CENTER
+                 }
+                 c.drawText("디데이를 선택해 주세요", w / 2f, h / 2f + 4f * d, tp)
+@@ -154,7 +160,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
+                     c.drawColor(solidCol)
+                 }
+                 else -> {
+-                    c.drawColor(if (isDark) Color.parseColor("#181A24") else Color.WHITE)
++                    c.drawColor(((if (isDark) Color.parseColor("#181A24") else Color.WHITE) and 0x00FFFFFF) or (bgAlpha shl 24))
+                     val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                         style = Paint.Style.STROKE
+                         strokeWidth = 1f * d
+@@ -177,10 +183,12 @@ class DdayWidgetProvider : AppWidgetProvider() {
+                 if (isDarkBg) txColor else WidgetTheme.parseColorSafe(item.accentFallback, Color.parseColor("#EC4899"))
+             )
+ 
+-            val pad = 16f * d
+-            val tSp = (if (item.textSize > 0f) item.textSize else 14f) * d
+-            val aSp = (if (item.accentSize > 0f) item.accentSize else 24f) * d
+-            val dSp = maxOf(9f * d, tSp * 0.75f)
++            val sc = minOf(w / (150f * d), h / (130f * d)).coerceIn(0.4f, 1.15f)
++            val pad = 16f * d * sc
++            val tSp = (if (item.textSize > 0f) item.textSize else 14f) * d * sc
++            val aSp = (if (item.accentSize > 0f) item.accentSize else 24f) * d * sc
++            val dSp = maxOf(8f * d, tSp * 0.75f)
++            val showDate = sc >= 0.7f
+ 
+             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                 color = txColor
+@@ -210,7 +218,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
+                 bigPaint.textAlign = Paint.Align.CENTER
+                 val cy = h / 2f
+                 c.drawText(titleStr, w / 2f, cy - 18f * d, titlePaint)
+-                if (dateStr.isNotBlank()) {
++                if (showDate && dateStr.isNotBlank()) {
+                     c.drawText(dateStr, w / 2f, cy - 2f * d, datePaint)
+                 }
+                 c.drawText(liveLabel, w / 2f, cy + aSp * 0.95f + 4f * d, bigPaint)
+@@ -223,12 +231,12 @@ class DdayWidgetProvider : AppWidgetProvider() {
+                     c.drawText(liveLabel, pad, footY, bigPaint)
+                     val titleY = footY - aSp - 16f * d
+                     c.drawText(titleStr, pad, titleY, titlePaint)
+-                    if (dateStr.isNotBlank()) {
++                    if (showDate && dateStr.isNotBlank()) {
+                         c.drawText(dateStr, pad, titleY + dSp + 4f * d, datePaint)
+                     }
+                 } else {
+                     c.drawText(titleStr, pad, pad + tSp, titlePaint)
+-                    if (dateStr.isNotBlank()) {
++                    if (showDate && dateStr.isNotBlank()) {
+                         c.drawText(dateStr, pad, pad + tSp + dSp + 4f * d, datePaint)
+                     }
+                     c.drawText(liveLabel, pad, h - pad, bigPaint)
+diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/MilitaryRateWidgetProvider.kt b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/MilitaryRateWidgetProvider.kt
+index 9e6712c..d540076 100644
+--- a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/MilitaryRateWidgetProvider.kt
++++ b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/MilitaryRateWidgetProvider.kt
+@@ -47,7 +47,8 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
+         fun updateWidget(context: Context, mgr: AppWidgetManager, appWidgetId: Int) {
+             val prefs = AppPrefs(context)
+             val snap = prefs.getSnapshots()
+-            val isDark = WidgetTheme.isDark(context, snap.theme)
++            val style = WidgetStylePrefs.load(context, appWidgetId)
++            val isDark = style.isDark
+             val mil = LiveCalc.calcMilitary(snap.military)
+             val sched = LiveCalc.calcMilitarySchedule(snap.military)
+ 
+@@ -58,7 +59,7 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
+             val bmpW = (wDp * density).toInt().coerceIn(360, 1200)
+             val bmpH = (hDp * density).toInt().coerceIn(220, 800)
+ 
+-            val bmp = renderBitmap(bmpW, bmpH, density, isDark, mil, sched)
++            val bmp = renderBitmap(bmpW, bmpH, density, isDark, style.alpha255, mil, sched)
+             val views = RemoteViews(context.packageName, R.layout.widget_military).apply {
+                 setImageViewBitmap(R.id.mil_widget_canvas, bmp)
+                 setOnClickPendingIntent(
+@@ -82,6 +83,7 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
+             h: Int,
+             d: Float,
+             isDark: Boolean,
++            bgAlpha: Int,
+             mil: LiveCalc.LiveMil,
+             sched: LiveCalc.LiveMilSched
+         ): Bitmap {
+@@ -92,6 +94,7 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
+ 
+             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                 color = if (isDark) Color.parseColor("#181A24") else Color.WHITE
++                alpha = bgAlpha
+             }
+             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                 style = Paint.Style.STROKE
+diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoCalendarWidgetProvider.kt b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoCalendarWidgetProvider.kt
+index bc6c198..0180dc0 100644
+--- a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoCalendarWidgetProvider.kt
++++ b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoCalendarWidgetProvider.kt
+@@ -9,10 +9,13 @@ import android.content.Intent
+ import android.graphics.Bitmap
+ import android.graphics.Canvas
+ import android.graphics.Color
++import android.graphics.LinearGradient
+ import android.graphics.Paint
+ import android.graphics.Path
+ import android.graphics.RectF
++import android.graphics.Shader
+ import android.graphics.Typeface
++import android.os.Bundle
+ import android.text.TextPaint
+ import android.text.TextUtils
+ import android.view.View
+@@ -25,6 +28,8 @@ import java.time.YearMonth
+ import java.time.temporal.ChronoUnit
+ import java.util.Locale
+ import kotlin.math.ceil
++import kotlin.math.cos
++import kotlin.math.sin
+ 
+ class TodoCalendarWidgetProvider : AppWidgetProvider() {
+ 
+@@ -32,6 +37,15 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
+         updateIds(context, appWidgetManager, appWidgetIds)
+     }
+ 
++    override fun onAppWidgetOptionsChanged(
++        context: Context,
++        appWidgetManager: AppWidgetManager,
++        appWidgetId: Int,
++        newOptions: Bundle
++    ) {
++        updateIds(context, appWidgetManager, intArrayOf(appWidgetId))
++    }
++
+     override fun onReceive(context: Context, intent: Intent) {
+         super.onReceive(context, intent)
+         val action = intent.action ?: return
+@@ -62,6 +76,12 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
+         const val ACTION_CAL_NEXT = "io.github.st0nny.powerhome.ACTION_CAL_NEXT"
+         const val ACTION_CAL_TODAY = "io.github.st0nny.powerhome.ACTION_CAL_TODAY"
+ 
++        // 레이아웃(dp)과 Bitmap 그리기가 공유하는 치수
++        private const val PAD = 8f
++        private const val HEADER = 36f
++        private const val WEEKDAY = 18f
++        private const val BOTTOM = 6f
++
+         private val WEEK_ROW_IDS = intArrayOf(
+             R.id.cal_wk_0, R.id.cal_wk_1, R.id.cal_wk_2,
+             R.id.cal_wk_3, R.id.cal_wk_4, R.id.cal_wk_5
+@@ -86,346 +106,276 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
+             val prefs = AppPrefs(context)
+             val snap = prefs.getSnapshots()
+             val (y, m) = prefs.getCalendarYearMonth()
+-            val isDark = WidgetTheme.isDark(context, snap.theme)
+-
+-            val ym = try {
+-                YearMonth.of(y, m)
+-            } catch (_: Exception) {
+-                YearMonth.now()
+-            }
+-            val firstDay = ym.atDay(1)
+-            val firstSun0 = firstDay.dayOfWeek.value % 7
++            val ym = try { YearMonth.of(y, m) } catch (_: Exception) { YearMonth.now() }
++            val firstSun0 = ym.atDay(1).dayOfWeek.value % 7
+             val dim = ym.lengthOfMonth()
+             val numWeeks = ceil((firstSun0 + dim) / 7.0).toInt().coerceIn(4, 6)
+-
+-            val bmp = renderCalendarBitmap(
+-                ym = ym,
+-                firstSun0 = firstSun0,
+-                dim = dim,
+-                numWeeks = numWeeks,
+-                allItems = snap.todo.calendarItems,
+-                isDark = isDark
+-            )
+-
+-            val ymTitle = "${ym.year}년 ${ym.monthValue}월"
+             val ymPayload = String.format(Locale.US, "%04d-%02d", ym.year, ym.monthValue)
++            val density = context.resources.displayMetrics.density
+ 
+             for (id in ids) {
++                val style = WidgetStylePrefs.load(context, id)
++                val opts = mgr.getAppWidgetOptions(id)
++                val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).coerceAtLeast(120)
++                val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 280).coerceAtLeast(120)
++                val bw = (wDp * density).toInt().coerceIn(240, 1400)
++                val bh = (hDp * density).toInt().coerceIn(240, 1600)
++
++                val bmp = renderWidget(bw, bh, density, style, ym, firstSun0, dim, numWeeks, snap.todo.calendarItems)
+                 val views = RemoteViews(context.packageName, R.layout.widget_todo_cal)
+-                views.setTextViewText(R.id.cal_month_title, ymTitle)
+-                views.setImageViewBitmap(R.id.cal_grid_img, bmp)
++                views.setImageViewBitmap(R.id.cal_canvas, bmp)
+ 
++                views.setOnClickPendingIntent(R.id.cal_month_title, WidgetUpdater.mainIntentPending(context, 3001, "todo_calendar", ymPayload))
++                views.setOnClickPendingIntent(R.id.cal_btn_prev, actionPending(context, 3002, ACTION_CAL_PREV))
++                views.setOnClickPendingIntent(R.id.cal_btn_next, actionPending(context, 3003, ACTION_CAL_NEXT))
++                views.setOnClickPendingIntent(R.id.cal_btn_today, actionPending(context, 3004, ACTION_CAL_TODAY))
+                 views.setOnClickPendingIntent(
+-                    R.id.cal_month_title,
+-                    WidgetUpdater.mainIntentPending(context, 3001, "todo_calendar", ymPayload)
+-                )
+-                views.setOnClickPendingIntent(
+-                    R.id.cal_btn_prev,
+-                    actionPending(context, 3002, ACTION_CAL_PREV)
+-                )
+-                views.setOnClickPendingIntent(
+-                    R.id.cal_btn_next,
+-                    actionPending(context, 3003, ACTION_CAL_NEXT)
++                    R.id.cal_btn_add,
++                    WidgetUpdater.mainIntentPending(context, 3005, "todo_new", LocalDate.now().toString())
+                 )
++                val cfg = Intent(context, WidgetConfigActivity::class.java).apply {
++                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
++                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
++                }
+                 views.setOnClickPendingIntent(
+-                    R.id.cal_btn_today,
+-                    actionPending(context, 3004, ACTION_CAL_TODAY)
++                    R.id.cal_btn_cfg,
++                    PendingIntent.getActivity(context, 3300 + id, cfg, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                 )
+ 
+                 for (wk in 0 until 6) {
+-                    views.setViewVisibility(
+-                        WEEK_ROW_IDS[wk],
+-                        if (wk < numWeeks) View.VISIBLE else View.GONE
+-                    )
++                    views.setViewVisibility(WEEK_ROW_IDS[wk], if (wk < numWeeks) View.VISIBLE else View.GONE)
+                 }
+-
+                 for (idx in 0 until 42) {
+                     val dn = idx - firstSun0 + 1
+-                    val cellId = CELL_IDS[idx]
+                     if (idx < numWeeks * 7 && dn in 1..dim) {
+-                        val dateStr = ym.atDay(dn).toString()
+                         views.setOnClickPendingIntent(
+-                            cellId,
+-                            WidgetUpdater.mainIntentPending(context, 3100 + idx, "todo_day", dateStr)
+-                        )
+-                    } else {
+-                        val emptyIntent = Intent(context, TodoCalendarWidgetProvider::class.java)
+-                        val emptyPi = PendingIntent.getBroadcast(
+-                            context,
+-                            3100 + idx,
+-                            emptyIntent,
+-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
++                            CELL_IDS[idx],
++                            WidgetUpdater.mainIntentPending(context, 3100 + idx, "todo_day", ym.atDay(dn).toString())
+                         )
+-                        views.setOnClickPendingIntent(cellId, emptyPi)
+                     }
+                 }
+-
+                 mgr.updateAppWidget(id, views)
+             }
+         }
+ 
+         private fun actionPending(context: Context, reqCode: Int, act: String): PendingIntent {
+-            val intent = Intent(context, TodoCalendarWidgetProvider::class.java).apply {
+-                action = act
+-            }
++            val intent = Intent(context, TodoCalendarWidgetProvider::class.java).apply { action = act }
+             return PendingIntent.getBroadcast(
+-                context,
+-                reqCode,
+-                intent,
++                context, reqCode, intent,
+                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+             )
+         }
+ 
+         private data class SpanPlacement(
+-            val item: TodoCalItem,
+-            val sCol: Int,
+-            val eCol: Int,
+-            val isStart: Boolean,
+-            val isEnd: Boolean,
+-            var lane: Int = 0
++            val item: TodoCalItem, val sCol: Int, val eCol: Int,
++            val isStart: Boolean, val isEnd: Boolean, var lane: Int = 0
+         )
+ 
+-        private fun renderCalendarBitmap(
+-            ym: YearMonth,
+-            firstSun0: Int,
+-            dim: Int,
+-            numWeeks: Int,
+-            allItems: List<TodoCalItem>,
+-            isDark: Boolean
++        private fun baseline(p: Paint, cy: Float): Float {
++            val fm = p.fontMetrics
++            return cy - (fm.ascent + fm.descent) / 2f
++        }
++
++        private fun renderWidget(
++            w: Int, h: Int, d: Float, style: WidgetStyle,
++            ym: YearMonth, firstSun0: Int, dim: Int, numWeeks: Int, allItems: List<TodoCalItem>
+         ): Bitmap {
+-            val w = 980
+-            val h = numWeeks * 184
+             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+-            val canvas = Canvas(bmp)
+-
+-            val cardBg = Color.parseColor(if (isDark) "#181A24" else "#FFFFFF")
+-            val gridLineColor = Color.parseColor(if (isDark) "#1FFFFFFF" else "#14191F28")
+-            val todayBgColor = Color.parseColor(if (isDark) "#203182F6" else "#143182F6")
+-            val todayCircleColor = Color.parseColor("#3182F6")
+-            val textNormal = Color.parseColor(if (isDark) "#F3F5F8" else "#191F28")
+-            val textSub = Color.parseColor(if (isDark) "#8B95A5" else "#6B7684")
+-            val textSun = Color.parseColor("#EF4444")
+-            val textSat = Color.parseColor("#3182F6")
+-            val morePillBg = Color.parseColor(if (isDark) "#282C3C" else "#ECEFF4")
+-
+-            canvas.drawColor(Color.TRANSPARENT)
+-
+-            val cellW = w / 7f
+-            val wkH = h / numWeeks.toFloat()
+-            val todayStr = LocalDate.now().toString()
++            val c = Canvas(bmp)
++            val dark = style.isDark
++            val tx = style.primaryTextColor
++            val sub = style.secondaryTextColor
++            val ac = Color.parseColor(if (dark) "#5C9EFF" else "#3182F6")
++            val red = Color.parseColor(if (dark) "#FF5C6C" else "#F04452")
++            val gy = if (dark) Color.argb(26, 255, 255, 255) else Color.parseColor("#E8ECF0")
++            val fill = Paint(Paint.ANTI_ALIAS_FLAG)
++
++            // ── 배경 (흰/검 + 투명도)
++            fill.color = style.backgroundColorInt
++            c.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 20f * d, 20f * d, fill)
++
++            val pad = PAD * d
++            val cy = pad + HEADER * d / 2f
++            val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++                style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
++                strokeWidth = 2.2f * d; color = tx
++            }
++            fun chevron(cx: Float, dir: Int) {
++                val tip = cx + dir * 3f * d
++                val back = cx - dir * 3f * d
++                val path = Path().apply {
++                    moveTo(back, cy - 6f * d); lineTo(tip, cy); lineTo(back, cy + 6f * d)
++                }
++                c.drawPath(path, stroke)
++            }
++            // 헤더 왼쪽: ‹ 2026년 12월 ›
++            chevron(pad + 16f * d, -1)
++            val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++                color = tx; textSize = 16f * d; typeface = Typeface.DEFAULT_BOLD
++            }
++            c.drawText("${ym.year}년 ${ym.monthValue}월", pad + 36f * d, baseline(titlePaint, cy), titlePaint)
++            chevron(pad + 32f * d + 112f * d + 16f * d, 1)
++
++            // 헤더 오른쪽: [오늘] ⚙ +
++            val right = w - pad
++            val todayRight = right - 68f * d
++            fill.color = style.subtleSurfaceColor
++            c.drawRoundRect(RectF(todayRight - 50f * d, cy - 12f * d, todayRight - 2f * d, cy + 12f * d), 12f * d, 12f * d, fill)
++            val todayPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++                color = ac; textSize = 12.5f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
++            }
++            c.drawText("오늘", todayRight - 26f * d, baseline(todayPaint, cy), todayPaint)
++
++            val gcx = right - 34f * d - 17f * d
++            val gs = Paint(stroke).apply { strokeWidth = 1.9f * d; color = sub }
++            c.drawCircle(gcx, cy, 3.2f * d, gs)
++            for (k in 0 until 8) {
++                val a = Math.toRadians(k * 45.0)
++                c.drawLine(
++                    gcx + (5.6f * d * cos(a)).toFloat(), cy + (5.6f * d * sin(a)).toFloat(),
++                    gcx + (8f * d * cos(a)).toFloat(), cy + (8f * d * sin(a)).toFloat(), gs
++                )
++            }
++            val pcx = right - 17f * d
++            c.drawLine(pcx - 6.5f * d, cy, pcx + 6.5f * d, cy, stroke)
++            c.drawLine(pcx, cy - 6.5f * d, pcx, cy + 6.5f * d, stroke)
++
++            // ── 요일 행
++            val gridLeft = pad
++            val gridTop = pad + (HEADER + WEEKDAY) * d
++            val gridBottom = h - BOTTOM * d
++            val cellW = (w - pad * 2f) / 7f
++            val wkH = (gridBottom - gridTop) / numWeeks
++            val dwPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++                textSize = 11f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
++            }
++            val dwY = pad + HEADER * d + WEEKDAY * d / 2f
++            "일월화수목금토".forEachIndexed { i, ch ->
++                dwPaint.color = when (i) { 0 -> red; 6 -> ac; else -> sub }
++                c.drawText(ch.toString(), gridLeft + cellW * (i + 0.5f), baseline(dwPaint, dwY), dwPaint)
++            }
+ 
++            // ── 달력 본문
++            val todayStr = LocalDate.now().toString()
+             val evSingle = mutableMapOf<String, MutableList<TodoCalItem>>()
+             val rngList = mutableListOf<TodoCalItem>()
+             for (x in allItems) {
+                 if (x.due.isBlank()) continue
+-                if (x.end.isNotBlank() && x.end > x.due) {
+-                    rngList.add(x)
+-                } else {
+-                    evSingle.getOrPut(x.due) { mutableListOf() }.add(x)
+-                }
++                if (x.end.isNotBlank() && x.end > x.due) rngList.add(x)
++                else evSingle.getOrPut(x.due) { mutableListOf() }.add(x)
+             }
+-
++            val statusRank = { x: TodoCalItem -> if (x.done) 2 else if (x.status == "doing") 1 else 0 }
+             val itemCmp = Comparator<TodoCalItem> { a, b ->
+-                val da = if (a.done) 1 else 0
+-                val db = if (b.done) 1 else 0
+-                if (da != db) return@Comparator da - db
++                val sr = statusRank(a) - statusRank(b)
++                if (sr != 0) return@Comparator sr
+                 if (a.order != b.order) return@Comparator a.order - b.order
+-                val tCmp = a.time.compareTo(b.time)
+-                if (tCmp != 0) return@Comparator tCmp
++                val tc = a.time.compareTo(b.time)
++                if (tc != 0) return@Comparator tc
+                 a.text.compareTo(b.text)
+             }
+             evSingle.values.forEach { it.sortWith(itemCmp) }
+             rngList.sortWith { a, b ->
+                 val c0 = itemCmp.compare(a, b)
+-                if (c0 != 0) return@sortWith c0
+-                val dCmp = a.due.compareTo(b.due)
+-                if (dCmp != 0) return@sortWith dCmp
+-                val durA = safeDaysBetween(a.due, a.end)
+-                val durB = safeDaysBetween(b.due, b.end)
+-                durB.compareTo(durA)
++                if (c0 != 0) c0 else {
++                    val dc = a.due.compareTo(b.due)
++                    if (dc != 0) dc else safeDays(b.due, b.end).compareTo(safeDays(a.due, a.end))
++                }
+             }
+ 
+-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+-                color = gridLineColor
+-                strokeWidth = 2f
+-            }
+-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+             val numPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+-                textSize = 24f
+-                typeface = Typeface.DEFAULT_BOLD
+-                textAlign = Paint.Align.CENTER
++                textSize = 12.5f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+             }
+             val pillPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+-                textSize = 20f
+-                typeface = Typeface.DEFAULT_BOLD
++                textSize = 9.4f * d; typeface = Typeface.DEFAULT_BOLD
+             }
+             val morePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+-                textSize = 18f
+-                typeface = Typeface.DEFAULT_BOLD
+-                color = textSub
+-                textAlign = Paint.Align.CENTER
++                textSize = 9f * d; typeface = Typeface.DEFAULT_BOLD; color = sub; textAlign = Paint.Align.CENTER
+             }
+-
+-            val maxLanes = 4
+-            val pillH = 29f
+-            val pillGap = 5f
+-            val headerH = 44f
++            val numH = 23f * d
++            val pillH = 13.5f * d
++            val gap = 2f * d
++            val maxLanes = (((wkH - numH - 9f * d) / (pillH + gap)).toInt()).coerceIn(0, 5)
+ 
+             for (wk in 0 until numWeeks) {
+-                val wkTop = wk * wkH
++                val wkTop = gridTop + wk * wkH
+                 val wkBottom = wkTop + wkH
+-                if (wk > 0) {
+-                    canvas.drawLine(0f, wkTop, w.toFloat(), wkTop, linePaint)
+-                }
+-
+                 val wkDates = Array<String?>(7) { col ->
+                     val dn = wk * 7 + col - firstSun0 + 1
+                     if (dn in 1..dim) ym.atDay(dn).toString() else null
+                 }
+-                val validDates = wkDates.filterNotNull()
+-                val wStart = validDates.firstOrNull()
+-                val wEnd = validDates.lastOrNull()
++                val valid = wkDates.filterNotNull()
++                val wStart = valid.firstOrNull()
++                val wEnd = valid.lastOrNull()
+ 
+                 for (col in 0 until 7) {
+-                    val k = wkDates[col]
+-                    val left = col * cellW
+-                    if (col > 0) {
+-                        canvas.drawLine(left, wkTop, left, wkBottom, linePaint)
+-                    }
+-                    if (k == null) continue
+-
++                    val k = wkDates[col] ?: continue
++                    val left = gridLeft + col * cellW
+                     val cx = left + cellW / 2f
+-                    val cy = wkTop + 23f
+-                    val dn = k.substring(8).toIntOrNull() ?: 1
+-
++                    val ncy = wkTop + 11.5f * d
+                     if (k == todayStr) {
+-                        fillPaint.color = todayBgColor
+-                        canvas.drawRect(left + 1f, wkTop + 1f, left + cellW - 1f, wkBottom - 1f, fillPaint)
+-                        fillPaint.color = todayCircleColor
+-                        canvas.drawCircle(cx, cy, 17f, fillPaint)
++                        fill.color = Color.argb(34, Color.red(ac), Color.green(ac), Color.blue(ac))
++                        c.drawRoundRect(RectF(left + 1f * d, wkTop + 1f * d, left + cellW - 1f * d, wkBottom - 1f * d), 8f * d, 8f * d, fill)
++                        fill.color = ac
++                        c.drawCircle(cx, ncy, 9.5f * d, fill)
+                         numPaint.color = Color.WHITE
+                     } else {
+-                        numPaint.color = when (col) {
+-                            0 -> textSun
+-                            6 -> textSat
+-                            else -> textNormal
+-                        }
++                        numPaint.color = when (col) { 0 -> red; 6 -> ac; else -> tx }
+                     }
+-                    val fm = numPaint.fontMetrics
+-                    val textY = cy - (fm.ascent + fm.descent) / 2f
+-                    canvas.drawText(dn.toString(), cx, textY, numPaint)
++                    c.drawText(k.substring(8).toInt().toString(), cx, baseline(numPaint, ncy), numPaint)
+                 }
++                if (wStart == null || wEnd == null || maxLanes == 0) continue
+ 
+-                if (wStart == null || wEnd == null) continue
+-
+-                val rawSpans = mutableListOf<SpanPlacement>()
++                val spans = mutableListOf<SpanPlacement>()
+                 for (x in rngList) {
+                     if (x.end < wStart || x.due > wEnd) continue
+-                    var sCol = -1
+-                    var eCol = -1
++                    var sCol = -1; var eCol = -1
+                     for (col in 0 until 7) {
+-                        val d = wkDates[col] ?: continue
+-                        if (d >= x.due && d <= x.end) {
+-                            if (sCol < 0) sCol = col
+-                            eCol = col
+-                        }
+-                    }
+-                    if (sCol >= 0) {
+-                        rawSpans.add(
+-                            SpanPlacement(
+-                                item = x,
+-                                sCol = sCol,
+-                                eCol = eCol,
+-                                isStart = wkDates[sCol] == x.due,
+-                                isEnd = wkDates[eCol] == x.end
+-                            )
+-                        )
++                        val dd = wkDates[col] ?: continue
++                        if (dd >= x.due && dd <= x.end) { if (sCol < 0) sCol = col; eCol = col }
+                     }
++                    if (sCol >= 0) spans.add(SpanPlacement(x, sCol, eCol, wkDates[sCol] == x.due, wkDates[eCol] == x.end))
+                 }
+-                rawSpans.sortWith { a, b ->
++                spans.sortWith { a, b ->
+                     val c0 = itemCmp.compare(a.item, b.item)
+-                    if (c0 != 0) return@sortWith c0
+-                    val c1 = a.sCol.compareTo(b.sCol)
+-                    if (c1 != 0) return@sortWith c1
+-                    val durCmp = (b.eCol - b.sCol).compareTo(a.eCol - a.sCol)
+-                    if (durCmp != 0) return@sortWith durCmp
+-                    a.item.due.compareTo(b.item.due)
++                    if (c0 != 0) c0 else {
++                        val c1 = a.sCol.compareTo(b.sCol)
++                        if (c1 != 0) c1 else (b.eCol - b.sCol).compareTo(a.eCol - a.sCol)
++                    }
+                 }
+ 
+                 val occ = Array(7) { HashSet<Int>() }
+-                val hiddenSpanCnt = IntArray(7)
+-
+-                for (sp in rawSpans) {
++                val hidden = IntArray(7)
++                for (sp in spans) {
+                     var lane = 0
+-                    while (true) {
+-                        var free = true
+-                        for (c in sp.sCol..sp.eCol) {
+-                            if (occ[c].contains(lane)) {
+-                                free = false
+-                                break
+-                            }
+-                        }
+-                        if (free) break
+-                        lane++
+-                    }
+-                    for (c in sp.sCol..sp.eCol) occ[c].add(lane)
+-                    sp.lane = lane
++                    while ((sp.sCol..sp.eCol).any { occ[it].contains(lane) }) lane++
++                    for (cc in sp.sCol..sp.eCol) occ[cc].add(lane)
+                     if (lane < maxLanes) {
+-                        val pTop = wkTop + headerH + lane * (pillH + pillGap)
+-                        val pLeft = sp.sCol * cellW + (if (sp.isStart) 4f else 0f)
+-                        val pRight = (sp.eCol + 1) * cellW - (if (sp.isEnd) 4f else 0f)
+-                        val rLeft = if (sp.isStart) 10f else 2f
+-                        val rRight = if (sp.isEnd) 10f else 2f
+-                        drawPill(
+-                            canvas = canvas,
+-                            rect = RectF(pLeft, pTop, pRight, pTop + pillH),
+-                            rLeft = rLeft,
+-                            rRight = rRight,
+-                            item = sp.item,
+-                            fillPaint = fillPaint,
+-                            textPaint = pillPaint,
+-                            cardBg = cardBg
+-                        )
++                        val top = wkTop + numH + lane * (pillH + gap)
++                        val l = gridLeft + sp.sCol * cellW + 2f * d
++                        val r = gridLeft + (sp.eCol + 1) * cellW - 2f * d
++                        drawPill(c, RectF(l, top, r, top + pillH), if (sp.isStart) 3.5f * d else 0f, if (sp.isEnd) 3.5f * d else 0f, sp.item, fill, pillPaint, gy, tx, dark, d)
+                     } else {
+-                        for (c in sp.sCol..sp.eCol) hiddenSpanCnt[c]++
++                        for (cc in sp.sCol..sp.eCol) hidden[cc]++
+                     }
+                 }
+-
+                 for (col in 0 until 7) {
+                     val k = wkDates[col] ?: continue
+                     val list = evSingle[k] ?: emptyList()
+-                    var nextLane = 0
++                    var lane = 0
+                     var shown = 0
+                     for (item in list) {
+-                        while (nextLane < maxLanes && occ[col].contains(nextLane)) nextLane++
+-                        if (nextLane >= maxLanes) break
+-                        occ[col].add(nextLane)
+-                        val pTop = wkTop + headerH + nextLane * (pillH + pillGap)
+-                        val pLeft = col * cellW + 4f
+-                        val pRight = (col + 1) * cellW - 4f
+-                        drawPill(
+-                            canvas = canvas,
+-                            rect = RectF(pLeft, pTop, pRight, pTop + pillH),
+-                            rLeft = 10f,
+-                            rRight = 10f,
+-                            item = item,
+-                            fillPaint = fillPaint,
+-                            textPaint = pillPaint,
+-                            cardBg = cardBg
+-                        )
++                        while (lane < maxLanes && occ[col].contains(lane)) lane++
++                        if (lane >= maxLanes) break
++                        occ[col].add(lane)
++                        val top = wkTop + numH + lane * (pillH + gap)
++                        val l = gridLeft + col * cellW + 2f * d
++                        val r = gridLeft + (col + 1) * cellW - 2f * d
++                        drawPill(c, RectF(l, top, r, top + pillH), 3.5f * d, 3.5f * d, item, fill, pillPaint, gy, tx, dark, d)
+                         shown++
+                     }
+-                    val overflow = (list.size - shown) + hiddenSpanCnt[col]
++                    val overflow = (list.size - shown) + hidden[col]
+                     if (overflow > 0) {
+-                        val badgeW = (cellW - 16f).coerceAtLeast(36f)
+-                        val bLeft = col * cellW + (cellW - badgeW) / 2f
+-                        val bBottom = wkBottom - 5f
+-                        val bTop = bBottom - 22f
+-                        fillPaint.color = morePillBg
+-                        canvas.drawRoundRect(RectF(bLeft, bTop, bLeft + badgeW, bBottom), 8f, 8f, fillPaint)
+-                        val fm = morePaint.fontMetrics
+-                        val ty = (bTop + bBottom) / 2f - (fm.ascent + fm.descent) / 2f
+-                        canvas.drawText("+$overflow", col * cellW + cellW / 2f, ty, morePaint)
++                        c.drawText("+$overflow", gridLeft + col * cellW + cellW / 2f, wkBottom - 2.5f * d, morePaint)
+                     }
+                 }
+             }
+@@ -433,64 +383,44 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
+         }
+ 
+         private fun drawPill(
+-            canvas: Canvas,
+-            rect: RectF,
+-            rLeft: Float,
+-            rRight: Float,
+-            item: TodoCalItem,
+-            fillPaint: Paint,
+-            textPaint: TextPaint,
+-            cardBg: Int
++            c: Canvas, rect: RectF, rLeft: Float, rRight: Float, item: TodoCalItem,
++            fill: Paint, textPaint: TextPaint, gy: Int, tx: Int, dark: Boolean, d: Float
+         ) {
+-            val baseColor = WidgetTheme.parseColorSafe(item.color, Color.parseColor("#3182F6"))
+-            val bgColor = if (item.done) {
+-                blendColor(baseColor, cardBg, 0.72f)
++            val base = WidgetTheme.parseColorSafe(item.color, Color.parseColor("#3182F6"))
++            // 웹과 동일: 미완료=회색, 진행중=그라데이션, 완료=태그색 + 취소선
++            val textColor: Int
++            if (item.done) {
++                fill.shader = null; fill.color = base; textColor = WidgetTheme.fgContrast(base)
++            } else if (item.status == "doing") {
++                fill.shader = LinearGradient(rect.left, 0f, rect.right, 0f, gy, blend(base, gy, 0.22f), Shader.TileMode.CLAMP)
++                textColor = tx
+             } else {
+-                baseColor
++                fill.shader = null; fill.color = gy; textColor = tx
+             }
+-            fillPaint.color = bgColor
+-            val radii = floatArrayOf(
+-                rLeft, rLeft,
+-                rRight, rRight,
+-                rRight, rRight,
+-                rLeft, rLeft
+-            )
+             val path = Path().apply {
+-                addRoundRect(rect, radii, Path.Direction.CW)
++                addRoundRect(rect, floatArrayOf(rLeft, rLeft, rRight, rRight, rRight, rRight, rLeft, rLeft), Path.Direction.CW)
+             }
+-            canvas.drawPath(path, fillPaint)
++            c.drawPath(path, fill)
++            fill.shader = null
+ 
+-            val fg = if (item.done) {
+-                blendColor(WidgetTheme.fgContrast(bgColor), bgColor, 0.35f)
+-            } else {
+-                WidgetTheme.fgContrast(bgColor)
+-            }
+-            textPaint.color = fg
++            textPaint.color = textColor
+             textPaint.isStrikeThruText = item.done
+-
+-            val padX = 7f
+-            val avail = (rect.width() - padX * 2f).coerceAtLeast(10f)
+-            val clipped = TextUtils.ellipsize(item.text, textPaint, avail, TextUtils.TruncateAt.END).toString()
+-            val fm = textPaint.fontMetrics
+-            val ty = rect.centerY() - (fm.ascent + fm.descent) / 2f
+-            canvas.drawText(clipped, rect.left + padX, ty, textPaint)
++            val padX = 3.2f * d
++            val clipped = TextUtils.ellipsize(item.text, textPaint, (rect.width() - padX * 2f).coerceAtLeast(8f), TextUtils.TruncateAt.END).toString()
++            c.drawText(clipped, rect.left + padX, baseline(textPaint, rect.centerY()), textPaint)
+             textPaint.isStrikeThruText = false
+         }
+ 
+-        private fun blendColor(fg: Int, bg: Int, bgRatio: Float): Int {
++        private fun blend(fg: Int, bg: Int, bgRatio: Float): Int {
+             val inv = 1f - bgRatio
+-            val r = (Color.red(fg) * inv + Color.red(bg) * bgRatio).toInt().coerceIn(0, 255)
+-            val g = (Color.green(fg) * inv + Color.green(bg) * bgRatio).toInt().coerceIn(0, 255)
+-            val b = (Color.blue(fg) * inv + Color.blue(bg) * bgRatio).toInt().coerceIn(0, 255)
+-            return Color.rgb(r, g, b)
++            return Color.rgb(
++                (Color.red(fg) * inv + Color.red(bg) * bgRatio).toInt().coerceIn(0, 255),
++                (Color.green(fg) * inv + Color.green(bg) * bgRatio).toInt().coerceIn(0, 255),
++                (Color.blue(fg) * inv + Color.blue(bg) * bgRatio).toInt().coerceIn(0, 255)
++            )
+         }
+ 
+-        private fun safeDaysBetween(start: String, end: String): Long {
+-            return try {
+-                ChronoUnit.DAYS.between(LocalDate.parse(start), LocalDate.parse(end))
+-            } catch (_: Exception) {
+-                0L
+-            }
+-        }
++        private fun safeDays(start: String, end: String): Long =
++            try { ChronoUnit.DAYS.between(LocalDate.parse(start), LocalDate.parse(end)) } catch (_: Exception) { 0L }
+     }
+ }
+diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoListWidgetProvider.kt b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoListWidgetProvider.kt
+index 3d4a893..131cedc 100644
+--- a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoListWidgetProvider.kt
++++ b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoListWidgetProvider.kt
+@@ -62,6 +62,7 @@ class TodoListWidgetProvider : AppWidgetProvider() {
+             val doneCnt = allItems.count { it.done }
+ 
+             val svcIntent = Intent(context, TodoListWidgetService::class.java).apply {
++                action = "list_$appWidgetId"
+                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                 data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+             }
+@@ -77,7 +78,16 @@ class TodoListWidgetProvider : AppWidgetProvider() {
+                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+             )
+ 
++            val style = WidgetStylePrefs.load(context, appWidgetId)
+             val views = RemoteViews(context.packageName, R.layout.widget_todo_list).apply {
++                WidgetStylePrefs.applyBackground(this, R.id.widget_bg, style)
++                setTextColor(R.id.todo_list_title, style.primaryTextColor)
++                setTextColor(R.id.todo_list_count, style.secondaryTextColor)
++                setTextColor(R.id.todo_list_empty, style.secondaryTextColor)
++                setOnClickPendingIntent(
++                    R.id.todo_list_root,
++                    WidgetUpdater.mainIntentPending(context, 2004, "todo_calendar", "")
++                )
+                 setTextViewText(R.id.todo_list_title, "할 일")
+                 setTextViewText(
+                     R.id.todo_list_count,
+diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoListWidgetService.kt b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoListWidgetService.kt
+index d88ce14..d4acf1e 100644
+--- a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoListWidgetService.kt
++++ b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoListWidgetService.kt
+@@ -16,7 +16,7 @@ import java.time.LocalDate
+ 
+ class TodoListWidgetService : RemoteViewsService() {
+     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
+-        return TodoListFactory(applicationContext)
++        return TodoListFactory(applicationContext, intent.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, 0))
+     }
+ 
+     private sealed class RowEntry {
+@@ -24,7 +24,7 @@ class TodoListWidgetService : RemoteViewsService() {
+         data class Item(val item: TodoGroupItem) : RowEntry()
+     }
+ 
+-    private class TodoListFactory(private val context: Context) : RemoteViewsFactory {
++    private class TodoListFactory(private val context: Context, private val widgetId: Int) : RemoteViewsFactory {
+         private var rows: List<RowEntry> = emptyList()
+         private var isDark: Boolean = false
+ 
+@@ -33,7 +33,7 @@ class TodoListWidgetService : RemoteViewsService() {
+         override fun onDataSetChanged() {
+             val prefs = AppPrefs(context)
+             val snap = prefs.getSnapshots()
+-            isDark = WidgetTheme.isDark(context, snap.theme)
++            isDark = WidgetStylePrefs.load(context, widgetId).isDark
+ 
+             val today = LocalDate.now()
+             val yest = today.minusDays(1)
+diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WeatherWidgetProvider.kt b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WeatherWidgetProvider.kt
+index 120c3d3..3e2f843 100644
+--- a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WeatherWidgetProvider.kt
++++ b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WeatherWidgetProvider.kt
+@@ -46,7 +46,17 @@ class WeatherWidgetProvider : AppWidgetProvider() {
+                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+             )
+ 
++            val style = WidgetStylePrefs.load(context, appWidgetId)
+             val views = RemoteViews(context.packageName, R.layout.widget_weather).apply {
++                setInt(R.id.wx_widget_root, "setBackgroundResource",
++                    if (style.isDark) R.drawable.widget_bg_black else R.drawable.widget_bg_white)
++                setDrawableParameters(R.id.wx_widget_root, true, style.alpha255, -1, android.graphics.PorterDuff.Mode.SRC_OVER, -1)
++                for (idv in intArrayOf(R.id.wx_loc_text, R.id.wx_temp_val, R.id.wx_precip_val)) setTextColor(idv, style.primaryTextColor)
++                for (idv in intArrayOf(R.id.wx_temp_head, R.id.wx_precip_head, R.id.wx_refresh_btn)) setTextColor(idv, style.secondaryTextColor)
++                if (style.isDark) {
++                    setInt(R.id.wx_temp_pill, "setBackgroundResource", R.drawable.widget_pill_bg_dark)
++                    setInt(R.id.wx_precip_pill, "setBackgroundResource", R.drawable.widget_pill_bg_dark)
++                }
+                 setTextViewText(R.id.wx_loc_text, "📍 ${w.locName.ifBlank { "서울" }}")
+                 setTextViewText(R.id.wx_temp_icon, if (w.available) w.curIcon else "☀️")
+                 setTextViewText(R.id.wx_temp_head, if (w.available) w.tempHead else "24시간 기온")
+diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WidgetConfigActivity.kt b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WidgetConfigActivity.kt
+index 15e52ed..b5d51e8 100644
+--- a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WidgetConfigActivity.kt
++++ b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WidgetConfigActivity.kt
+@@ -4,7 +4,11 @@ import android.app.Activity
+ import android.appwidget.AppWidgetManager
+ import android.content.Intent
+ import android.os.Bundle
++import android.view.View
++import android.widget.ArrayAdapter
+ import android.widget.Button
++import android.widget.Spinner
++import io.github.st0nny.powerhome.data.AppPrefs
+ import android.widget.ImageView
+ import android.widget.RadioButton
+ import android.widget.RadioGroup
+@@ -30,6 +34,7 @@ class WidgetConfigActivity : Activity() {
+     private lateinit var tvOpacityValue: TextView
+     private lateinit var btnCancel: Button
+     private lateinit var btnSave: Button
++    private var ddayIds: List<String> = emptyList()
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+@@ -50,6 +55,7 @@ class WidgetConfigActivity : Activity() {
+         setContentView(R.layout.activity_widget_config)
+         bindViews()
+         loadInitialState()
++        setupDdayPicker()
+         bindListeners()
+         updatePreview()
+     }
+@@ -77,6 +83,23 @@ class WidgetConfigActivity : Activity() {
+         sbOpacity.progress = current.safeOpacity
+     }
+ 
++    private fun setupDdayPicker() {
++        val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId) ?: return
++        if (info.provider.className != DdayWidgetProvider::class.java.name) return
++        findViewById<View>(R.id.dday_pick_box).visibility = View.VISIBLE
++        val list = AppPrefs(this).getSnapshots().ddays
++        ddayIds = list.map { it.id }
++        val names = list.map { (if (it.emoji.isNotBlank()) it.emoji + " " else "") + it.title + "  " + it.label }
++        val sp = findViewById<Spinner>(R.id.sp_dday)
++        sp.adapter = ArrayAdapter(
++            this,
++            android.R.layout.simple_spinner_dropdown_item,
++            if (names.isEmpty()) listOf("앱에서 디데이를 먼저 만들어 주세요") else names
++        )
++        val idx = ddayIds.indexOf(AppPrefs(this).getWidgetDdayId(appWidgetId))
++        if (idx >= 0) sp.setSelection(idx)
++    }
++
+     private fun bindListeners() {
+         rgBgColor.setOnCheckedChangeListener { _, _ -> updatePreview() }
+ 
+@@ -125,6 +148,10 @@ class WidgetConfigActivity : Activity() {
+     private fun saveAndFinish() {
+         val style = currentSelectedStyle()
+         WidgetStylePrefs.save(this, appWidgetId, style)
++        if (ddayIds.isNotEmpty()) {
++            val pos = findViewById<Spinner>(R.id.sp_dday).selectedItemPosition.coerceIn(0, ddayIds.size - 1)
++            AppPrefs(this).setWidgetDdayId(appWidgetId, ddayIds[pos])
++        }
+ 
+         // 이 위젯을 소유한 Provider에게 즉시 갱신 브로드캐스트 전송
+         val manager = AppWidgetManager.getInstance(this)
+diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WidgetStylePrefs.kt b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WidgetStylePrefs.kt
+index 893a2f0..428d629 100644
+--- a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WidgetStylePrefs.kt
++++ b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/WidgetStylePrefs.kt
+@@ -6,6 +6,9 @@ import android.graphics.Canvas
+ import android.graphics.Color
+ import android.graphics.Paint
+ import android.graphics.RectF
++import android.widget.RemoteViews
++import io.github.st0nny.powerhome.R
++import io.github.st0nny.powerhome.data.AppPrefs
+ 
+ /**
+  * 위젯 개별 배경 스타일 데이터 모델
+@@ -80,7 +83,7 @@ object WidgetStylePrefs {
+ 
+     // 위젯 최초 추가 시 기본값
+     const val DEFAULT_BG_COLOR = "white"
+-    const val DEFAULT_OPACITY = 90
++    const val DEFAULT_OPACITY = 100
+ 
+     fun save(context: Context, appWidgetId: Int, style: WidgetStyle) {
+         val normalizedBg = if (style.bgColor == "black") "black" else "white"
+@@ -94,7 +97,9 @@ object WidgetStylePrefs {
+ 
+     fun load(context: Context, appWidgetId: Int): WidgetStyle {
+         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+-        val bg = prefs.getString("$KEY_BG_PREFIX$appWidgetId", DEFAULT_BG_COLOR) ?: DEFAULT_BG_COLOR
++        val themeDark = WidgetTheme.isDark(context, AppPrefs(context).getThemeMode())
++        val defBg = if (themeDark) "black" else DEFAULT_BG_COLOR
++        val bg = prefs.getString("$KEY_BG_PREFIX$appWidgetId", defBg) ?: defBg
+         val opacity = prefs.getInt("$KEY_OPACITY_PREFIX$appWidgetId", DEFAULT_OPACITY)
+         return WidgetStyle(
+             bgColor = if (bg == "black") "black" else "white",
+@@ -102,6 +107,15 @@ object WidgetStylePrefs {
+         )
+     }
+ 
++    /** 레이아웃 기반 위젯의 배경 ImageView에 흰/검 + 투명도 적용 */
++    fun applyBackground(views: RemoteViews, bgViewId: Int, style: WidgetStyle) {
++        views.setImageViewResource(
++            bgViewId,
++            if (style.isDark) R.drawable.widget_bg_black else R.drawable.widget_bg_white
++        )
++        views.setInt(bgViewId, "setImageAlpha", style.alpha255)
++    }
++
+     fun delete(context: Context, appWidgetId: Int) {
+         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+             .edit()
+diff --git a/android/app/src/main/res/drawable/ic_shortcut_mark.xml b/android/app/src/main/res/drawable/ic_shortcut_mark.xml
+index ee7d98b..82c99a9 100644
+--- a/android/app/src/main/res/drawable/ic_shortcut_mark.xml
++++ b/android/app/src/main/res/drawable/ic_shortcut_mark.xml
+@@ -1,13 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp"
+-    android:height="24dp"
+-    android:viewportWidth="24"
+-    android:viewportHeight="24">
+-    <path
+-        android:strokeColor="#3182F6"
+-        android:strokeWidth="2"
+-        android:strokeLineCap="round"
+-        android:strokeLineJoin="round"
+-        android:pathData="M19,21l-7,-5l-7,5V5c0,-1.1 0.9,-2 2,-2h10c1.1,0 2,0.9 2,2z" />
++    android:width="48dp" android:height="48dp"
++    android:viewportWidth="36" android:viewportHeight="36">
++    <group android:translateX="6" android:translateY="6">
++        <path android:strokeColor="#3182F6" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M19,21l-7,-5l-7,5V5a2,2 0 0,1 2,-2h10a2,2 0 0,1 2,2z" />
++    </group>
+ </vector>
+diff --git a/android/app/src/main/res/drawable/ic_shortcut_todo.xml b/android/app/src/main/res/drawable/ic_shortcut_todo.xml
+index d009f67..da60540 100644
+--- a/android/app/src/main/res/drawable/ic_shortcut_todo.xml
++++ b/android/app/src/main/res/drawable/ic_shortcut_todo.xml
+@@ -1,19 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp"
+-    android:height="24dp"
+-    android:viewportWidth="24"
+-    android:viewportHeight="24">
+-    <path
+-        android:strokeColor="#3182F6"
+-        android:strokeWidth="2"
+-        android:strokeLineCap="round"
+-        android:strokeLineJoin="round"
+-        android:pathData="M9,11l3,3L22,4" />
+-    <path
+-        android:strokeColor="#3182F6"
+-        android:strokeWidth="2"
+-        android:strokeLineCap="round"
+-        android:strokeLineJoin="round"
+-        android:pathData="M21,12v7c0,1.1 -0.9,2 -2,2H5c-1.1,0 -2,-0.9 -2,-2V5c0,-1.1 0.9,-2 2,-2h11" />
++    android:width="48dp" android:height="48dp"
++    android:viewportWidth="36" android:viewportHeight="36">
++    <group android:translateX="6" android:translateY="6">
++        <path android:strokeColor="#3182F6" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M20,6L9,17L4,12" />
++    </group>
+ </vector>
+diff --git a/android/app/src/main/res/drawable/ic_shortcut_watched.xml b/android/app/src/main/res/drawable/ic_shortcut_watched.xml
+index c939446..08fc1f9 100644
+--- a/android/app/src/main/res/drawable/ic_shortcut_watched.xml
++++ b/android/app/src/main/res/drawable/ic_shortcut_watched.xml
+@@ -1,16 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp"
+-    android:height="24dp"
+-    android:viewportWidth="24"
+-    android:viewportHeight="24">
+-    <path
+-        android:strokeColor="#3182F6"
+-        android:strokeWidth="2"
+-        android:strokeLineCap="round"
+-        android:strokeLineJoin="round"
+-        android:pathData="M19,4H5C3.9,4 3,4.9 3,6v12c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2z" />
+-    <path
+-        android:fillColor="#3182F6"
+-        android:pathData="M10,9l5,3l-5,3V9z" />
++    android:width="48dp" android:height="48dp"
++    android:viewportWidth="36" android:viewportHeight="36">
++    <group android:translateX="6" android:translateY="6">
++        <path android:strokeColor="#3182F6" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5,4h14a3,3 0 0,1 3,3v10a3,3 0 0,1 -3,3H5a3,3 0 0,1 -3,-3V7a3,3 0 0,1 3,-3z" />
++        <path android:fillColor="#3182F6" android:pathData="M10,9L15,12L10,15Z" />
++    </group>
+ </vector>
+diff --git a/android/app/src/main/res/drawable/widget_pill_bg_dark.xml b/android/app/src/main/res/drawable/widget_pill_bg_dark.xml
+new file mode 100644
+index 0000000..4696709
+--- /dev/null
++++ b/android/app/src/main/res/drawable/widget_pill_bg_dark.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <solid android:color="#26FFFFFF" />
++    <corners android:radius="14dp" />
++</shape>
+diff --git a/android/app/src/main/res/layout/activity_widget_config.xml b/android/app/src/main/res/layout/activity_widget_config.xml
+index 010b20e..55c4216 100644
+--- a/android/app/src/main/res/layout/activity_widget_config.xml
++++ b/android/app/src/main/res/layout/activity_widget_config.xml
+@@ -69,6 +69,31 @@
+             </LinearLayout>
+         </FrameLayout>
+ 
++        <LinearLayout
++            android:id="@+id/dday_pick_box"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="20dp"
++            android:background="#FFFFFF"
++            android:orientation="vertical"
++            android:padding="18dp"
++            android:visibility="gone">
++
++            <TextView
++                android:layout_width="wrap_content"
++                android:layout_height="wrap_content"
++                android:text="표시할 디데이"
++                android:textColor="#191F28"
++                android:textSize="15sp"
++                android:textStyle="bold" />
++
++            <Spinner
++                android:id="@+id/sp_dday"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="8dp" />
++        </LinearLayout>
++
+         <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+diff --git a/android/app/src/main/res/layout/widget_military.xml b/android/app/src/main/res/layout/widget_military.xml
+index 5c0db8d..3ee1009 100644
+--- a/android/app/src/main/res/layout/widget_military.xml
++++ b/android/app/src/main/res/layout/widget_military.xml
+@@ -16,13 +16,13 @@
+         android:layout_height="match_parent"
+         android:orientation="vertical">
+ 
+-        <View
++        <FrameLayout
+             android:id="@+id/mil_top_tap"
+             android:layout_width="match_parent"
+             android:layout_height="0dp"
+             android:layout_weight="1" />
+ 
+-        <View
++        <FrameLayout
+             android:id="@+id/mil_bot_tap"
+             android:layout_width="match_parent"
+             android:layout_height="0dp"
+diff --git a/android/app/src/main/res/layout/widget_todo_cal.xml b/android/app/src/main/res/layout/widget_todo_cal.xml
+index 2f95fb6..e95cbfc 100644
+--- a/android/app/src/main/res/layout/widget_todo_cal.xml
++++ b/android/app/src/main/res/layout/widget_todo_cal.xml
+@@ -4,214 +4,44 @@
+     android:layout_width="match_parent"
+     android:layout_height="match_parent">
+ 
+-    <!-- 개별 배경색(흰/검) 및 투명도 적용 레이어 -->
++    <!-- 배경·헤더·요일·달력 전체를 위젯 실제 크기로 그린 Bitmap (찌그러짐 없음) -->
+     <ImageView
+-        android:id="@+id/widget_bg"
++        android:id="@+id/cal_canvas"
+         android:layout_width="match_parent"
+         android:layout_height="match_parent"
+-        android:contentDescription="@null"
+-        android:scaleType="fitXY"
+-        android:src="@drawable/widget_card_bg" />
++        android:contentDescription="@string/widget_todo_cal_label"
++        android:scaleType="fitXY" />
+ 
++    <!-- 투명 터치 영역: Bitmap의 dp 레이아웃과 동일 (패딩 8/8/8/6, 헤더 36, 요일 18) -->
+     <LinearLayout
+         android:layout_width="match_parent"
+         android:layout_height="match_parent"
+         android:orientation="vertical"
+-        android:paddingStart="10dp"
+-        android:paddingTop="10dp"
+-        android:paddingEnd="10dp"
+-        android:paddingBottom="8dp">
++        android:paddingStart="8dp"
++        android:paddingTop="8dp"
++        android:paddingEnd="8dp"
++        android:paddingBottom="6dp">
+ 
+-        <!-- 카카오톡 스타일 상단 헤더: ‹ 2026년 12월 ›   |   오늘   + -->
+         <LinearLayout
+             android:layout_width="match_parent"
+-            android:layout_height="34dp"
+-            android:gravity="center_vertical"
+-            android:orientation="horizontal"
+-            android:paddingStart="2dp"
+-            android:paddingEnd="2dp">
+-
+-            <TextView
+-                android:id="@+id/cal_btn_prev"
+-                android:layout_width="28dp"
+-                android:layout_height="32dp"
+-                android:background="@android:color/transparent"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="‹"
+-                android:textColor="@color/ph_tx"
+-                android:textSize="22sp"
+-                android:textStyle="bold" />
+-
+-            <TextView
+-                android:id="@+id/cal_month_title"
+-                android:layout_width="wrap_content"
+-                android:layout_height="32dp"
+-                android:gravity="center_vertical"
+-                android:includeFontPadding="false"
+-                android:paddingStart="6dp"
+-                android:paddingEnd="6dp"
+-                android:text="2026년 12월"
+-                android:textColor="@color/ph_tx"
+-                android:textSize="16sp"
+-                android:textStyle="bold" />
+-
+-            <TextView
+-                android:id="@+id/cal_btn_next"
+-                android:layout_width="28dp"
+-                android:layout_height="32dp"
+-                android:background="@android:color/transparent"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="›"
+-                android:textColor="@color/ph_tx"
+-                android:textSize="22sp"
+-                android:textStyle="bold" />
+-
+-            <TextView
+-                android:layout_width="0dp"
+-                android:layout_height="match_parent"
+-                android:layout_weight="1" />
+-
+-            <TextView
+-                android:id="@+id/cal_btn_today"
+-                android:layout_width="wrap_content"
+-                android:layout_height="28dp"
+-                android:layout_marginEnd="6dp"
+-                android:background="@android:color/transparent"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:paddingStart="8dp"
+-                android:paddingEnd="8dp"
+-                android:text="오늘"
+-                android:textColor="@color/ph_tx"
+-                android:textSize="13sp"
+-                android:textStyle="bold" />
+-
+-            <TextView
+-                android:id="@+id/cal_btn_add"
+-                android:layout_width="30dp"
+-                android:layout_height="32dp"
+-                android:background="@android:color/transparent"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="+"
+-                android:textColor="@color/ph_tx"
+-                android:textSize="22sp" />
++            android:layout_height="36dp"
++            android:orientation="horizontal">
++            <TextView android:id="@+id/cal_btn_prev" android:layout_width="32dp" android:layout_height="match_parent" />
++            <TextView android:id="@+id/cal_month_title" android:layout_width="112dp" android:layout_height="match_parent" />
++            <TextView android:id="@+id/cal_btn_next" android:layout_width="32dp" android:layout_height="match_parent" />
++            <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
++            <TextView android:id="@+id/cal_btn_today" android:layout_width="52dp" android:layout_height="match_parent" />
++            <TextView android:id="@+id/cal_btn_cfg" android:layout_width="34dp" android:layout_height="match_parent" />
++            <TextView android:id="@+id/cal_btn_add" android:layout_width="34dp" android:layout_height="match_parent" />
+         </LinearLayout>
+ 
+-        <!-- 요일 행 -->
+-        <LinearLayout
+-            android:layout_width="match_parent"
+-            android:layout_height="20dp"
+-            android:layout_marginTop="2dp"
+-            android:gravity="center_vertical"
+-            android:orientation="horizontal"
+-            android:weightSum="7">
+-
+-            <TextView
+-                android:id="@+id/cal_dw_0"
+-                android:layout_width="0dp"
+-                android:layout_height="wrap_content"
+-                android:layout_weight="1"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="일"
+-                android:textColor="#F04452"
+-                android:textSize="11sp"
+-                android:textStyle="bold" />
+-
+-            <TextView
+-                android:id="@+id/cal_dw_1"
+-                android:layout_width="0dp"
+-                android:layout_height="wrap_content"
+-                android:layout_weight="1"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="월"
+-                android:textColor="@color/ph_sub"
+-                android:textSize="11sp"
+-                android:textStyle="bold" />
+-
+-            <TextView
+-                android:id="@+id/cal_dw_2"
+-                android:layout_width="0dp"
+-                android:layout_height="wrap_content"
+-                android:layout_weight="1"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="화"
+-                android:textColor="@color/ph_sub"
+-                android:textSize="11sp"
+-                android:textStyle="bold" />
+-
+-            <TextView
+-                android:id="@+id/cal_dw_3"
+-                android:layout_width="0dp"
+-                android:layout_height="wrap_content"
+-                android:layout_weight="1"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="수"
+-                android:textColor="@color/ph_sub"
+-                android:textSize="11sp"
+-                android:textStyle="bold" />
+-
+-            <TextView
+-                android:id="@+id/cal_dw_4"
+-                android:layout_width="0dp"
+-                android:layout_height="wrap_content"
+-                android:layout_weight="1"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="목"
+-                android:textColor="@color/ph_sub"
+-                android:textSize="11sp"
+-                android:textStyle="bold" />
+-
+-            <TextView
+-                android:id="@+id/cal_dw_5"
+-                android:layout_width="0dp"
+-                android:layout_height="wrap_content"
+-                android:layout_weight="1"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="금"
+-                android:textColor="@color/ph_sub"
+-                android:textSize="11sp"
+-                android:textStyle="bold" />
++        <FrameLayout android:layout_width="match_parent" android:layout_height="18dp" />
+ 
+-            <TextView
+-                android:id="@+id/cal_dw_6"
+-                android:layout_width="0dp"
+-                android:layout_height="wrap_content"
+-                android:layout_weight="1"
+-                android:gravity="center"
+-                android:includeFontPadding="false"
+-                android:text="토"
+-                android:textColor="#3182F6"
+-                android:textSize="11sp"
+-                android:textStyle="bold" />
+-        </LinearLayout>
+-
+-        <!-- 달력 본문 Bitmap + 투명 터치 영역(42칸) -->
+-        <FrameLayout
++        <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="0dp"
+-            android:layout_weight="1">
+-
+-            <ImageView
+-                android:id="@+id/cal_grid_img"
+-                android:layout_width="match_parent"
+-                android:layout_height="match_parent"
+-                android:contentDescription="@string/widget_todo_cal_label"
+-                android:scaleType="fitXY" />
+-
+-            <LinearLayout
+-                android:layout_width="match_parent"
+-                android:layout_height="match_parent"
+-                android:orientation="vertical">
+-
++            android:layout_weight="1"
++            android:orientation="vertical">
+                 <LinearLayout android:id="@+id/cal_wk_0" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                     <TextView android:id="@+id/cal_cell_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+@@ -221,7 +51,6 @@
+                     <TextView android:id="@+id/cal_cell_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                 </LinearLayout>
+-
+                 <LinearLayout android:id="@+id/cal_wk_1" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                     <TextView android:id="@+id/cal_cell_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+@@ -231,7 +60,6 @@
+                     <TextView android:id="@+id/cal_cell_12" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_13" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                 </LinearLayout>
+-
+                 <LinearLayout android:id="@+id/cal_wk_2" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                     <TextView android:id="@+id/cal_cell_14" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_15" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+@@ -241,7 +69,6 @@
+                     <TextView android:id="@+id/cal_cell_19" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_20" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                 </LinearLayout>
+-
+                 <LinearLayout android:id="@+id/cal_wk_3" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                     <TextView android:id="@+id/cal_cell_21" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_22" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+@@ -251,7 +78,6 @@
+                     <TextView android:id="@+id/cal_cell_26" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_27" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                 </LinearLayout>
+-
+                 <LinearLayout android:id="@+id/cal_wk_4" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                     <TextView android:id="@+id/cal_cell_28" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_29" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+@@ -261,7 +87,6 @@
+                     <TextView android:id="@+id/cal_cell_33" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_34" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                 </LinearLayout>
+-
+                 <LinearLayout android:id="@+id/cal_wk_5" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:weightSum="7">
+                     <TextView android:id="@+id/cal_cell_35" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_36" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+@@ -271,8 +96,6 @@
+                     <TextView android:id="@+id/cal_cell_40" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                     <TextView android:id="@+id/cal_cell_41" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+                 </LinearLayout>
+-            </LinearLayout>
+-        </FrameLayout>
+-
++        </LinearLayout>
+     </LinearLayout>
+ </FrameLayout>
+diff --git a/android/app/src/main/res/xml/widget_dday_info.xml b/android/app/src/main/res/xml/widget_dday_info.xml
+index f826e03..7f6bfa5 100644
+--- a/android/app/src/main/res/xml/widget_dday_info.xml
++++ b/android/app/src/main/res/xml/widget_dday_info.xml
+@@ -3,13 +3,13 @@
+     android:configure="io.github.st0nny.powerhome.widgets.WidgetConfigActivity"
+     android:description="@string/widget_dday_desc"
+     android:initialLayout="@layout/widget_dday"
+-    android:minWidth="56dp"
+-    android:minHeight="56dp"
++    android:minWidth="40dp"
++    android:minHeight="40dp"
+     android:minResizeWidth="40dp"
+     android:minResizeHeight="40dp"
+     android:resizeMode="horizontal|vertical"
+-    android:targetCellWidth="2"
+-    android:targetCellHeight="2"
++    android:targetCellWidth="1"
++    android:targetCellHeight="1"
+     android:updatePeriodMillis="3600000"
+     android:widgetCategory="home_screen"
+     android:widgetFeatures="reconfigurable" />
+diff --git a/android/app/src/main/res/xml/widget_military_info.xml b/android/app/src/main/res/xml/widget_military_info.xml
+index 98310da..c8cde93 100644
+--- a/android/app/src/main/res/xml/widget_military_info.xml
++++ b/android/app/src/main/res/xml/widget_military_info.xml
+@@ -1,5 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
++    android:configure="io.github.st0nny.powerhome.widgets.WidgetConfigActivity"
+     android:description="@string/widget_military_desc"
+     android:initialLayout="@layout/widget_military"
+     android:minWidth="180dp"
+@@ -10,5 +11,6 @@
+     android:targetCellWidth="4"
+     android:targetCellHeight="2"
+     android:updatePeriodMillis="1800000"
+-    android:widgetCategory="home_screen" />
++    android:widgetCategory="home_screen"
++    android:widgetFeatures="reconfigurable" />
+ 
+diff --git a/android/app/src/main/res/xml/widget_todo_cal_info.xml b/android/app/src/main/res/xml/widget_todo_cal_info.xml
+index ce1cb8f..3a021bc 100644
+--- a/android/app/src/main/res/xml/widget_todo_cal_info.xml
++++ b/android/app/src/main/res/xml/widget_todo_cal_info.xml
+@@ -1,5 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
++    android:configure="io.github.st0nny.powerhome.widgets.WidgetConfigActivity"
+     android:description="@string/widget_todo_cal_desc"
+     android:initialLayout="@layout/widget_todo_cal"
+     android:minWidth="280dp"
+@@ -10,5 +11,6 @@
+     android:targetCellWidth="5"
+     android:targetCellHeight="5"
+     android:updatePeriodMillis="1800000"
+-    android:widgetCategory="home_screen" />
++    android:widgetCategory="home_screen"
++    android:widgetFeatures="reconfigurable" />
+ 
+diff --git a/android/app/src/main/res/xml/widget_todo_list_info.xml b/android/app/src/main/res/xml/widget_todo_list_info.xml
+index 5970742..3a83257 100644
+--- a/android/app/src/main/res/xml/widget_todo_list_info.xml
++++ b/android/app/src/main/res/xml/widget_todo_list_info.xml
+@@ -1,5 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
++    android:configure="io.github.st0nny.powerhome.widgets.WidgetConfigActivity"
+     android:description="@string/widget_todo_list_desc"
+     android:initialLayout="@layout/widget_todo_list"
+     android:minWidth="130dp"
+@@ -10,5 +11,6 @@
+     android:targetCellWidth="2"
+     android:targetCellHeight="2"
+     android:updatePeriodMillis="1800000"
+-    android:widgetCategory="home_screen" />
++    android:widgetCategory="home_screen"
++    android:widgetFeatures="reconfigurable" />
+ 
+diff --git a/android/app/src/main/res/xml/widget_weather_info.xml b/android/app/src/main/res/xml/widget_weather_info.xml
+index 77979dc..9ae27b0 100644
+--- a/android/app/src/main/res/xml/widget_weather_info.xml
++++ b/android/app/src/main/res/xml/widget_weather_info.xml
+@@ -1,5 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
++    android:configure="io.github.st0nny.powerhome.widgets.WidgetConfigActivity"
+     android:description="@string/widget_weather_desc"
+     android:initialLayout="@layout/widget_weather"
+     android:minWidth="240dp"
+@@ -10,5 +11,6 @@
+     android:targetCellWidth="4"
+     android:targetCellHeight="2"
+     android:updatePeriodMillis="1800000"
+-    android:widgetCategory="home_screen" />
++    android:widgetCategory="home_screen"
++    android:widgetFeatures="reconfigurable" />
+ 
+diff --git a/app-0-native.js b/app-0-native.js
+index a90f1ad..4b1573e 100644
+--- a/app-0-native.js
++++ b/app-0-native.js
+@@ -6,6 +6,7 @@
+  function nativeObj(){
+   return (typeof window.PowerHomeNative==="object"&&window.PowerHomeNative)?window.PowerHomeNative:null;
+  }
++ try{if(window.PowerHomeNative)document.documentElement.classList.add("ph-native");}catch(e){}
+  function isNative(){
+   return !!nativeObj();
+  }
+@@ -605,7 +606,7 @@
+  }
+ 
+  function handleSharedLink(url,title,text){
+-  if(typeof user==="undefined"||!user){
++  if(typeof user==="undefined"||!user||user._cached){
+    _pendingLink={url:url||"",title:title||"",text:text||""};
+    return;
+   }
+@@ -664,7 +665,7 @@
+  }
+ 
+  function applyPendingWhenReady(){
+-  if(typeof user==="undefined"||!user)return;
++  if(typeof user==="undefined"||!user||user._cached)return;
+   applyPendingTodoToggles();
+   if(_pendingFiles){
+    handleSharedFiles(_pendingFiles);
+@@ -735,6 +736,23 @@
+   return false;
+  }
+ 
++var _thumbReq={};
++ function fetchThumb(url){
++  return new Promise(function(res){
++   var id="t"+Date.now()+Math.random().toString(36).slice(2,6);
++   _thumbReq[id]=res;
++   callNative("fetchPageThumbnailAsync",id,String(url));
++   setTimeout(function(){if(_thumbReq[id]){delete _thumbReq[id];res("");}},15000);
++  });
++ }
++ function onThumbResult(id,t){var r=_thumbReq[id];if(r){delete _thumbReq[id];r(t||"");}}
++ function hasNotifPerm(){return !!callNative("hasNotificationPermission");}
++ function requestNotifPerm(){callNative("requestNotificationPermission");}
++ function sendTestNotif(){return !!callNative("sendTestNotification");}
++ function onNotifPermissionResult(ok){
++  if(typeof toast==="function")toast(ok?"알림이 켜졌어요":"알림이 꺼져 있어요");
++  if(typeof cfgOpen!=="undefined"&&cfgOpen&&typeof render==="function")render();
++ }
+  function onAppReady(){
+   syncTheme();
+   scheduleSync(80);
+@@ -742,7 +760,7 @@
+  }
+ 
+  window.__phNative={
+-  isNative:isNative,
++  isNative:isNative,fetchThumb:fetchThumb,onThumbResult:onThumbResult,hasNotifPerm:hasNotifPerm,requestNotifPerm:requestNotifPerm,sendTestNotif:sendTestNotif,onNotifPermissionResult:onNotifPermissionResult,
+   haptic:haptic,
+   syncTheme:syncTheme,
+   hasExactAlarms:hasExactAlarms,
+diff --git a/app-2-ui.js b/app-2-ui.js
+index bb86fe2..d4036b6 100644
+--- a/app-2-ui.js
++++ b/app-2-ui.js
+@@ -303,6 +303,11 @@ function moveT(ids,d){
+  saveMany(out);
+ }
+ function fetchThumb(u){
++ var N=window.__phNative;
++ if(N&&N.isNative&&N.isNative()&&N.fetchThumb)return N.fetchThumb(u).then(function(t){return t||fetchThumbWeb(u);});
++ return fetchThumbWeb(u);
++}
++function fetchThumbWeb(u){
+  return fetch("https://api.microlink.io/?url="+encodeURIComponent(u)).then(function(r){return r.json();}).then(function(j){return (j&&j.data&&j.data.image&&j.data.image.url)||"";}).catch(function(){return "";}).then(function(t){
+   if(t)return t;
+   return fetch("https://api.allorigins.win/raw?url="+encodeURIComponent(u)).then(function(r){return r.text();}).then(function(h){
+@@ -402,7 +407,15 @@ function buildCfgPopover(){
+ 
+  var pushSec=$("div",{class:"cfg-sec"});
+  pushSec.appendChild($("div",{class:"cfg-lbl"},$("span",{textContent:"푸시 알림"})));
+- if(!("Notification" in window)){
++ var NAT=window.__phNative&&__phNative.isNative&&__phNative.isNative();
++ if(NAT){
++  var nOn=!!__phNative.hasNotifPerm();
++  pushSec.appendChild($("div",{class:"cfg-push-btns"},
++   btn(nOn?"🔔 알림 설정":"🔔 알림 켜기",function(){__phNative.requestNotifPerm();},"gbtn"),
++   btn("🧪 테스트",function(){toast(__phNative.sendTestNotif()?"테스트 알림을 보냈어요":"알림 권한을 먼저 허용해 주세요");},"gbtn")
++  ));
++  pushSec.appendChild($("div",{class:"cfg-msg",textContent:"권한: "+(nOn?"허용됨":"꺼짐")+" · 앱 알림은 기기에서 직접 예약돼요"}));
++ }else if(!("Notification" in window)){
+   pushSec.appendChild($("div",{class:"cfg-msg",textContent:"이 브라우저는 알림을 지원하지 않아요"}));
+  }else{
+   var pushOn=localStorage.getItem("pushOn")&&Notification.permission==="granted";
+diff --git a/index.html b/index.html
+index af51516..8f433e3 100644
+--- a/index.html
++++ b/index.html
+@@ -3,6 +3,7 @@
+ <head>
+ <meta charset="utf-8">
+ <script>(function(){var p=location.pathname.replace(/\/(todo|watched|bookmark|military|quotes|days|fanfic)(\/[^\/]*)?\/?$/,"/").replace(/(index|404)\.html$/,"");document.write('<base href="'+location.origin+p+'">');})();</script>
++<script>if(window.PowerHomeNative)document.documentElement.classList.add("ph-native");</script>
+ <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+ <meta name="referrer" content="no-referrer">
+ <title>powerHOME</title>
+@@ -37,7 +38,7 @@
+ <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+ <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+ <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+-<link rel="stylesheet" href="style.css?v=17">
++<link rel="stylesheet" href="style.css?v=18">
+ </head>
+ <body>
+ <div class="wrap">
+@@ -45,9 +46,9 @@
+ <div id="view"></div>
+ <nav id="bbar" class="bbar-dock" style="display:none"></nav>
+ </div>
+-<script src="app-0-native.js?v=1"></script>
++<script src="app-0-native.js?v=2"></script>
+ <script src="app-1-core.js?v=12"></script>
+-<script src="app-2-ui.js?v=17"></script>
++<script src="app-2-ui.js?v=18"></script>
+ <script src="app-3-records.js?v=7"></script>
+ <script src="app-4-todo.js?v=6"></script>
+ <script src="app-5-settings.js?v=8"></script>
+diff --git a/style.css b/style.css
+index b45ebdd..b61d13c 100644
+--- a/style.css
++++ b/style.css
+@@ -39,9 +39,9 @@ html.sheet-open,body.sheet-open{overflow:hidden;overscroll-behavior:none}
+ @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) body{background-image:radial-gradient(ellipse 90% 35% at 50% -10%,rgba(92,158,255,.14),transparent)}}
+ 
+ .wrap{max-width:760px;margin:0 auto;padding:0 14px 20px}
+-body.has-bbar .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
++body.has-bbar .wrap{padding-bottom:calc(88px + var(--sab))}
+ body.cal-lock{height:100dvh;min-height:0;overflow:hidden}
+-body.cal-lock .wrap{height:100%;display:flex;flex-direction:column;padding-bottom:calc(84px + env(safe-area-inset-bottom,0px));overflow:hidden}
++body.cal-lock .wrap{height:100%;display:flex;flex-direction:column;padding-bottom:calc(84px + var(--sab));overflow:hidden}
+ body.cal-lock #view{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+ body.cal-lock header{margin-bottom:8px;padding:10px 14px 8px}
+ 
+@@ -598,7 +598,7 @@ input[type=checkbox]{flex:none;min-width:20px;width:20px;height:20px;padding:0;m
+ /* Bottom Sheet, FAB, Modals */
+ /* Liquid Glass Floating Bottom Bar & FAB */
+ .bbar-dock{
+-  position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));
++  position:fixed;left:50%;bottom:calc(14px + var(--sab));
+   transform:translateX(-50%);z-index:25;
+   display:flex;align-items:center;justify-content:center;gap:10px;
+   width:min(calc(100% - 28px),460px);pointer-events:none;
+@@ -672,7 +672,7 @@ input[type=checkbox]{flex:none;min-width:20px;width:20px;height:20px;padding:0;m
+ .sheet{
+   width:100%;max-width:760px;margin:0 auto;max-height:92vh;overflow:auto;
+   background:var(--bg);border:1px solid var(--bd);border-bottom:0;
+-  border-radius:26px 26px 0 0;padding:16px 18px calc(26px + env(safe-area-inset-bottom,0px));
++  border-radius:26px 26px 0 0;padding:16px 18px calc(26px + var(--sab));
+   box-shadow:var(--sh-lg);display:flex;flex-direction:column;
+   overscroll-behavior:contain;touch-action:pan-y;
+ }
+@@ -1780,11 +1780,11 @@ body.cal-lock .cal-wk{
+   border:0;border-radius:0;outline:none;resize:none;
+   background:transparent;color:inherit;box-shadow:none;
+   font-family:inherit;word-break:keep-all;overflow-wrap:break-word;
+-  padding:18px 18px calc(40px + env(safe-area-inset-bottom,0px));
++  padding:18px 18px calc(40px + var(--sab));
+ }
+ .ff-ed-prev{
+   flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+-  padding:18px 18px calc(40px + env(safe-area-inset-bottom,0px));
++  padding:18px 18px calc(40px + var(--sab));
+ }
+ .ff-ed-search{
+   padding:8px 12px 10px;border-bottom:1px solid var(--ff-bd);background:var(--ff-bar);
+@@ -1818,7 +1818,7 @@ body.cal-lock .cal-wk{
+ body.ff-sel-mode .ff-sel-chk{display:inline-flex}
+ .ff-card.has-read.sel .ff-sel-chk{border-color:var(--ac);background:var(--ac)}
+ body.ff-sel-mode .ff-read-btn{display:none}
+-body.has-bbar.ff-sel-mode .wrap{padding-bottom:calc(168px + env(safe-area-inset-bottom,0px))}
++body.has-bbar.ff-sel-mode .wrap{padding-bottom:calc(168px + var(--sab))}
+ .ff-card-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+ .ff-card-cps{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+ .ff-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+@@ -1848,7 +1848,7 @@ body.has-bbar.ff-sel-mode .wrap{padding-bottom:calc(168px + env(safe-area-inset-
+ .ff-filter{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+ .ff-filter .fld{flex:none;margin-bottom:0!important}
+ .ff-bulk-bar{
+-  position:fixed;left:50%;bottom:calc(78px + env(safe-area-inset-bottom,0px));
++  position:fixed;left:50%;bottom:calc(78px + var(--sab));
+   transform:translateX(-50%);z-index:26;
+   width:min(calc(100% - 28px),460px);padding:9px 10px;border-radius:20px;
+   display:flex;flex-direction:column;gap:7px;
+@@ -1965,7 +1965,7 @@ body.has-bbar.ff-sel-mode .wrap{padding-bottom:calc(168px + env(safe-area-inset-
+ }
+ .ff-rd-list{
+   flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;
+-  padding-bottom:calc(20px + env(safe-area-inset-bottom,0px));
++  padding-bottom:calc(20px + var(--sab));
+ }
+ .ff-rd-row{
+   display:flex;align-items:center;gap:14px;width:100%;padding:14px 16px;
+@@ -2059,7 +2059,7 @@ body.has-bbar.ff-sel-mode .wrap{padding-bottom:calc(168px + env(safe-area-inset-
+ .ff-imgpop-btn.on{background:rgba(49,130,246,.85);border-color:transparent}
+ .ff-imgpop-stage{
+   flex:1;min-height:0;overflow:auto;position:relative;
+-  display:flex;padding:12px 16px calc(20px + env(safe-area-inset-bottom,0px));
++  display:flex;padding:12px 16px calc(20px + var(--sab));
+   -webkit-overflow-scrolling:touch;
+ }
+ .ff-imgpop-img{
+@@ -2140,3 +2140,6 @@ button:focus-visible,a:focus-visible,select:focus-visible,
+   }
+   .sheet.anim{animation:none !important;}
+ }
++
++/* today circle: always a true circle */
++.cal-wk-num.td .n,.cal .day.td .n{display:flex;align-items:center;justify-content:center;width:22px;height:22px;line-height:1;padding:0;border-radius:50%;flex:none}
+diff --git a/sw.js b/sw.js
+index a2dceb5..79cc765 100644
+--- a/sw.js
++++ b/sw.js
+@@ -11,10 +11,10 @@ const PRECACHE_URLS = [
+   "icon-192.png",
+   "icon-512.png",
+   "fanfic-icon.svg",
+-  "style.css?v=17",
+-  "app-0-native.js?v=1",
++  "style.css?v=18",
++  "app-0-native.js?v=2",
+   "app-1-core.js?v=12",
+-  "app-2-ui.js?v=17",
++  "app-2-ui.js?v=18",
+   "app-3-records.js?v=7",
+   "app-4-todo.js?v=6",
+   "app-5-settings.js?v=8",
