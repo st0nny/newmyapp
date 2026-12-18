@@ -85,18 +85,6 @@
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/cal_btn_cfg"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/widget_btn_bg"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="⚙"
-                android:textColor="@color/ph_sub"
-                android:textSize="11.5sp" />
-
-            <TextView
                 android:id="@+id/cal_btn_add"
                 android:layout_width="24dp"
                 android:layout_height="24dp"

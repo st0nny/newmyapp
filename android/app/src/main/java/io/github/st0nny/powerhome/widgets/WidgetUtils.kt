@@ -124,23 +124,27 @@ object LiveCalc {
         val rank: String,
         val branch: String,
         val doneDays: Int = 0,
-        val totalDays: Int = 0
+        val totalDays: Int = 0,
+        val leftDays: Int = 0
     )
 
     fun calcMilitary(m: MilitarySnapshot): LiveMil {
         if (!m.configured || m.enlist.isBlank() || m.discharge.isBlank()) {
-            return LiveMil(false, 0.0, "", m.branch, 0, 0)
+            return LiveMil(false, 0.0, "", m.branch, 0, 0, 0)
         }
         return try {
             val zone = ZoneId.systemDefault()
-            val startMs = LocalDate.parse(m.enlist).atStartOfDay(zone).toInstant().toEpochMilli()
-            val endMs = LocalDate.parse(m.discharge).atStartOfDay(zone).toInstant().toEpochMilli()
+            val startDate = LocalDate.parse(m.enlist)
+            val endDate = LocalDate.parse(m.discharge)
+            val startMs = startDate.atStartOfDay(zone).toInstant().toEpochMilli()
+            val endMs = endDate.atStartOfDay(zone).toInstant().toEpochMilli()
             val total = max(1L, endMs - startMs)
             val nowMs = System.currentTimeMillis()
             val elapsed = (nowMs - startMs).coerceIn(0L, total)
             val pct = (elapsed.toDouble() / total.toDouble()) * 100.0
             val totalDays = max(1, kotlin.math.round(total.toDouble() / 86_400_000.0).toInt())
             val doneDays = kotlin.math.floor((nowMs - startMs).toDouble() / 86_400_000.0).toInt().coerceIn(0, totalDays)
+            val leftDays = ChronoUnit.DAYS.between(LocalDate.now(), endDate).toInt()
             val todayStr = LocalDate.now().toString()
             var rank = "이병"
             val steps = listOf(
@@ -153,9 +157,9 @@ object LiveCalc {
             for ((name, d) in steps) {
                 if (d.isNotBlank() && todayStr >= d) rank = name
             }
-            LiveMil(true, pct, rank, m.branch, doneDays, totalDays)
+            LiveMil(true, pct, rank, m.branch, doneDays, totalDays, leftDays)
         } catch (_: Exception) {
-            LiveMil(m.configured, m.pct, m.rank, m.branch, 0, 0)
+            LiveMil(m.configured, m.pct, m.rank, m.branch, 0, 0, 0)
         }
     }
 

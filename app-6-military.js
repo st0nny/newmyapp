@@ -51,6 +51,19 @@ function todoRangeCalendar(evSingle,rngList,onDay){
   var itemsGrid=$("div",{class:"cal-wk-items"});
   var occ=[{},{},{},{},{},{},{}],hiddenSpanCnt=[0,0,0,0,0,0,0];
 
+  for(var hCol=0;hCol<7;hCol++){
+   var hk=wkDates[hCol];
+   if(!hk)continue;
+   var hNm=typeof holidayName==="function"?holidayName(hk):"";
+   if(hNm){
+    occ[hCol][0]=1;
+    var hEl=$("div",{class:"pill hol"},$("span",{textContent:hNm}));
+    hEl.style.gridColumn=String(hCol+1);
+    hEl.style.gridRow="1";
+    itemsGrid.appendChild(hEl);
+   }
+  }
+
   rawSpans.forEach(function(sp){
    var lane=0;
    while(true){
@@ -81,8 +94,8 @@ function todoRangeCalendar(evSingle,rngList,onDay){
     return;
    }
    bgRow.appendChild($("div",{class:"day-bg"+(sel.todo===k?" sel":""),on:{click:function(){sel.todo=k;onDay(k);}}}));
-   var dNum=+k.slice(8);
-   numRow.appendChild($("div",{class:"cal-wk-num"+(k===t?" td":"")+(col2===0?" su":col2===6?" sa":"")},
+   var dNum=+k.slice(8),holNm=typeof holidayName==="function"?holidayName(k):"";
+   numRow.appendChild($("div",{class:"cal-wk-num"+(k===t?" td":"")+(holNm?" hol":"")+(col2===0?" su":col2===6?" sa":"")},
     $("span",{class:"n",textContent:String(dNum)})));
    var l=evSingle[k]||[],nextRow=0,shownSingle=0;
    for(var si=0;si<l.length;si++){

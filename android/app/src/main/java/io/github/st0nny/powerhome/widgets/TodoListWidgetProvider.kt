@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.TypedValue
 import android.widget.RemoteViews
 import io.github.st0nny.powerhome.MainActivity
 import io.github.st0nny.powerhome.R
@@ -87,6 +88,7 @@ class TodoListWidgetProvider : AppWidgetProvider() {
                 )
 
                 val style = WidgetStylePrefs.load(context, appWidgetId)
+                val fs = style.fontMultiplier
                 val btnBg = if (style.isDark) R.drawable.widget_btn_bg_dark else R.drawable.widget_btn_bg
                 val todayStr = LocalDate.now().toString()
                 val openTodoPending = WidgetUpdater.mainIntentPending(context, 2004, "todo_day", todayStr)
@@ -96,8 +98,9 @@ class TodoListWidgetProvider : AppWidgetProvider() {
                     setTextColor(R.id.todo_list_title, style.primaryTextColor)
                     setTextColor(R.id.todo_list_count, style.secondaryTextColor)
                     setTextColor(R.id.todo_list_empty, style.secondaryTextColor)
-                    setTextColor(R.id.todo_list_cfg, style.secondaryTextColor)
-                    setInt(R.id.todo_list_cfg, "setBackgroundResource", btnBg)
+                    setTextViewTextSize(R.id.todo_list_title, TypedValue.COMPLEX_UNIT_SP, 14f * fs)
+                    setTextViewTextSize(R.id.todo_list_count, TypedValue.COMPLEX_UNIT_SP, 12f * fs)
+                    setTextViewTextSize(R.id.todo_list_empty, TypedValue.COMPLEX_UNIT_SP, 12f * fs)
                     setInt(R.id.todo_list_add, "setBackgroundResource", btnBg)
 
                     setOnClickPendingIntent(R.id.todo_list_root, openTodoPending)
@@ -108,10 +111,6 @@ class TodoListWidgetProvider : AppWidgetProvider() {
                     setTextViewText(
                         R.id.todo_list_count,
                         if (allItems.isNotEmpty()) "$doneCnt/${allItems.size}" else ""
-                    )
-                    setOnClickPendingIntent(
-                        R.id.todo_list_cfg,
-                        WidgetUpdater.configIntentPending(context, appWidgetId)
                     )
                     setOnClickPendingIntent(
                         R.id.todo_list_add,

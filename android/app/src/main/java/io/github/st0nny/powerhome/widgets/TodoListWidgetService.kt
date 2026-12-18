@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -27,13 +28,16 @@ class TodoListWidgetService : RemoteViewsService() {
     private class TodoListFactory(private val context: Context, private val widgetId: Int) : RemoteViewsFactory {
         private var rows: List<RowEntry> = emptyList()
         private var isDark: Boolean = false
+        private var fontScaleMul: Float = 1.0f
 
         override fun onCreate() {}
 
         override fun onDataSetChanged() {
             val prefs = AppPrefs(context)
             val snap = prefs.getSnapshots()
-            isDark = WidgetStylePrefs.load(context, widgetId).isDark
+            val style = WidgetStylePrefs.load(context, widgetId)
+            isDark = style.isDark
+            fontScaleMul = style.fontMultiplier
 
             val today = LocalDate.now()
             val yest = today.minusDays(1)
@@ -96,6 +100,7 @@ class TodoListWidgetService : RemoteViewsService() {
                     rv.setViewVisibility(R.id.todo_row_header, View.VISIBLE)
                     rv.setViewVisibility(R.id.todo_row_item, View.GONE)
                     rv.setTextViewText(R.id.todo_row_header, entry.title)
+                    rv.setTextViewTextSize(R.id.todo_row_header, TypedValue.COMPLEX_UNIT_SP, 11f * fontScaleMul)
                     rv.setTextColor(
                         R.id.todo_row_header,
                         if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#6B7684")
@@ -108,6 +113,8 @@ class TodoListWidgetService : RemoteViewsService() {
                     rv.setViewVisibility(R.id.todo_row_item, View.VISIBLE)
                     rv.setTextViewText(R.id.todo_row_text, it.text)
                     rv.setTextViewText(R.id.todo_row_time, it.time)
+                    rv.setTextViewTextSize(R.id.todo_row_text, TypedValue.COMPLEX_UNIT_SP, 12.5f * fontScaleMul)
+                    rv.setTextViewTextSize(R.id.todo_row_time, TypedValue.COMPLEX_UNIT_SP, 10.5f * fontScaleMul)
                     rv.setViewVisibility(R.id.todo_row_time, if (it.time.isNotBlank()) View.VISIBLE else View.GONE)
 
                     val baseTextColor = if (isDark) Color.parseColor("#F3F5F8") else Color.parseColor("#191F28")

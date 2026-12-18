@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.TypedValue
 import android.widget.RemoteViews
 import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.data.AppPrefs
@@ -52,6 +53,7 @@ class WeatherWidgetProvider : AppWidgetProvider() {
                 )
 
                 val style = WidgetStylePrefs.load(context, appWidgetId)
+                val fs = style.fontMultiplier
                 val pillBg = if (style.isDark) R.drawable.widget_pill_bg_dark else R.drawable.widget_pill_bg
                 val btnBg = if (style.isDark) R.drawable.widget_btn_bg_dark else R.drawable.widget_btn_bg
 
@@ -60,13 +62,20 @@ class WeatherWidgetProvider : AppWidgetProvider() {
                     for (idv in intArrayOf(R.id.wx_loc_text, R.id.wx_temp_val, R.id.wx_precip_val)) {
                         setTextColor(idv, style.primaryTextColor)
                     }
-                    for (idv in intArrayOf(R.id.wx_temp_head, R.id.wx_precip_head, R.id.wx_refresh_btn, R.id.wx_cfg_btn)) {
+                    for (idv in intArrayOf(R.id.wx_temp_head, R.id.wx_precip_head, R.id.wx_refresh_btn)) {
                         setTextColor(idv, style.secondaryTextColor)
                     }
                     setInt(R.id.wx_temp_pill, "setBackgroundResource", pillBg)
                     setInt(R.id.wx_precip_pill, "setBackgroundResource", pillBg)
                     setInt(R.id.wx_refresh_btn, "setBackgroundResource", btnBg)
-                    setInt(R.id.wx_cfg_btn, "setBackgroundResource", btnBg)
+
+                    setTextViewTextSize(R.id.wx_loc_text, TypedValue.COMPLEX_UNIT_SP, 13f * fs)
+                    setTextViewTextSize(R.id.wx_temp_icon, TypedValue.COMPLEX_UNIT_SP, 22f * fs)
+                    setTextViewTextSize(R.id.wx_temp_head, TypedValue.COMPLEX_UNIT_SP, 10.5f * fs)
+                    setTextViewTextSize(R.id.wx_temp_val, TypedValue.COMPLEX_UNIT_SP, 14f * fs)
+                    setTextViewTextSize(R.id.wx_precip_icon, TypedValue.COMPLEX_UNIT_SP, 22f * fs)
+                    setTextViewTextSize(R.id.wx_precip_head, TypedValue.COMPLEX_UNIT_SP, 10.5f * fs)
+                    setTextViewTextSize(R.id.wx_precip_val, TypedValue.COMPLEX_UNIT_SP, 12f * fs)
 
                     setTextViewText(R.id.wx_loc_text, "📍 ${w.locName.ifBlank { "서울" }}")
                     setTextViewText(R.id.wx_temp_icon, if (w.available) w.curIcon else "☀️")
@@ -77,10 +86,6 @@ class WeatherWidgetProvider : AppWidgetProvider() {
                     setTextViewText(R.id.wx_precip_val, if (w.available) w.evText else "눌러서 불러오기")
 
                     setOnClickPendingIntent(R.id.wx_refresh_btn, refPi)
-                    setOnClickPendingIntent(
-                        R.id.wx_cfg_btn,
-                        WidgetUpdater.configIntentPending(context, appWidgetId)
-                    )
                     setOnClickPendingIntent(
                         R.id.wx_temp_pill,
                         WidgetUpdater.mainIntentPending(context, 4002, "weather_detail", "week")

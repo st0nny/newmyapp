@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import io.github.st0nny.powerhome.R
@@ -187,10 +188,13 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                     val todayCircle = if (dark) R.drawable.cal_today_circle_dark else R.drawable.cal_today_circle
                     val todayCellBg = if (dark) R.drawable.cal_today_cell_bg_dark else R.drawable.cal_today_cell_bg
 
+                    val fs = style.fontMultiplier
+                    val numFs = fs.coerceAtMost(1.22f)
+                    val lanePitchDp = maxOf(17.5f, 17.5f * fs.coerceIn(0.85f, 1.3f))
                     val opts = mgr.getAppWidgetOptions(id)
                     val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300).coerceAtLeast(200)
                     val availPerWk = ((hDp - 64f) / numWeeks) - 21f
-                    val fullLanes = (availPerWk / 15.5f).toInt().coerceIn(1, 5)
+                    val fullLanes = (availPerWk / lanePitchDp).toInt().coerceIn(1, 5)
 
                     val views = RemoteViews(context.packageName, R.layout.widget_todo_cal)
                     WidgetStylePrefs.applyBackground(views, R.id.widget_bg, style)
@@ -200,14 +204,15 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                     views.setTextColor(R.id.cal_btn_prev, tx)
                     views.setTextColor(R.id.cal_btn_next, tx)
                     views.setTextColor(R.id.cal_btn_today, ac)
-                    views.setTextColor(R.id.cal_btn_cfg, sub)
                     views.setTextColor(R.id.cal_btn_add, ac)
+                    views.setTextViewTextSize(R.id.cal_month_title, TypedValue.COMPLEX_UNIT_SP, 14.5f * fs)
+                    views.setTextViewTextSize(R.id.cal_btn_today, TypedValue.COMPLEX_UNIT_SP, 11.5f * fs)
                     views.setInt(R.id.cal_btn_today, "setBackgroundResource", btnBg)
-                    views.setInt(R.id.cal_btn_cfg, "setBackgroundResource", btnBg)
                     views.setInt(R.id.cal_btn_add, "setBackgroundResource", btnBg)
 
                     for (dw in 0 until 7) {
                         views.setTextColor(DW_IDS[dw], when (dw) { 0 -> red; 6 -> ac; else -> sub })
+                        views.setTextViewTextSize(DW_IDS[dw], TypedValue.COMPLEX_UNIT_SP, 10.5f * numFs)
                     }
 
                     views.setOnClickPendingIntent(R.id.cal_month_title, WidgetUpdater.mainIntentPending(context, 3001, "todo_calendar", ymPayload))
@@ -217,10 +222,6 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                     views.setOnClickPendingIntent(
                         R.id.cal_btn_add,
                         WidgetUpdater.mainIntentPending(context, 3005, "todo_new", LocalDate.now().toString())
-                    )
-                    views.setOnClickPendingIntent(
-                        R.id.cal_btn_cfg,
-                        WidgetUpdater.configIntentPending(context, id)
                     )
 
                     for (wk in 0 until 6) {
@@ -246,6 +247,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                                 continue
                             }
                             views.setTextViewText(NUM_IDS[idx], k.substring(8).toInt().toString())
+                            views.setTextViewTextSize(NUM_IDS[idx], TypedValue.COMPLEX_UNIT_SP, 11.5f * numFs)
                             if (k == todayStr) {
                                 views.setInt(CELL_IDS[idx], "setBackgroundResource", todayCellBg)
                                 views.setInt(NUM_IDS[idx], "setBackgroundResource", todayCircle)
@@ -305,7 +307,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                             colTotalCount[col] = maxOf(singleCount + spanCount, maxOccLane)
                         }
                         val needsMore = (0 until 7).any { colTotalCount[it] > fullLanes }
-                        val maxLanes = if (needsMore && fullLanes > 1 && (fullLanes * 15.5f + 12f > availPerWk)) {
+                        val maxLanes = if (needsMore && fullLanes > 1 && (fullLanes * lanePitchDp + 12f > availPerWk)) {
                             fullLanes - 1
                         } else {
                             fullLanes
@@ -353,7 +355,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                                     }
                                 }
                                 val spanCols = (seg.eCol - seg.sCol + 1).coerceIn(1, 7)
-                                val pillRv = buildPillRemoteView(pkg, spanCols, seg, dark, tx)
+                                val pillRv = buildPillRemoteView(pkg, spanCols, seg, dark, tx, fs.coerceIn(0.75f, 1.3f))
                                 laneRv.addView(R.id.cal_lane_row, pillRv)
                                 cursor = seg.eCol + 1
                             }
@@ -372,6 +374,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                                 val ov = hidden[col]
                                 moreRv.setTextViewText(MORE_COL_IDS[col], if (ov > 0) "+$ov" else "")
                                 moreRv.setTextColor(MORE_COL_IDS[col], sub)
+                                moreRv.setTextViewTextSize(MORE_COL_IDS[col], TypedValue.COMPLEX_UNIT_SP, 8.5f * numFs)
                             }
                             views.addView(LANE_CONTAINER_IDS[wk], moreRv)
                         }
@@ -388,7 +391,8 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             spanCols: Int,
             seg: SpanPlacement,
             dark: Boolean,
-            tx: Int
+            tx: Int,
+            pillFs: Float
         ): RemoteViews {
             val rv = RemoteViews(pkg, PILL_LAYOUTS[spanCols])
             val item = seg.item
@@ -423,6 +427,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             rv.setInt(R.id.cal_pill_bg, "setImageAlpha", bgAlpha)
             rv.setTextViewText(R.id.cal_pill_tx, item.text)
             rv.setTextColor(R.id.cal_pill_tx, textColor)
+            rv.setTextViewTextSize(R.id.cal_pill_tx, TypedValue.COMPLEX_UNIT_SP, 9.5f * pillFs)
             rv.setInt(
                 R.id.cal_pill_tx,
                 "setPaintFlags",

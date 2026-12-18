@@ -238,7 +238,12 @@ function tagBlocks(list,m,date){
 function daySheet(m){
  var d=m.date,list=items.filter(function(x){return todoOnDate(x,d);}).sort(function(a,b){return cmpTodoInTag(a,b,d);});
  m.picked=m.picked||{};
- var w=$("div",null,$("div",{class:"dh"},$("div",{class:"blob",textContent:String(list.length)}),$("div",{class:"dt",textContent:dlabel(d)}),ib("plus","추가",function(){m.add={tag:"기본"};focusQ=true;render();})));
+ var holName=typeof holidayName==="function"?holidayName(d):"";
+ var dtWrap=$("div",{class:"dt-wrap"},
+  $("div",{class:"dt",textContent:dlabel(d)}),
+  holName?$("div",{class:"dh-hol",textContent:holName}):null
+ );
+ var w=$("div",{class:"day-sheet-wrap"},$("div",{class:"dh"},$("div",{class:"blob",textContent:String(list.length)}),dtWrap,ib("plus","추가",function(){m.add={tag:"기본"};focusQ=true;render();})));
  if(!list.length)w.appendChild($("div",{class:"empty",textContent:"등록된 할 일이 없어요"}));
  w.appendChild(tagBlocks(list,m,d));
  if(!list.length)w.appendChild($("div",{class:"dsh-solid"}));
@@ -250,6 +255,60 @@ function daySheet(m){
    btn("다른 날로 이동",function(){var a=ids();if(!a.length)return;push({t:"date",title:"이동할 날짜",def:d,cb:function(v){moveT(a,v);}});},"btn"),
    btn("완료",function(){m.sel=false;m.picked={};render();})));
  }else w.appendChild($("div",{style:"text-align:right"},ib("menu","리스트 메뉴",function(){push({t:"dmenu",date:d});},"ghost lm")));
+ (function(){
+  var sx=0,sy=0,st=0,lk=null,curDx=0;
+  w.addEventListener("touchstart",function(e){
+   if(m.sel||_todoDragging||!e.touches||e.touches.length!==1)return;
+   if(e.target&&e.target.closest&&e.target.closest("input,textarea,select,.qrow,.chips.scroll"))return;
+   sx=e.touches[0].clientX;sy=e.touches[0].clientY;st=Date.now();lk=null;curDx=0;
+  },{passive:true});
+  w.addEventListener("touchmove",function(e){
+   if(m.sel||_todoDragging||!e.touches||e.touches.length!==1||lk==="cancel")return;
+   var dx=e.touches[0].clientX-sx,dy=e.touches[0].clientY-sy;
+   if(!lk){
+    if(Math.hypot(dx,dy)<12)return;
+    if(Math.abs(dx)>Math.abs(dy)*1.25){lk="swipe";w.style.transition="none";}
+    else{lk="cancel";return;}
+   }
+   if(lk==="swipe"){
+    if(e.cancelable)e.preventDefault();
+    curDx=dx;
+    w.style.transform="translate3d("+(curDx*0.32)+"px,0,0)";
+    w.style.opacity=String(Math.max(0.45,1-Math.abs(curDx)/360));
+   }
+  },{passive:false});
+  var endDaySwipe=function(){
+   if(lk!=="swipe"){lk=null;return;}
+   var dt=Math.max(1,Date.now()-st),vel=Math.abs(curDx)/dt;
+   lk=null;
+   if(Math.abs(curDx)>55||(Math.abs(curDx)>24&&vel>0.4)){
+    var dir=curDx<0?1:-1;
+    var nd=addDaysStr(m.date,dir);
+    m.date=nd;m.add=null;m.picked={};
+    sel.todo=nd;
+    if(cur&&cur.todo){cur.todo.y=+nd.slice(0,4);cur.todo.m=+nd.slice(5,7)-1;}
+    _blockClickUntil=Date.now()+220;
+    render();
+    var nw=document.querySelector(".day-sheet-wrap");
+    if(nw){
+     nw.style.transition="none";
+     nw.style.transform="translate3d("+(dir*28)+"px,0,0)";
+     nw.style.opacity="0.72";
+     nw.offsetWidth;
+     nw.style.transition="transform .2s cubic-bezier(.22,1,.36,1),opacity .2s ease";
+     nw.style.transform="";nw.style.opacity="";
+     setTimeout(function(){if(nw.parentNode)nw.style.transition="";},220);
+    }
+   }else{
+    w.style.transition="transform .18s ease,opacity .18s ease";
+    w.style.transform="";w.style.opacity="";
+    setTimeout(function(){if(w.parentNode)w.style.transition="";},200);
+   }
+   curDx=0;
+  };
+  w.addEventListener("touchend",endDaySwipe,{passive:true});
+  w.addEventListener("touchcancel",endDaySwipe,{passive:true});
+ })();
  return w;
 }
 var DOPTS=[["today","미완료 할 일 오늘 하기","down","#8e94d6"],["other","미완료 할 일 다른 날 하기","corner","#8e94d6"],["select","할 일 선택","list","#8e94d6"],["copy","모든 할 일 복사","copy","#3d7bf0"],["del","모든 할 일 삭제","x","#ff5a5f"]];
@@ -279,15 +338,17 @@ function itemSheet(m){
  var A=function(ic,c,l,fn,bdg){return $("div",{class:"act",on:{click:fn}},icon(ic,c),$("span",{style:"display:inline-flex;align-items:center;min-width:0"},$("span",{textContent:l}),bdg||null));};
  var acts=!dated?[
   A("down","#ff8a3d","오늘 하기",function(){stack.pop();moveT([x.id],today());}),
-  A("corner","#ff8a3d","다른 날 하기",function(){push({t:"date",title:"다른 날 하기",def:today(),cb:function(v){stack.pop();moveT([x.id],v);}});})
- ]:isDone?[
+  A("corner","#ff8a3d","다른 날 하기",function(){push({t:"date",title:"다른 날 하기",def:today(),cb:function(v){stack.pop();moveT([x.id],v);}});}),
+  !isDone?A("copy","#3d7bf0","복사하기",function(){stack.pop();saveMany([cloneT(x,"")]);toast("할 일을 복사했어요");}):null
+ ].filter(Boolean):isDone?[
   A("corner","#ff8a3d","다른 날 또 하기",function(){push({t:"date",title:"다른 날 또 하기",def:x.due,cb:function(v){saveMany([cloneT(x,v)]);}});}),
   A("repeat","#6a6cf0","여러 날 등록하기",function(){push({t:"multi",id:x.id});})
  ]:[
   x.due===today()
    ?A("right","#ff8a3d","내일 하기",function(){stack.pop();moveT([x.id],tomorrow());toast("내일로 이동했어요");})
    :A("down","#ff8a3d","오늘 하기",function(){stack.pop();moveT([x.id],today());toast("오늘로 이동했어요");}),
-  A("corner","#6a6cf0","다른 날 하기",function(){push({t:"date",title:"다른 날 하기",def:x.due,cb:function(v){stack.pop();moveT([x.id],v);toast(fmt(v)+"로 이동했어요");}});})
+  A("corner","#6a6cf0","다른 날 하기",function(){push({t:"date",title:"다른 날 하기",def:x.due,cb:function(v){stack.pop();moveT([x.id],v);toast(fmt(v)+"로 이동했어요");}});}),
+  A("copy","#3d7bf0","복사하기",function(){stack.pop();saveMany([cloneT(x,x.due)]);toast("할 일을 복사했어요");})
  ];
  var _subCnt=(x.subs||[]).length;
  var _alCnt=(x.due&&x.end&&x.end>x.due)?((x.dailyAlerts||[]).length+(x.alerts||[]).length+(x.endAlerts||[]).length):(x.alerts||[]).length;
@@ -1767,14 +1828,101 @@ applyFS();
 function fld(t,e){return $("label",{class:"fld"},$("span",{textContent:t}),e);}
 function fg(c){var n=parseInt(String(c).slice(1),16),r=n>>16,g=(n>>8)&255,b=n&255;return (r*299+g*587+b*114)/1000>150?"#1d1d1f":"#fff";}
 var HCACHE={};
+function computeKrHolidaysForSolarYear(y){
+ if(HCACHE[y])return HCACHE[y];
+ var map={};
+ var add=function(ds,name){if(ds&&!map[ds])map[ds]=name;};
+ var dowOf=function(ds){return new Date(ds+"T00:00:00").getDay();};
+ var nextSubDay=function(startDs){
+  var c=addDaysStr(startDs,1);
+  for(var i=0;i<14;i++){
+   var dw=dowOf(c);
+   if(dw!==0&&dw!==6&&!map[c])return c;
+   c=addDaysStr(c,1);
+  }
+  return "";
+ };
+ add(y+"-01-01","신정");
+ add(y+"-03-01","삼일절");
+ add(y+"-05-05","어린이날");
+ add(y+"-06-06","현충일");
+ add(y+"-08-15","광복절");
+ add(y+"-10-03","개천절");
+ add(y+"-10-09","한글날");
+ add(y+"-12-25","크리스마스");
+
+ if(typeof lunarToSolar==="function"){
+  var seolList=[];
+  [y-1,y,y+1].forEach(function(ly){
+   var s=lunarToSolar(ly,1,1,false);
+   if(s){
+    var s0=addDaysStr(s,-1),s2=addDaysStr(s,1);
+    if(s0.slice(0,4)===String(y)){add(s0,"설날 연휴");seolList.push(s0);}
+    if(s.slice(0,4)===String(y)){add(s,"설날");seolList.push(s);}
+    if(s2.slice(0,4)===String(y)){add(s2,"설날 연휴");seolList.push(s2);}
+   }
+  });
+  var bday=lunarToSolar(y,4,8,false);
+  var bdayConflict=false;
+  if(bday&&bday.slice(0,4)===String(y)){
+   if(map[bday])bdayConflict=true;
+   else add(bday,"부처님오신날");
+  }
+  var chuList=[];
+  var chu=lunarToSolar(y,8,15,false);
+  if(chu){
+   var c0=addDaysStr(chu,-1),c2=addDaysStr(chu,1);
+   if(c0.slice(0,4)===String(y)){add(c0,"추석 연휴");chuList.push(c0);}
+   if(chu.slice(0,4)===String(y)){add(chu,"추석");chuList.push(chu);}
+   if(c2.slice(0,4)===String(y)){add(c2,"추석 연휴");chuList.push(c2);}
+  }
+  if(seolList.some(function(ds){return dowOf(ds)===0;})){
+   var sd=nextSubDay(seolList[seolList.length-1]);
+   if(sd)add(sd,"대체공휴일(설날)");
+  }
+  if(y>=2021&& (dowOf(y+"-03-01")===0||dowOf(y+"-03-01")===6)){
+   var s31=nextSubDay(y+"-03-01");if(s31)add(s31,"대체공휴일(삼일절)");
+  }
+  if(bday&&y>=2023&&(dowOf(bday)===0||dowOf(bday)===6||bdayConflict)){
+   var sbd=nextSubDay(bday);if(sbd)add(sbd,"대체공휴일(부처님오신날)");
+  }
+  var kid=y+"-05-05";
+  if(dowOf(kid)===0||dowOf(kid)===6){
+   var skd=nextSubDay(kid);if(skd)add(skd,"대체공휴일(어린이날)");
+  }
+  if(y>=2021&&(dowOf(y+"-08-15")===0||dowOf(y+"-08-15")===6)){
+   var s815=nextSubDay(y+"-08-15");if(s815)add(s815,"대체공휴일(광복절)");
+  }
+  if(chuList.some(function(ds){return dowOf(ds)===0||(ds===y+"-10-03"&&map[ds]!=="추석")||(ds===y+"-10-09");})){
+   var sck=nextSubDay(chuList[chuList.length-1]);
+   if(sck)add(sck,"대체공휴일(추석)");
+  }
+  if(y>=2021&&(dowOf(y+"-10-03")===0||dowOf(y+"-10-03")===6)){
+   var s103=nextSubDay(y+"-10-03");if(s103)add(s103,"대체공휴일(개천절)");
+  }
+  if(y>=2021&&(dowOf(y+"-10-09")===0||dowOf(y+"-10-09")===6)){
+   var s109=nextSubDay(y+"-10-09");if(s109)add(s109,"대체공휴일(한글날)");
+  }
+  if(y>=2023&&(dowOf(y+"-12-25")===0||dowOf(y+"-12-25")===6)){
+   var s1225=nextSubDay(y+"-12-25");if(s1225)add(s1225,"대체공휴일(크리스마스)");
+  }
+ }
+ HCACHE[y]=map;
+ return map;
+}
+function holidayName(ds){
+ if(!ds||ds.length<4)return "";
+ var y=parseInt(ds.slice(0,4),10);
+ if(!y)return "";
+ return computeKrHolidaysForSolarYear(y)[ds]||"";
+}
 function holidaysFor(y1,y2){
- var ps=[];
- for(var y=y1;y<=y2;y++)(function(y){ps.push(HCACHE[y]?Promise.resolve(HCACHE[y]):fetch("https://date.nager.at/api/v3/PublicHolidays/"+y+"/KR").then(function(r){return r.json();}).then(function(j){var o={};j.forEach(function(h){o[h.date]=1;});HCACHE[y]=o;return o;}).catch(function(){return null;}));})(y);
- return Promise.all(ps).then(function(r){
-  var set={},fb=false;
-  r.forEach(function(o,i){var y=y1+i;if(!o){fb=true;["01-01","03-01","05-05","06-06","08-15","10-03","10-09","12-25"].forEach(function(d){set[y+"-"+d]=1;});}else Object.keys(o).forEach(function(k){set[k]=1;});});
-  return {set:set,fallback:fb};
- });
+ var set={};
+ for(var y=y1;y<=y2;y++){
+  var m=computeKrHolidaysForSolarYear(y);
+  Object.keys(m).forEach(function(k){set[k]=1;});
+ }
+ return Promise.resolve({set:set,fallback:false});
 }
 
 /* v7 helpers */

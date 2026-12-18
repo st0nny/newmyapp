@@ -17,7 +17,6 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.text.TextPaint
 import android.text.TextUtils
-import android.view.View
 import android.widget.RemoteViews
 import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.data.AppPrefs
@@ -58,7 +57,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
                 val prefs = AppPrefs(context)
                 val snap = prefs.getSnapshots()
                 val style = WidgetStylePrefs.load(context, appWidgetId)
-                val isDark = style.isDark
+                val isDark = WidgetTheme.isDark(context, prefs.getThemeMode())
                 val chosenId = prefs.getWidgetDdayId(appWidgetId)
                 val item = snap.ddays.firstOrNull { it.id == chosenId }
 
@@ -74,22 +73,17 @@ class DdayWidgetProvider : AppWidgetProvider() {
                 val effD = density * scale
                 val isCompact = wDp < 90 || hDp < 90
 
-                val bmp = renderBitmap(context, bmpW, bmpH, effD, isCompact, isDark, style.alpha255, item)
+                val bmp = renderBitmap(
+                    context, bmpW, bmpH, effD, isCompact, isDark, 255,
+                    style.ddayTitleMultiplier, style.ddayValueMultiplier, item
+                )
                 val cfgPending = WidgetUpdater.configIntentPending(context, appWidgetId)
-                val btnBg = if (isDark) R.drawable.widget_btn_bg_dark else R.drawable.widget_btn_bg
                 val views = RemoteViews(context.packageName, R.layout.widget_dday).apply {
                     setImageViewBitmap(R.id.dday_widget_canvas, bmp)
                     setOnClickPendingIntent(
                         R.id.dday_widget_root,
                         if (item == null) cfgPending
                         else WidgetUpdater.mainIntentPending(context, 5000 + appWidgetId, "dday", item.id)
-                    )
-                    setOnClickPendingIntent(R.id.dday_cfg_btn, cfgPending)
-                    setInt(R.id.dday_cfg_btn, "setBackgroundResource", btnBg)
-                    setTextColor(R.id.dday_cfg_btn, style.secondaryTextColor)
-                    setViewVisibility(
-                        R.id.dday_cfg_btn,
-                        if (isCompact && item != null) View.GONE else View.VISIBLE
                     )
                 }
                 mgr.updateAppWidget(appWidgetId, views)
@@ -105,6 +99,8 @@ class DdayWidgetProvider : AppWidgetProvider() {
             isCompact: Boolean,
             isDark: Boolean,
             bgAlpha: Int,
+            titleScale: Float,
+            valueScale: Float,
             item: DdayItem?
         ): Bitmap {
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -213,14 +209,14 @@ class DdayWidgetProvider : AppWidgetProvider() {
 
             val sc = minOf(w / (145f * d), h / (125f * d)).coerceIn(0.45f, 1.15f)
             val pad = (if (isCompact) 7f else 15f * sc) * d
-            val tSp = (if (item.textSize > 0f) item.textSize else 14f) * d * sc
-            val aSp = (if (item.accentSize > 0f) item.accentSize else 24f) * d * sc
-            val dSp = maxOf(8f * d, tSp * 0.75f)
+            val tSp = (if (item.textSize > 0f) item.textSize else 14f) * d * sc * titleScale
+            val aSp = (if (item.accentSize > 0f) item.accentSize else 24f) * d * sc * valueScale
+            val dSp = maxOf(7.5f * d, tSp * 0.75f)
             val showDate = !isCompact && sc >= 0.7f
 
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = txColor
-                textSize = if (isCompact) maxOf(10f * d, tSp) else tSp
+                textSize = if (isCompact) maxOf(8.5f * d, tSp) else tSp
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             val datePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -229,7 +225,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
             }
             val bigPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
-                textSize = if (isCompact) maxOf(15f * d, aSp) else aSp
+                textSize = if (isCompact) maxOf(12f * d, aSp) else aSp
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 fontFeatureSettings = "tnum"
             }

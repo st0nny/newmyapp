@@ -12,19 +12,43 @@ import io.github.st0nny.powerhome.data.AppPrefs
 import kotlin.math.sqrt
 
 /**
- * 위젯 개별 배경 스타일 데이터 모델
+ * 위젯 개별 스타일 데이터 모델
  * @property bgColor "white" 또는 "black"
  * @property opacity 0(완전 투명) ~ 100(완전 불투명)
+ * @property fontScale 일반 위젯 글씨 크기 배율 (70 ~ 140%)
+ * @property ddayTitleScale 디데이 위젯 제목 글씨 크기 배율 (70 ~ 150%)
+ * @property ddayValueScale 디데이 위젯 D-Day 숫자 글씨 크기 배율 (70 ~ 150%)
  */
 data class WidgetStyle(
     val bgColor: String = "white",
-    val opacity: Int = 90
+    val opacity: Int = 90,
+    val fontScale: Int = 100,
+    val ddayTitleScale: Int = 100,
+    val ddayValueScale: Int = 100
 ) {
     val isDark: Boolean
         get() = bgColor == "black"
 
     val safeOpacity: Int
         get() = opacity.coerceIn(0, 100)
+
+    val safeFontScale: Int
+        get() = fontScale.coerceIn(70, 140)
+
+    val fontMultiplier: Float
+        get() = safeFontScale / 100f
+
+    val safeDdayTitleScale: Int
+        get() = ddayTitleScale.coerceIn(70, 150)
+
+    val ddayTitleMultiplier: Float
+        get() = safeDdayTitleScale / 100f
+
+    val safeDdayValueScale: Int
+        get() = ddayValueScale.coerceIn(70, 150)
+
+    val ddayValueMultiplier: Float
+        get() = safeDdayValueScale / 100f
 
     /** 0~255 범위 알파 값 (RemoteViews setImageAlpha용) */
     val alpha255: Int
@@ -74,15 +98,19 @@ data class WidgetStyle(
 }
 
 /**
- * 모든 위젯이 공유하는 배경색·투명도 저장소 및 유틸리티
+ * 모든 위젯이 공유하는 배경색·투명도·글씨 크기 저장소 및 유틸리티
  */
 object WidgetStylePrefs {
     private const val PREF_NAME = "powerhome_widget_styles"
     private const val KEY_BG_PREFIX = "bg_"
     private const val KEY_OPACITY_PREFIX = "opacity_"
+    private const val KEY_FONT_SCALE_PREFIX = "font_scale_"
+    private const val KEY_DDAY_TITLE_SCALE_PREFIX = "dday_tscale_"
+    private const val KEY_DDAY_VALUE_SCALE_PREFIX = "dday_vscale_"
 
     const val DEFAULT_BG_COLOR = "white"
     const val DEFAULT_OPACITY = 100
+    const val DEFAULT_FONT_SCALE = 100
     private const val MAX_WIDGET_BITMAP_PIXELS = 180_000
 
     fun scaleForMaxPixels(w: Int, h: Int, maxPixels: Int = MAX_WIDGET_BITMAP_PIXELS): Float {
@@ -98,6 +126,9 @@ object WidgetStylePrefs {
             .edit()
             .putString("$KEY_BG_PREFIX$appWidgetId", normalizedBg)
             .putInt("$KEY_OPACITY_PREFIX$appWidgetId", normalizedOpacity)
+            .putInt("$KEY_FONT_SCALE_PREFIX$appWidgetId", style.safeFontScale)
+            .putInt("$KEY_DDAY_TITLE_SCALE_PREFIX$appWidgetId", style.safeDdayTitleScale)
+            .putInt("$KEY_DDAY_VALUE_SCALE_PREFIX$appWidgetId", style.safeDdayValueScale)
             .apply()
     }
 
@@ -107,9 +138,15 @@ object WidgetStylePrefs {
         val defBg = if (themeDark) "black" else DEFAULT_BG_COLOR
         val bg = prefs.getString("$KEY_BG_PREFIX$appWidgetId", defBg) ?: defBg
         val opacity = prefs.getInt("$KEY_OPACITY_PREFIX$appWidgetId", DEFAULT_OPACITY)
+        val fontScale = prefs.getInt("$KEY_FONT_SCALE_PREFIX$appWidgetId", DEFAULT_FONT_SCALE)
+        val dTitleScale = prefs.getInt("$KEY_DDAY_TITLE_SCALE_PREFIX$appWidgetId", DEFAULT_FONT_SCALE)
+        val dValueScale = prefs.getInt("$KEY_DDAY_VALUE_SCALE_PREFIX$appWidgetId", DEFAULT_FONT_SCALE)
         return WidgetStyle(
             bgColor = if (bg == "black") "black" else "white",
-            opacity = opacity.coerceIn(0, 100)
+            opacity = opacity.coerceIn(0, 100),
+            fontScale = fontScale.coerceIn(70, 140),
+            ddayTitleScale = dTitleScale.coerceIn(70, 150),
+            ddayValueScale = dValueScale.coerceIn(70, 150)
         )
     }
 
@@ -127,6 +164,9 @@ object WidgetStylePrefs {
             .edit()
             .remove("$KEY_BG_PREFIX$appWidgetId")
             .remove("$KEY_OPACITY_PREFIX$appWidgetId")
+            .remove("$KEY_FONT_SCALE_PREFIX$appWidgetId")
+            .remove("$KEY_DDAY_TITLE_SCALE_PREFIX$appWidgetId")
+            .remove("$KEY_DDAY_VALUE_SCALE_PREFIX$appWidgetId")
             .apply()
     }
 

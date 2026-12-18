@@ -3,7 +3,9 @@ package io.github.st0nny.powerhome.widgets
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageView
@@ -15,21 +17,34 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.data.AppPrefs
+import io.github.st0nny.powerhome.model.DdayItem
 
 class WidgetConfigActivity : AppCompatActivity() {
 
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var isDday: Boolean = false
 
+    private lateinit var tvSubtitle: TextView
     private lateinit var ivPreviewBg: ImageView
     private lateinit var tvPreviewTitle: TextView
     private lateinit var tvPreviewSub: TextView
+    private lateinit var styleBgSection: View
+    private lateinit var commonFontBox: View
+    private lateinit var ddayFontBox: View
     private lateinit var rgBgColor: RadioGroup
     private lateinit var rbBgWhite: RadioButton
     private lateinit var rbBgBlack: RadioButton
     private lateinit var sbOpacity: SeekBar
     private lateinit var tvOpacityValue: TextView
+    private lateinit var sbFontScale: SeekBar
+    private lateinit var tvFontScaleValue: TextView
+    private lateinit var sbDdayTitleScale: SeekBar
+    private lateinit var tvDdayTitleScaleValue: TextView
+    private lateinit var sbDdayValueScale: SeekBar
+    private lateinit var tvDdayValueScaleValue: TextView
     private lateinit var btnCancel: Button
     private lateinit var btnSave: Button
+    private var ddays: List<DdayItem> = emptyList()
     private var ddayIds: List<String> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +62,9 @@ class WidgetConfigActivity : AppCompatActivity() {
             return
         }
 
+        val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)
+        isDday = info?.provider?.className == DdayWidgetProvider::class.java.name
+
         setContentView(R.layout.activity_widget_config)
         bindViews()
         loadInitialState()
@@ -56,14 +74,24 @@ class WidgetConfigActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        tvSubtitle = findViewById(R.id.tv_config_subtitle)
         ivPreviewBg = findViewById(R.id.iv_preview_bg)
         tvPreviewTitle = findViewById(R.id.tv_preview_title)
         tvPreviewSub = findViewById(R.id.tv_preview_sub)
+        styleBgSection = findViewById(R.id.style_bg_section)
+        commonFontBox = findViewById(R.id.common_font_box)
+        ddayFontBox = findViewById(R.id.dday_font_box)
         rgBgColor = findViewById(R.id.rg_bg_color)
         rbBgWhite = findViewById(R.id.rb_bg_white)
         rbBgBlack = findViewById(R.id.rb_bg_black)
         sbOpacity = findViewById(R.id.sb_opacity)
         tvOpacityValue = findViewById(R.id.tv_opacity_value)
+        sbFontScale = findViewById(R.id.sb_font_scale)
+        tvFontScaleValue = findViewById(R.id.tv_font_scale_value)
+        sbDdayTitleScale = findViewById(R.id.sb_dday_title_scale)
+        tvDdayTitleScaleValue = findViewById(R.id.tv_dday_title_scale_value)
+        sbDdayValueScale = findViewById(R.id.sb_dday_value_scale)
+        tvDdayValueScaleValue = findViewById(R.id.tv_dday_value_scale_value)
         btnCancel = findViewById(R.id.btn_cancel)
         btnSave = findViewById(R.id.btn_save)
     }
@@ -76,15 +104,22 @@ class WidgetConfigActivity : AppCompatActivity() {
             rbBgWhite.isChecked = true
         }
         sbOpacity.progress = current.safeOpacity
+        sbFontScale.progress = (current.safeFontScale - 70).coerceIn(0, 70)
+        sbDdayTitleScale.progress = (current.safeDdayTitleScale - 70).coerceIn(0, 80)
+        sbDdayValueScale.progress = (current.safeDdayValueScale - 70).coerceIn(0, 80)
     }
 
     private fun setupDdayPicker() {
-        val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId) ?: return
-        if (info.provider.className != DdayWidgetProvider::class.java.name) return
+        if (!isDday) return
+        tvSubtitle.text = "표시할 디데이와 제목·디데이 글씨 크기를 조절해요."
+        styleBgSection.visibility = View.GONE
+        commonFontBox.visibility = View.GONE
+        ddayFontBox.visibility = View.VISIBLE
         findViewById<View>(R.id.dday_pick_box).visibility = View.VISIBLE
-        val list = AppPrefs(this).getSnapshots().ddays
-        ddayIds = list.map { it.id }
-        val names = list.map { (if (it.emoji.isNotBlank()) it.emoji + " " else "") + it.title + "  " + it.label }
+
+        ddays = AppPrefs(this).getSnapshots().ddays
+        ddayIds = ddays.map { it.id }
+        val names = ddays.map { (if (it.emoji.isNotBlank()) it.emoji + " " else "") + it.title + "  " + it.label }
         val sp = findViewById<Spinner>(R.id.sp_dday)
         sp.adapter = ArrayAdapter(
             this,
@@ -93,19 +128,28 @@ class WidgetConfigActivity : AppCompatActivity() {
         )
         val idx = ddayIds.indexOf(AppPrefs(this).getWidgetDdayId(appWidgetId))
         if (idx >= 0) sp.setSelection(idx)
+        sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                updatePreview()
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
     }
 
     private fun bindListeners() {
         rgBgColor.setOnCheckedChangeListener { _, _ -> updatePreview() }
 
-        sbOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        val previewUpdater = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 updatePreview()
             }
-
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
+        }
+        sbOpacity.setOnSeekBarChangeListener(previewUpdater)
+        sbFontScale.setOnSeekBarChangeListener(previewUpdater)
+        sbDdayTitleScale.setOnSeekBarChangeListener(previewUpdater)
+        sbDdayValueScale.setOnSeekBarChangeListener(previewUpdater)
 
         btnCancel.setOnClickListener {
             setResult(RESULT_CANCELED)
@@ -121,13 +165,46 @@ class WidgetConfigActivity : AppCompatActivity() {
         val bgColor = if (rgBgColor.checkedRadioButtonId == R.id.rb_bg_black) "black" else "white"
         return WidgetStyle(
             bgColor = bgColor,
-            opacity = sbOpacity.progress.coerceIn(0, 100)
+            opacity = sbOpacity.progress.coerceIn(0, 100),
+            fontScale = (sbFontScale.progress + 70).coerceIn(70, 140),
+            ddayTitleScale = (sbDdayTitleScale.progress + 70).coerceIn(70, 150),
+            ddayValueScale = (sbDdayValueScale.progress + 70).coerceIn(70, 150)
         )
     }
 
     private fun updatePreview() {
         val style = currentSelectedStyle()
         tvOpacityValue.text = "${style.safeOpacity}%"
+        tvFontScaleValue.text = "${style.safeFontScale}%"
+        tvDdayTitleScaleValue.text = "${style.safeDdayTitleScale}%"
+        tvDdayValueScaleValue.text = "${style.safeDdayValueScale}%"
+
+        if (isDday) {
+            val themeDark = WidgetTheme.isDark(this, AppPrefs(this).getThemeMode())
+            val dStyle = WidgetStyle(bgColor = if (themeDark) "black" else "white", opacity = 100)
+            ivPreviewBg.setImageBitmap(
+                WidgetStylePrefs.createBackgroundBitmap(
+                    style = dStyle,
+                    widthPx = 600,
+                    heightPx = 240,
+                    cornerRadiusPx = 36f
+                )
+            )
+            val selPos = if (ddays.isNotEmpty()) findViewById<Spinner>(R.id.sp_dday).selectedItemPosition.coerceIn(0, ddays.size - 1) else -1
+            val chosen = if (selPos >= 0) ddays[selPos] else null
+            tvPreviewTitle.text = if (chosen != null) {
+                (if (chosen.emoji.isNotBlank()) "${chosen.emoji} " else "") + chosen.title
+            } else {
+                "디데이 제목"
+            }
+            tvPreviewSub.text = if (chosen != null) LiveCalc.calcDdayLabel(chosen) else "D-24"
+            tvPreviewTitle.setTextColor(dStyle.primaryTextColor)
+            tvPreviewSub.setTextColor(0xFF3182F6.toInt())
+            tvPreviewTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * style.ddayTitleMultiplier)
+            tvPreviewSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f * style.ddayValueMultiplier)
+            return
+        }
+
         ivPreviewBg.setImageBitmap(
             WidgetStylePrefs.createBackgroundBitmap(
                 style = style,
@@ -136,14 +213,18 @@ class WidgetConfigActivity : AppCompatActivity() {
                 cornerRadiusPx = 36f
             )
         )
+        tvPreviewTitle.text = "powerHOME 위젯"
+        tvPreviewSub.text = "현재 배경·글씨 크기가 이렇게 보여요."
         tvPreviewTitle.setTextColor(style.primaryTextColor)
         tvPreviewSub.setTextColor(style.secondaryTextColor)
+        tvPreviewTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * style.fontMultiplier)
+        tvPreviewSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * style.fontMultiplier)
     }
 
     private fun saveAndFinish() {
         val style = currentSelectedStyle()
         WidgetStylePrefs.save(this, appWidgetId, style)
-        if (ddayIds.isNotEmpty()) {
+        if (isDday && ddayIds.isNotEmpty()) {
             val pos = findViewById<Spinner>(R.id.sp_dday).selectedItemPosition.coerceIn(0, ddayIds.size - 1)
             AppPrefs(this).setWidgetDdayId(appWidgetId, ddayIds[pos])
         }
