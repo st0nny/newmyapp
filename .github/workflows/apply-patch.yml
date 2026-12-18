@@ -11,12 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
-      - name: Revert previous patch commit and apply new patch
+          fetch-depth: 0
+      - name: Revert previous patch and apply new patch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git revert --no-edit HEAD
+          git revert --no-edit e3b3db0
           git apply --check powerhome-app-fixes.patch
           git apply powerhome-app-fixes.patch
           git add -A
