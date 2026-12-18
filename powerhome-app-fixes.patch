@@ -193,7 +193,7 @@ index 9e6712c..d540076 100644
              val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                  style = Paint.Style.STROKE
 diff --git a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoCalendarWidgetProvider.kt b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoCalendarWidgetProvider.kt
-index bc6c198..0180dc0 100644
+index bc6c198..e27159a 100644
 --- a/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoCalendarWidgetProvider.kt
 +++ b/android/app/src/main/java/io/github/st0nny/powerhome/widgets/TodoCalendarWidgetProvider.kt
 @@ -9,10 +9,13 @@ import android.content.Intent
@@ -395,7 +395,7 @@ index bc6c198..0180dc0 100644
 +        }
 +
 +        private fun renderWidget(
-+            w: Int, h: Int, d: Float, style: WidgetStyle,
++            w: Int, h: Int, d: Float, ws: WidgetStyle,
 +            ym: YearMonth, firstSun0: Int, dim: Int, numWeeks: Int, allItems: List<TodoCalItem>
          ): Bitmap {
 -            val w = 980
@@ -419,16 +419,16 @@ index bc6c198..0180dc0 100644
 -            val wkH = h / numWeeks.toFloat()
 -            val todayStr = LocalDate.now().toString()
 +            val c = Canvas(bmp)
-+            val dark = style.isDark
-+            val tx = style.primaryTextColor
-+            val sub = style.secondaryTextColor
++            val dark = ws.isDark
++            val tx = ws.primaryTextColor
++            val sub = ws.secondaryTextColor
 +            val ac = Color.parseColor(if (dark) "#5C9EFF" else "#3182F6")
 +            val red = Color.parseColor(if (dark) "#FF5C6C" else "#F04452")
 +            val gy = if (dark) Color.argb(26, 255, 255, 255) else Color.parseColor("#E8ECF0")
 +            val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 +
 +            // ── 배경 (흰/검 + 투명도)
-+            fill.color = style.backgroundColorInt
++            fill.color = ws.backgroundColorInt
 +            c.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 20f * d, 20f * d, fill)
 +
 +            val pad = PAD * d
@@ -456,7 +456,7 @@ index bc6c198..0180dc0 100644
 +            // 헤더 오른쪽: [오늘] ⚙ +
 +            val right = w - pad
 +            val todayRight = right - 68f * d
-+            fill.color = style.subtleSurfaceColor
++            fill.color = ws.subtleSurfaceColor
 +            c.drawRoundRect(RectF(todayRight - 50f * d, cy - 12f * d, todayRight - 2f * d, cy + 12f * d), 12f * d, 12f * d, fill)
 +            val todayPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
 +                color = ac; textSize = 12.5f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
