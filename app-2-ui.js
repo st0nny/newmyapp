@@ -303,11 +303,6 @@ function moveT(ids,d){
  saveMany(out);
 }
 function fetchThumb(u){
- var N=window.__phNative;
- if(N&&N.isNative&&N.isNative()&&N.fetchThumb)return N.fetchThumb(u).then(function(t){return t||fetchThumbWeb(u);});
- return fetchThumbWeb(u);
-}
-function fetchThumbWeb(u){
  return fetch("https://api.microlink.io/?url="+encodeURIComponent(u)).then(function(r){return r.json();}).then(function(j){return (j&&j.data&&j.data.image&&j.data.image.url)||"";}).catch(function(){return "";}).then(function(t){
   if(t)return t;
   return fetch("https://api.allorigins.win/raw?url="+encodeURIComponent(u)).then(function(r){return r.text();}).then(function(h){
@@ -407,15 +402,7 @@ function buildCfgPopover(){
 
  var pushSec=$("div",{class:"cfg-sec"});
  pushSec.appendChild($("div",{class:"cfg-lbl"},$("span",{textContent:"푸시 알림"})));
- var NAT=window.__phNative&&__phNative.isNative&&__phNative.isNative();
- if(NAT){
-  var nOn=!!__phNative.hasNotifPerm();
-  pushSec.appendChild($("div",{class:"cfg-push-btns"},
-   btn(nOn?"🔔 알림 설정":"🔔 알림 켜기",function(){__phNative.requestNotifPerm();},"gbtn"),
-   btn("🧪 테스트",function(){toast(__phNative.sendTestNotif()?"테스트 알림을 보냈어요":"알림 권한을 먼저 허용해 주세요");},"gbtn")
-  ));
-  pushSec.appendChild($("div",{class:"cfg-msg",textContent:"권한: "+(nOn?"허용됨":"꺼짐")+" · 앱 알림은 기기에서 직접 예약돼요"}));
- }else if(!("Notification" in window)){
+ if(!("Notification" in window)){
   pushSec.appendChild($("div",{class:"cfg-msg",textContent:"이 브라우저는 알림을 지원하지 않아요"}));
  }else{
   var pushOn=localStorage.getItem("pushOn")&&Notification.permission==="granted";

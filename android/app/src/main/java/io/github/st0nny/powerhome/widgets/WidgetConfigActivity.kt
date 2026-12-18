@@ -4,11 +4,7 @@ import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
-import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.Spinner
-import io.github.st0nny.powerhome.data.AppPrefs
 import android.widget.ImageView
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -34,7 +30,6 @@ class WidgetConfigActivity : Activity() {
     private lateinit var tvOpacityValue: TextView
     private lateinit var btnCancel: Button
     private lateinit var btnSave: Button
-    private var ddayIds: List<String> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +50,6 @@ class WidgetConfigActivity : Activity() {
         setContentView(R.layout.activity_widget_config)
         bindViews()
         loadInitialState()
-        setupDdayPicker()
         bindListeners()
         updatePreview()
     }
@@ -81,23 +75,6 @@ class WidgetConfigActivity : Activity() {
             rbBgWhite.isChecked = true
         }
         sbOpacity.progress = current.safeOpacity
-    }
-
-    private fun setupDdayPicker() {
-        val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId) ?: return
-        if (info.provider.className != DdayWidgetProvider::class.java.name) return
-        findViewById<View>(R.id.dday_pick_box).visibility = View.VISIBLE
-        val list = AppPrefs(this).getSnapshots().ddays
-        ddayIds = list.map { it.id }
-        val names = list.map { (if (it.emoji.isNotBlank()) it.emoji + " " else "") + it.title + "  " + it.label }
-        val sp = findViewById<Spinner>(R.id.sp_dday)
-        sp.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            if (names.isEmpty()) listOf("앱에서 디데이를 먼저 만들어 주세요") else names
-        )
-        val idx = ddayIds.indexOf(AppPrefs(this).getWidgetDdayId(appWidgetId))
-        if (idx >= 0) sp.setSelection(idx)
     }
 
     private fun bindListeners() {
@@ -148,10 +125,6 @@ class WidgetConfigActivity : Activity() {
     private fun saveAndFinish() {
         val style = currentSelectedStyle()
         WidgetStylePrefs.save(this, appWidgetId, style)
-        if (ddayIds.isNotEmpty()) {
-            val pos = findViewById<Spinner>(R.id.sp_dday).selectedItemPosition.coerceIn(0, ddayIds.size - 1)
-            AppPrefs(this).setWidgetDdayId(appWidgetId, ddayIds[pos])
-        }
 
         // 이 위젯을 소유한 Provider에게 즉시 갱신 브로드캐스트 전송
         val manager = AppWidgetManager.getInstance(this)

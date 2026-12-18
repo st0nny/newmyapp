@@ -6,9 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.widget.RemoteViews
-import io.github.st0nny.powerhome.R
-import io.github.st0nny.powerhome.data.AppPrefs
 
 /**
  * 위젯 개별 배경 스타일 데이터 모델
@@ -83,7 +80,7 @@ object WidgetStylePrefs {
 
     // 위젯 최초 추가 시 기본값
     const val DEFAULT_BG_COLOR = "white"
-    const val DEFAULT_OPACITY = 100
+    const val DEFAULT_OPACITY = 90
 
     fun save(context: Context, appWidgetId: Int, style: WidgetStyle) {
         val normalizedBg = if (style.bgColor == "black") "black" else "white"
@@ -97,23 +94,12 @@ object WidgetStylePrefs {
 
     fun load(context: Context, appWidgetId: Int): WidgetStyle {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        val themeDark = WidgetTheme.isDark(context, AppPrefs(context).getThemeMode())
-        val defBg = if (themeDark) "black" else DEFAULT_BG_COLOR
-        val bg = prefs.getString("$KEY_BG_PREFIX$appWidgetId", defBg) ?: defBg
+        val bg = prefs.getString("$KEY_BG_PREFIX$appWidgetId", DEFAULT_BG_COLOR) ?: DEFAULT_BG_COLOR
         val opacity = prefs.getInt("$KEY_OPACITY_PREFIX$appWidgetId", DEFAULT_OPACITY)
         return WidgetStyle(
             bgColor = if (bg == "black") "black" else "white",
             opacity = opacity.coerceIn(0, 100)
         )
-    }
-
-    /** 레이아웃 기반 위젯의 배경 ImageView에 흰/검 + 투명도 적용 */
-    fun applyBackground(views: RemoteViews, bgViewId: Int, style: WidgetStyle) {
-        views.setImageViewResource(
-            bgViewId,
-            if (style.isDark) R.drawable.widget_bg_black else R.drawable.widget_bg_white
-        )
-        views.setInt(bgViewId, "setImageAlpha", style.alpha255)
     }
 
     fun delete(context: Context, appWidgetId: Int) {

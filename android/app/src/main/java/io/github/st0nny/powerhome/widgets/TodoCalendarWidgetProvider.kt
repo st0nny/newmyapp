@@ -9,13 +9,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
-import android.os.Bundle
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.View
@@ -28,22 +25,11 @@ import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.ceil
-import kotlin.math.cos
-import kotlin.math.sin
 
 class TodoCalendarWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         updateIds(context, appWidgetManager, appWidgetIds)
-    }
-
-    override fun onAppWidgetOptionsChanged(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetId: Int,
-        newOptions: Bundle
-    ) {
-        updateIds(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -76,12 +62,6 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
         const val ACTION_CAL_NEXT = "io.github.st0nny.powerhome.ACTION_CAL_NEXT"
         const val ACTION_CAL_TODAY = "io.github.st0nny.powerhome.ACTION_CAL_TODAY"
 
-        // 레이아웃(dp)과 Bitmap 그리기가 공유하는 치수
-        private const val PAD = 8f
-        private const val HEADER = 36f
-        private const val WEEKDAY = 18f
-        private const val BOTTOM = 6f
-
         private val WEEK_ROW_IDS = intArrayOf(
             R.id.cal_wk_0, R.id.cal_wk_1, R.id.cal_wk_2,
             R.id.cal_wk_3, R.id.cal_wk_4, R.id.cal_wk_5
@@ -106,276 +86,346 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             val prefs = AppPrefs(context)
             val snap = prefs.getSnapshots()
             val (y, m) = prefs.getCalendarYearMonth()
-            val ym = try { YearMonth.of(y, m) } catch (_: Exception) { YearMonth.now() }
-            val firstSun0 = ym.atDay(1).dayOfWeek.value % 7
+            val isDark = WidgetTheme.isDark(context, snap.theme)
+
+            val ym = try {
+                YearMonth.of(y, m)
+            } catch (_: Exception) {
+                YearMonth.now()
+            }
+            val firstDay = ym.atDay(1)
+            val firstSun0 = firstDay.dayOfWeek.value % 7
             val dim = ym.lengthOfMonth()
             val numWeeks = ceil((firstSun0 + dim) / 7.0).toInt().coerceIn(4, 6)
+
+            val bmp = renderCalendarBitmap(
+                ym = ym,
+                firstSun0 = firstSun0,
+                dim = dim,
+                numWeeks = numWeeks,
+                allItems = snap.todo.calendarItems,
+                isDark = isDark
+            )
+
+            val ymTitle = "${ym.year}년 ${ym.monthValue}월"
             val ymPayload = String.format(Locale.US, "%04d-%02d", ym.year, ym.monthValue)
-            val density = context.resources.displayMetrics.density
 
             for (id in ids) {
-                val style = WidgetStylePrefs.load(context, id)
-                val opts = mgr.getAppWidgetOptions(id)
-                val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).coerceAtLeast(120)
-                val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 280).coerceAtLeast(120)
-                val bw = (wDp * density).toInt().coerceIn(240, 1400)
-                val bh = (hDp * density).toInt().coerceIn(240, 1600)
-
-                val bmp = renderWidget(bw, bh, density, style, ym, firstSun0, dim, numWeeks, snap.todo.calendarItems)
                 val views = RemoteViews(context.packageName, R.layout.widget_todo_cal)
-                views.setImageViewBitmap(R.id.cal_canvas, bmp)
+                views.setTextViewText(R.id.cal_month_title, ymTitle)
+                views.setImageViewBitmap(R.id.cal_grid_img, bmp)
 
-                views.setOnClickPendingIntent(R.id.cal_month_title, WidgetUpdater.mainIntentPending(context, 3001, "todo_calendar", ymPayload))
-                views.setOnClickPendingIntent(R.id.cal_btn_prev, actionPending(context, 3002, ACTION_CAL_PREV))
-                views.setOnClickPendingIntent(R.id.cal_btn_next, actionPending(context, 3003, ACTION_CAL_NEXT))
-                views.setOnClickPendingIntent(R.id.cal_btn_today, actionPending(context, 3004, ACTION_CAL_TODAY))
                 views.setOnClickPendingIntent(
-                    R.id.cal_btn_add,
-                    WidgetUpdater.mainIntentPending(context, 3005, "todo_new", LocalDate.now().toString())
+                    R.id.cal_month_title,
+                    WidgetUpdater.mainIntentPending(context, 3001, "todo_calendar", ymPayload)
                 )
-                val cfg = Intent(context, WidgetConfigActivity::class.java).apply {
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
                 views.setOnClickPendingIntent(
-                    R.id.cal_btn_cfg,
-                    PendingIntent.getActivity(context, 3300 + id, cfg, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                    R.id.cal_btn_prev,
+                    actionPending(context, 3002, ACTION_CAL_PREV)
+                )
+                views.setOnClickPendingIntent(
+                    R.id.cal_btn_next,
+                    actionPending(context, 3003, ACTION_CAL_NEXT)
+                )
+                views.setOnClickPendingIntent(
+                    R.id.cal_btn_today,
+                    actionPending(context, 3004, ACTION_CAL_TODAY)
                 )
 
                 for (wk in 0 until 6) {
-                    views.setViewVisibility(WEEK_ROW_IDS[wk], if (wk < numWeeks) View.VISIBLE else View.GONE)
+                    views.setViewVisibility(
+                        WEEK_ROW_IDS[wk],
+                        if (wk < numWeeks) View.VISIBLE else View.GONE
+                    )
                 }
+
                 for (idx in 0 until 42) {
                     val dn = idx - firstSun0 + 1
+                    val cellId = CELL_IDS[idx]
                     if (idx < numWeeks * 7 && dn in 1..dim) {
+                        val dateStr = ym.atDay(dn).toString()
                         views.setOnClickPendingIntent(
-                            CELL_IDS[idx],
-                            WidgetUpdater.mainIntentPending(context, 3100 + idx, "todo_day", ym.atDay(dn).toString())
+                            cellId,
+                            WidgetUpdater.mainIntentPending(context, 3100 + idx, "todo_day", dateStr)
                         )
+                    } else {
+                        val emptyIntent = Intent(context, TodoCalendarWidgetProvider::class.java)
+                        val emptyPi = PendingIntent.getBroadcast(
+                            context,
+                            3100 + idx,
+                            emptyIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                        views.setOnClickPendingIntent(cellId, emptyPi)
                     }
                 }
+
                 mgr.updateAppWidget(id, views)
             }
         }
 
         private fun actionPending(context: Context, reqCode: Int, act: String): PendingIntent {
-            val intent = Intent(context, TodoCalendarWidgetProvider::class.java).apply { action = act }
+            val intent = Intent(context, TodoCalendarWidgetProvider::class.java).apply {
+                action = act
+            }
             return PendingIntent.getBroadcast(
-                context, reqCode, intent,
+                context,
+                reqCode,
+                intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
 
         private data class SpanPlacement(
-            val item: TodoCalItem, val sCol: Int, val eCol: Int,
-            val isStart: Boolean, val isEnd: Boolean, var lane: Int = 0
+            val item: TodoCalItem,
+            val sCol: Int,
+            val eCol: Int,
+            val isStart: Boolean,
+            val isEnd: Boolean,
+            var lane: Int = 0
         )
 
-        private fun baseline(p: Paint, cy: Float): Float {
-            val fm = p.fontMetrics
-            return cy - (fm.ascent + fm.descent) / 2f
-        }
-
-        private fun renderWidget(
-            w: Int, h: Int, d: Float, style: WidgetStyle,
-            ym: YearMonth, firstSun0: Int, dim: Int, numWeeks: Int, allItems: List<TodoCalItem>
+        private fun renderCalendarBitmap(
+            ym: YearMonth,
+            firstSun0: Int,
+            dim: Int,
+            numWeeks: Int,
+            allItems: List<TodoCalItem>,
+            isDark: Boolean
         ): Bitmap {
+            val w = 980
+            val h = numWeeks * 184
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val c = Canvas(bmp)
-            val dark = style.isDark
-            val tx = style.primaryTextColor
-            val sub = style.secondaryTextColor
-            val ac = Color.parseColor(if (dark) "#5C9EFF" else "#3182F6")
-            val red = Color.parseColor(if (dark) "#FF5C6C" else "#F04452")
-            val gy = if (dark) Color.argb(26, 255, 255, 255) else Color.parseColor("#E8ECF0")
-            val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+            val canvas = Canvas(bmp)
 
-            // ── 배경 (흰/검 + 투명도)
-            fill.color = style.backgroundColorInt
-            c.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 20f * d, 20f * d, fill)
+            val cardBg = Color.parseColor(if (isDark) "#181A24" else "#FFFFFF")
+            val gridLineColor = Color.parseColor(if (isDark) "#1FFFFFFF" else "#14191F28")
+            val todayBgColor = Color.parseColor(if (isDark) "#203182F6" else "#143182F6")
+            val todayCircleColor = Color.parseColor("#3182F6")
+            val textNormal = Color.parseColor(if (isDark) "#F3F5F8" else "#191F28")
+            val textSub = Color.parseColor(if (isDark) "#8B95A5" else "#6B7684")
+            val textSun = Color.parseColor("#EF4444")
+            val textSat = Color.parseColor("#3182F6")
+            val morePillBg = Color.parseColor(if (isDark) "#282C3C" else "#ECEFF4")
 
-            val pad = PAD * d
-            val cy = pad + HEADER * d / 2f
-            val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-                strokeWidth = 2.2f * d; color = tx
-            }
-            fun chevron(cx: Float, dir: Int) {
-                val tip = cx + dir * 3f * d
-                val back = cx - dir * 3f * d
-                val path = Path().apply {
-                    moveTo(back, cy - 6f * d); lineTo(tip, cy); lineTo(back, cy + 6f * d)
-                }
-                c.drawPath(path, stroke)
-            }
-            // 헤더 왼쪽: ‹ 2026년 12월 ›
-            chevron(pad + 16f * d, -1)
-            val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = tx; textSize = 16f * d; typeface = Typeface.DEFAULT_BOLD
-            }
-            c.drawText("${ym.year}년 ${ym.monthValue}월", pad + 36f * d, baseline(titlePaint, cy), titlePaint)
-            chevron(pad + 32f * d + 112f * d + 16f * d, 1)
+            canvas.drawColor(Color.TRANSPARENT)
 
-            // 헤더 오른쪽: [오늘] ⚙ +
-            val right = w - pad
-            val todayRight = right - 68f * d
-            fill.color = style.subtleSurfaceColor
-            c.drawRoundRect(RectF(todayRight - 50f * d, cy - 12f * d, todayRight - 2f * d, cy + 12f * d), 12f * d, 12f * d, fill)
-            val todayPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = ac; textSize = 12.5f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-            }
-            c.drawText("오늘", todayRight - 26f * d, baseline(todayPaint, cy), todayPaint)
-
-            val gcx = right - 34f * d - 17f * d
-            val gs = Paint(stroke).apply { strokeWidth = 1.9f * d; color = sub }
-            c.drawCircle(gcx, cy, 3.2f * d, gs)
-            for (k in 0 until 8) {
-                val a = Math.toRadians(k * 45.0)
-                c.drawLine(
-                    gcx + (5.6f * d * cos(a)).toFloat(), cy + (5.6f * d * sin(a)).toFloat(),
-                    gcx + (8f * d * cos(a)).toFloat(), cy + (8f * d * sin(a)).toFloat(), gs
-                )
-            }
-            val pcx = right - 17f * d
-            c.drawLine(pcx - 6.5f * d, cy, pcx + 6.5f * d, cy, stroke)
-            c.drawLine(pcx, cy - 6.5f * d, pcx, cy + 6.5f * d, stroke)
-
-            // ── 요일 행
-            val gridLeft = pad
-            val gridTop = pad + (HEADER + WEEKDAY) * d
-            val gridBottom = h - BOTTOM * d
-            val cellW = (w - pad * 2f) / 7f
-            val wkH = (gridBottom - gridTop) / numWeeks
-            val dwPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = 11f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
-            }
-            val dwY = pad + HEADER * d + WEEKDAY * d / 2f
-            "일월화수목금토".forEachIndexed { i, ch ->
-                dwPaint.color = when (i) { 0 -> red; 6 -> ac; else -> sub }
-                c.drawText(ch.toString(), gridLeft + cellW * (i + 0.5f), baseline(dwPaint, dwY), dwPaint)
-            }
-
-            // ── 달력 본문
+            val cellW = w / 7f
+            val wkH = h / numWeeks.toFloat()
             val todayStr = LocalDate.now().toString()
+
             val evSingle = mutableMapOf<String, MutableList<TodoCalItem>>()
             val rngList = mutableListOf<TodoCalItem>()
             for (x in allItems) {
                 if (x.due.isBlank()) continue
-                if (x.end.isNotBlank() && x.end > x.due) rngList.add(x)
-                else evSingle.getOrPut(x.due) { mutableListOf() }.add(x)
+                if (x.end.isNotBlank() && x.end > x.due) {
+                    rngList.add(x)
+                } else {
+                    evSingle.getOrPut(x.due) { mutableListOf() }.add(x)
+                }
             }
-            val statusRank = { x: TodoCalItem -> if (x.done) 2 else if (x.status == "doing") 1 else 0 }
+
             val itemCmp = Comparator<TodoCalItem> { a, b ->
-                val sr = statusRank(a) - statusRank(b)
-                if (sr != 0) return@Comparator sr
+                val da = if (a.done) 1 else 0
+                val db = if (b.done) 1 else 0
+                if (da != db) return@Comparator da - db
                 if (a.order != b.order) return@Comparator a.order - b.order
-                val tc = a.time.compareTo(b.time)
-                if (tc != 0) return@Comparator tc
+                val tCmp = a.time.compareTo(b.time)
+                if (tCmp != 0) return@Comparator tCmp
                 a.text.compareTo(b.text)
             }
             evSingle.values.forEach { it.sortWith(itemCmp) }
             rngList.sortWith { a, b ->
                 val c0 = itemCmp.compare(a, b)
-                if (c0 != 0) c0 else {
-                    val dc = a.due.compareTo(b.due)
-                    if (dc != 0) dc else safeDays(b.due, b.end).compareTo(safeDays(a.due, a.end))
-                }
+                if (c0 != 0) return@sortWith c0
+                val dCmp = a.due.compareTo(b.due)
+                if (dCmp != 0) return@sortWith dCmp
+                val durA = safeDaysBetween(a.due, a.end)
+                val durB = safeDaysBetween(b.due, b.end)
+                durB.compareTo(durA)
             }
 
+            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = gridLineColor
+                strokeWidth = 2f
+            }
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             val numPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = 12.5f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+                textSize = 24f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.CENTER
             }
             val pillPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = 9.4f * d; typeface = Typeface.DEFAULT_BOLD
+                textSize = 20f
+                typeface = Typeface.DEFAULT_BOLD
             }
             val morePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = 9f * d; typeface = Typeface.DEFAULT_BOLD; color = sub; textAlign = Paint.Align.CENTER
+                textSize = 18f
+                typeface = Typeface.DEFAULT_BOLD
+                color = textSub
+                textAlign = Paint.Align.CENTER
             }
-            val numH = 23f * d
-            val pillH = 13.5f * d
-            val gap = 2f * d
-            val maxLanes = (((wkH - numH - 9f * d) / (pillH + gap)).toInt()).coerceIn(0, 5)
+
+            val maxLanes = 4
+            val pillH = 29f
+            val pillGap = 5f
+            val headerH = 44f
 
             for (wk in 0 until numWeeks) {
-                val wkTop = gridTop + wk * wkH
+                val wkTop = wk * wkH
                 val wkBottom = wkTop + wkH
+                if (wk > 0) {
+                    canvas.drawLine(0f, wkTop, w.toFloat(), wkTop, linePaint)
+                }
+
                 val wkDates = Array<String?>(7) { col ->
                     val dn = wk * 7 + col - firstSun0 + 1
                     if (dn in 1..dim) ym.atDay(dn).toString() else null
                 }
-                val valid = wkDates.filterNotNull()
-                val wStart = valid.firstOrNull()
-                val wEnd = valid.lastOrNull()
+                val validDates = wkDates.filterNotNull()
+                val wStart = validDates.firstOrNull()
+                val wEnd = validDates.lastOrNull()
 
                 for (col in 0 until 7) {
-                    val k = wkDates[col] ?: continue
-                    val left = gridLeft + col * cellW
+                    val k = wkDates[col]
+                    val left = col * cellW
+                    if (col > 0) {
+                        canvas.drawLine(left, wkTop, left, wkBottom, linePaint)
+                    }
+                    if (k == null) continue
+
                     val cx = left + cellW / 2f
-                    val ncy = wkTop + 11.5f * d
+                    val cy = wkTop + 23f
+                    val dn = k.substring(8).toIntOrNull() ?: 1
+
                     if (k == todayStr) {
-                        fill.color = Color.argb(34, Color.red(ac), Color.green(ac), Color.blue(ac))
-                        c.drawRoundRect(RectF(left + 1f * d, wkTop + 1f * d, left + cellW - 1f * d, wkBottom - 1f * d), 8f * d, 8f * d, fill)
-                        fill.color = ac
-                        c.drawCircle(cx, ncy, 9.5f * d, fill)
+                        fillPaint.color = todayBgColor
+                        canvas.drawRect(left + 1f, wkTop + 1f, left + cellW - 1f, wkBottom - 1f, fillPaint)
+                        fillPaint.color = todayCircleColor
+                        canvas.drawCircle(cx, cy, 17f, fillPaint)
                         numPaint.color = Color.WHITE
                     } else {
-                        numPaint.color = when (col) { 0 -> red; 6 -> ac; else -> tx }
+                        numPaint.color = when (col) {
+                            0 -> textSun
+                            6 -> textSat
+                            else -> textNormal
+                        }
                     }
-                    c.drawText(k.substring(8).toInt().toString(), cx, baseline(numPaint, ncy), numPaint)
+                    val fm = numPaint.fontMetrics
+                    val textY = cy - (fm.ascent + fm.descent) / 2f
+                    canvas.drawText(dn.toString(), cx, textY, numPaint)
                 }
-                if (wStart == null || wEnd == null || maxLanes == 0) continue
 
-                val spans = mutableListOf<SpanPlacement>()
+                if (wStart == null || wEnd == null) continue
+
+                val rawSpans = mutableListOf<SpanPlacement>()
                 for (x in rngList) {
                     if (x.end < wStart || x.due > wEnd) continue
-                    var sCol = -1; var eCol = -1
+                    var sCol = -1
+                    var eCol = -1
                     for (col in 0 until 7) {
-                        val dd = wkDates[col] ?: continue
-                        if (dd >= x.due && dd <= x.end) { if (sCol < 0) sCol = col; eCol = col }
+                        val d = wkDates[col] ?: continue
+                        if (d >= x.due && d <= x.end) {
+                            if (sCol < 0) sCol = col
+                            eCol = col
+                        }
                     }
-                    if (sCol >= 0) spans.add(SpanPlacement(x, sCol, eCol, wkDates[sCol] == x.due, wkDates[eCol] == x.end))
+                    if (sCol >= 0) {
+                        rawSpans.add(
+                            SpanPlacement(
+                                item = x,
+                                sCol = sCol,
+                                eCol = eCol,
+                                isStart = wkDates[sCol] == x.due,
+                                isEnd = wkDates[eCol] == x.end
+                            )
+                        )
+                    }
                 }
-                spans.sortWith { a, b ->
+                rawSpans.sortWith { a, b ->
                     val c0 = itemCmp.compare(a.item, b.item)
-                    if (c0 != 0) c0 else {
-                        val c1 = a.sCol.compareTo(b.sCol)
-                        if (c1 != 0) c1 else (b.eCol - b.sCol).compareTo(a.eCol - a.sCol)
-                    }
+                    if (c0 != 0) return@sortWith c0
+                    val c1 = a.sCol.compareTo(b.sCol)
+                    if (c1 != 0) return@sortWith c1
+                    val durCmp = (b.eCol - b.sCol).compareTo(a.eCol - a.sCol)
+                    if (durCmp != 0) return@sortWith durCmp
+                    a.item.due.compareTo(b.item.due)
                 }
 
                 val occ = Array(7) { HashSet<Int>() }
-                val hidden = IntArray(7)
-                for (sp in spans) {
+                val hiddenSpanCnt = IntArray(7)
+
+                for (sp in rawSpans) {
                     var lane = 0
-                    while ((sp.sCol..sp.eCol).any { occ[it].contains(lane) }) lane++
-                    for (cc in sp.sCol..sp.eCol) occ[cc].add(lane)
+                    while (true) {
+                        var free = true
+                        for (c in sp.sCol..sp.eCol) {
+                            if (occ[c].contains(lane)) {
+                                free = false
+                                break
+                            }
+                        }
+                        if (free) break
+                        lane++
+                    }
+                    for (c in sp.sCol..sp.eCol) occ[c].add(lane)
+                    sp.lane = lane
                     if (lane < maxLanes) {
-                        val top = wkTop + numH + lane * (pillH + gap)
-                        val l = gridLeft + sp.sCol * cellW + 2f * d
-                        val r = gridLeft + (sp.eCol + 1) * cellW - 2f * d
-                        drawPill(c, RectF(l, top, r, top + pillH), if (sp.isStart) 3.5f * d else 0f, if (sp.isEnd) 3.5f * d else 0f, sp.item, fill, pillPaint, gy, tx, dark, d)
+                        val pTop = wkTop + headerH + lane * (pillH + pillGap)
+                        val pLeft = sp.sCol * cellW + (if (sp.isStart) 4f else 0f)
+                        val pRight = (sp.eCol + 1) * cellW - (if (sp.isEnd) 4f else 0f)
+                        val rLeft = if (sp.isStart) 10f else 2f
+                        val rRight = if (sp.isEnd) 10f else 2f
+                        drawPill(
+                            canvas = canvas,
+                            rect = RectF(pLeft, pTop, pRight, pTop + pillH),
+                            rLeft = rLeft,
+                            rRight = rRight,
+                            item = sp.item,
+                            fillPaint = fillPaint,
+                            textPaint = pillPaint,
+                            cardBg = cardBg
+                        )
                     } else {
-                        for (cc in sp.sCol..sp.eCol) hidden[cc]++
+                        for (c in sp.sCol..sp.eCol) hiddenSpanCnt[c]++
                     }
                 }
+
                 for (col in 0 until 7) {
                     val k = wkDates[col] ?: continue
                     val list = evSingle[k] ?: emptyList()
-                    var lane = 0
+                    var nextLane = 0
                     var shown = 0
                     for (item in list) {
-                        while (lane < maxLanes && occ[col].contains(lane)) lane++
-                        if (lane >= maxLanes) break
-                        occ[col].add(lane)
-                        val top = wkTop + numH + lane * (pillH + gap)
-                        val l = gridLeft + col * cellW + 2f * d
-                        val r = gridLeft + (col + 1) * cellW - 2f * d
-                        drawPill(c, RectF(l, top, r, top + pillH), 3.5f * d, 3.5f * d, item, fill, pillPaint, gy, tx, dark, d)
+                        while (nextLane < maxLanes && occ[col].contains(nextLane)) nextLane++
+                        if (nextLane >= maxLanes) break
+                        occ[col].add(nextLane)
+                        val pTop = wkTop + headerH + nextLane * (pillH + pillGap)
+                        val pLeft = col * cellW + 4f
+                        val pRight = (col + 1) * cellW - 4f
+                        drawPill(
+                            canvas = canvas,
+                            rect = RectF(pLeft, pTop, pRight, pTop + pillH),
+                            rLeft = 10f,
+                            rRight = 10f,
+                            item = item,
+                            fillPaint = fillPaint,
+                            textPaint = pillPaint,
+                            cardBg = cardBg
+                        )
                         shown++
                     }
-                    val overflow = (list.size - shown) + hidden[col]
+                    val overflow = (list.size - shown) + hiddenSpanCnt[col]
                     if (overflow > 0) {
-                        c.drawText("+$overflow", gridLeft + col * cellW + cellW / 2f, wkBottom - 2.5f * d, morePaint)
+                        val badgeW = (cellW - 16f).coerceAtLeast(36f)
+                        val bLeft = col * cellW + (cellW - badgeW) / 2f
+                        val bBottom = wkBottom - 5f
+                        val bTop = bBottom - 22f
+                        fillPaint.color = morePillBg
+                        canvas.drawRoundRect(RectF(bLeft, bTop, bLeft + badgeW, bBottom), 8f, 8f, fillPaint)
+                        val fm = morePaint.fontMetrics
+                        val ty = (bTop + bBottom) / 2f - (fm.ascent + fm.descent) / 2f
+                        canvas.drawText("+$overflow", col * cellW + cellW / 2f, ty, morePaint)
                     }
                 }
             }
@@ -383,44 +433,64 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
         }
 
         private fun drawPill(
-            c: Canvas, rect: RectF, rLeft: Float, rRight: Float, item: TodoCalItem,
-            fill: Paint, textPaint: TextPaint, gy: Int, tx: Int, dark: Boolean, d: Float
+            canvas: Canvas,
+            rect: RectF,
+            rLeft: Float,
+            rRight: Float,
+            item: TodoCalItem,
+            fillPaint: Paint,
+            textPaint: TextPaint,
+            cardBg: Int
         ) {
-            val base = WidgetTheme.parseColorSafe(item.color, Color.parseColor("#3182F6"))
-            // 웹과 동일: 미완료=회색, 진행중=그라데이션, 완료=태그색 + 취소선
-            val textColor: Int
-            if (item.done) {
-                fill.shader = null; fill.color = base; textColor = WidgetTheme.fgContrast(base)
-            } else if (item.status == "doing") {
-                fill.shader = LinearGradient(rect.left, 0f, rect.right, 0f, gy, blend(base, gy, 0.22f), Shader.TileMode.CLAMP)
-                textColor = tx
+            val baseColor = WidgetTheme.parseColorSafe(item.color, Color.parseColor("#3182F6"))
+            val bgColor = if (item.done) {
+                blendColor(baseColor, cardBg, 0.72f)
             } else {
-                fill.shader = null; fill.color = gy; textColor = tx
+                baseColor
             }
+            fillPaint.color = bgColor
+            val radii = floatArrayOf(
+                rLeft, rLeft,
+                rRight, rRight,
+                rRight, rRight,
+                rLeft, rLeft
+            )
             val path = Path().apply {
-                addRoundRect(rect, floatArrayOf(rLeft, rLeft, rRight, rRight, rRight, rRight, rLeft, rLeft), Path.Direction.CW)
+                addRoundRect(rect, radii, Path.Direction.CW)
             }
-            c.drawPath(path, fill)
-            fill.shader = null
+            canvas.drawPath(path, fillPaint)
 
-            textPaint.color = textColor
+            val fg = if (item.done) {
+                blendColor(WidgetTheme.fgContrast(bgColor), bgColor, 0.35f)
+            } else {
+                WidgetTheme.fgContrast(bgColor)
+            }
+            textPaint.color = fg
             textPaint.isStrikeThruText = item.done
-            val padX = 3.2f * d
-            val clipped = TextUtils.ellipsize(item.text, textPaint, (rect.width() - padX * 2f).coerceAtLeast(8f), TextUtils.TruncateAt.END).toString()
-            c.drawText(clipped, rect.left + padX, baseline(textPaint, rect.centerY()), textPaint)
+
+            val padX = 7f
+            val avail = (rect.width() - padX * 2f).coerceAtLeast(10f)
+            val clipped = TextUtils.ellipsize(item.text, textPaint, avail, TextUtils.TruncateAt.END).toString()
+            val fm = textPaint.fontMetrics
+            val ty = rect.centerY() - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(clipped, rect.left + padX, ty, textPaint)
             textPaint.isStrikeThruText = false
         }
 
-        private fun blend(fg: Int, bg: Int, bgRatio: Float): Int {
+        private fun blendColor(fg: Int, bg: Int, bgRatio: Float): Int {
             val inv = 1f - bgRatio
-            return Color.rgb(
-                (Color.red(fg) * inv + Color.red(bg) * bgRatio).toInt().coerceIn(0, 255),
-                (Color.green(fg) * inv + Color.green(bg) * bgRatio).toInt().coerceIn(0, 255),
-                (Color.blue(fg) * inv + Color.blue(bg) * bgRatio).toInt().coerceIn(0, 255)
-            )
+            val r = (Color.red(fg) * inv + Color.red(bg) * bgRatio).toInt().coerceIn(0, 255)
+            val g = (Color.green(fg) * inv + Color.green(bg) * bgRatio).toInt().coerceIn(0, 255)
+            val b = (Color.blue(fg) * inv + Color.blue(bg) * bgRatio).toInt().coerceIn(0, 255)
+            return Color.rgb(r, g, b)
         }
 
-        private fun safeDays(start: String, end: String): Long =
-            try { ChronoUnit.DAYS.between(LocalDate.parse(start), LocalDate.parse(end)) } catch (_: Exception) { 0L }
+        private fun safeDaysBetween(start: String, end: String): Long {
+            return try {
+                ChronoUnit.DAYS.between(LocalDate.parse(start), LocalDate.parse(end))
+            } catch (_: Exception) {
+                0L
+            }
+        }
     }
 }

@@ -47,8 +47,7 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, mgr: AppWidgetManager, appWidgetId: Int) {
             val prefs = AppPrefs(context)
             val snap = prefs.getSnapshots()
-            val style = WidgetStylePrefs.load(context, appWidgetId)
-            val isDark = style.isDark
+            val isDark = WidgetTheme.isDark(context, snap.theme)
             val mil = LiveCalc.calcMilitary(snap.military)
             val sched = LiveCalc.calcMilitarySchedule(snap.military)
 
@@ -59,7 +58,7 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
             val bmpW = (wDp * density).toInt().coerceIn(360, 1200)
             val bmpH = (hDp * density).toInt().coerceIn(220, 800)
 
-            val bmp = renderBitmap(bmpW, bmpH, density, isDark, style.alpha255, mil, sched)
+            val bmp = renderBitmap(bmpW, bmpH, density, isDark, mil, sched)
             val views = RemoteViews(context.packageName, R.layout.widget_military).apply {
                 setImageViewBitmap(R.id.mil_widget_canvas, bmp)
                 setOnClickPendingIntent(
@@ -83,7 +82,6 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
             h: Int,
             d: Float,
             isDark: Boolean,
-            bgAlpha: Int,
             mil: LiveCalc.LiveMil,
             sched: LiveCalc.LiveMilSched
         ): Bitmap {
@@ -94,7 +92,6 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
 
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isDark) Color.parseColor("#181A24") else Color.WHITE
-                alpha = bgAlpha
             }
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE

@@ -6,7 +6,6 @@
  function nativeObj(){
   return (typeof window.PowerHomeNative==="object"&&window.PowerHomeNative)?window.PowerHomeNative:null;
  }
- try{if(window.PowerHomeNative)document.documentElement.classList.add("ph-native");}catch(e){}
  function isNative(){
   return !!nativeObj();
  }
@@ -606,7 +605,7 @@
  }
 
  function handleSharedLink(url,title,text){
-  if(typeof user==="undefined"||!user||user._cached){
+  if(typeof user==="undefined"||!user){
    _pendingLink={url:url||"",title:title||"",text:text||""};
    return;
   }
@@ -665,7 +664,7 @@
  }
 
  function applyPendingWhenReady(){
-  if(typeof user==="undefined"||!user||user._cached)return;
+  if(typeof user==="undefined"||!user)return;
   applyPendingTodoToggles();
   if(_pendingFiles){
    handleSharedFiles(_pendingFiles);
@@ -736,23 +735,6 @@
   return false;
  }
 
-var _thumbReq={};
- function fetchThumb(url){
-  return new Promise(function(res){
-   var id="t"+Date.now()+Math.random().toString(36).slice(2,6);
-   _thumbReq[id]=res;
-   callNative("fetchPageThumbnailAsync",id,String(url));
-   setTimeout(function(){if(_thumbReq[id]){delete _thumbReq[id];res("");}},15000);
-  });
- }
- function onThumbResult(id,t){var r=_thumbReq[id];if(r){delete _thumbReq[id];r(t||"");}}
- function hasNotifPerm(){return !!callNative("hasNotificationPermission");}
- function requestNotifPerm(){callNative("requestNotificationPermission");}
- function sendTestNotif(){return !!callNative("sendTestNotification");}
- function onNotifPermissionResult(ok){
-  if(typeof toast==="function")toast(ok?"알림이 켜졌어요":"알림이 꺼져 있어요");
-  if(typeof cfgOpen!=="undefined"&&cfgOpen&&typeof render==="function")render();
- }
  function onAppReady(){
   syncTheme();
   scheduleSync(80);
@@ -760,7 +742,7 @@ var _thumbReq={};
  }
 
  window.__phNative={
-  isNative:isNative,fetchThumb:fetchThumb,onThumbResult:onThumbResult,hasNotifPerm:hasNotifPerm,requestNotifPerm:requestNotifPerm,sendTestNotif:sendTestNotif,onNotifPermissionResult:onNotifPermissionResult,
+  isNative:isNative,
   haptic:haptic,
   syncTheme:syncTheme,
   hasExactAlarms:hasExactAlarms,

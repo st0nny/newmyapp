@@ -52,24 +52,20 @@ class DdayWidgetProvider : AppWidgetProvider() {
         fun updateWidget(context: Context, mgr: AppWidgetManager, appWidgetId: Int) {
             val prefs = AppPrefs(context)
             val snap = prefs.getSnapshots()
-            val style = WidgetStylePrefs.load(context, appWidgetId)
-            val isDark = style.isDark
+            val isDark = WidgetTheme.isDark(context, snap.theme)
             val chosenId = prefs.getWidgetDdayId(appWidgetId)
             val item = snap.ddays.firstOrNull { it.id == chosenId }
 
             val opts = mgr.getAppWidgetOptions(appWidgetId)
-            val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160).coerceAtLeast(40)
-            val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140).coerceAtLeast(40)
+            val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160).coerceAtLeast(110)
+            val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140).coerceAtLeast(90)
             val density = context.resources.displayMetrics.density.coerceIn(1.5f, 3.0f)
-            val bmpW = (wDp * density).toInt().coerceIn(120, 1000)
-            val bmpH = (hDp * density).toInt().coerceIn(120, 1000)
+            val bmpW = (wDp * density).toInt().coerceIn(240, 1000)
+            val bmpH = (hDp * density).toInt().coerceIn(200, 1000)
 
-            val bmp = renderBitmap(context, bmpW, bmpH, density, isDark, style.alpha255, item)
+            val bmp = renderBitmap(context, bmpW, bmpH, density, isDark, item)
             val views = RemoteViews(context.packageName, R.layout.widget_dday).apply {
                 setImageViewBitmap(R.id.dday_widget_canvas, bmp)
-                if (item != null && item.bgType != "card") {
-                    setInt(R.id.dday_widget_canvas, "setImageAlpha", style.alpha255)
-                }
                 setOnClickPendingIntent(
                     R.id.dday_widget_root,
                     WidgetUpdater.mainIntentPending(context, 5000 + appWidgetId, "dday", item?.id ?: "")
@@ -84,7 +80,6 @@ class DdayWidgetProvider : AppWidgetProvider() {
             h: Int,
             d: Float,
             isDark: Boolean,
-            bgAlpha: Int,
             item: DdayItem?
         ): Bitmap {
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -99,7 +94,6 @@ class DdayWidgetProvider : AppWidgetProvider() {
             if (item == null) {
                 val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = if (isDark) Color.parseColor("#181A24") else Color.WHITE
-                    alpha = bgAlpha
                 }
                 c.drawRect(cardRect, bg)
                 val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -110,7 +104,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
                 c.drawRoundRect(RectF(0.6f * d, 0.6f * d, w - 0.6f * d, h - 0.6f * d), radius, radius, border)
                 val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = if (isDark) Color.parseColor("#8B95A5") else Color.parseColor("#6B7684")
-                    textSize = 11f * d
+                    textSize = 13f * d
                     textAlign = Paint.Align.CENTER
                 }
                 c.drawText("디데이를 선택해 주세요", w / 2f, h / 2f + 4f * d, tp)
@@ -160,7 +154,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
                     c.drawColor(solidCol)
                 }
                 else -> {
-                    c.drawColor(((if (isDark) Color.parseColor("#181A24") else Color.WHITE) and 0x00FFFFFF) or (bgAlpha shl 24))
+                    c.drawColor(if (isDark) Color.parseColor("#181A24") else Color.WHITE)
                     val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         style = Paint.Style.STROKE
                         strokeWidth = 1f * d
@@ -183,12 +177,10 @@ class DdayWidgetProvider : AppWidgetProvider() {
                 if (isDarkBg) txColor else WidgetTheme.parseColorSafe(item.accentFallback, Color.parseColor("#EC4899"))
             )
 
-            val sc = minOf(w / (150f * d), h / (130f * d)).coerceIn(0.4f, 1.15f)
-            val pad = 16f * d * sc
-            val tSp = (if (item.textSize > 0f) item.textSize else 14f) * d * sc
-            val aSp = (if (item.accentSize > 0f) item.accentSize else 24f) * d * sc
-            val dSp = maxOf(8f * d, tSp * 0.75f)
-            val showDate = sc >= 0.7f
+            val pad = 16f * d
+            val tSp = (if (item.textSize > 0f) item.textSize else 14f) * d
+            val aSp = (if (item.accentSize > 0f) item.accentSize else 24f) * d
+            val dSp = maxOf(9f * d, tSp * 0.75f)
 
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = txColor
@@ -218,7 +210,7 @@ class DdayWidgetProvider : AppWidgetProvider() {
                 bigPaint.textAlign = Paint.Align.CENTER
                 val cy = h / 2f
                 c.drawText(titleStr, w / 2f, cy - 18f * d, titlePaint)
-                if (showDate && dateStr.isNotBlank()) {
+                if (dateStr.isNotBlank()) {
                     c.drawText(dateStr, w / 2f, cy - 2f * d, datePaint)
                 }
                 c.drawText(liveLabel, w / 2f, cy + aSp * 0.95f + 4f * d, bigPaint)
@@ -231,12 +223,12 @@ class DdayWidgetProvider : AppWidgetProvider() {
                     c.drawText(liveLabel, pad, footY, bigPaint)
                     val titleY = footY - aSp - 16f * d
                     c.drawText(titleStr, pad, titleY, titlePaint)
-                    if (showDate && dateStr.isNotBlank()) {
+                    if (dateStr.isNotBlank()) {
                         c.drawText(dateStr, pad, titleY + dSp + 4f * d, datePaint)
                     }
                 } else {
                     c.drawText(titleStr, pad, pad + tSp, titlePaint)
-                    if (showDate && dateStr.isNotBlank()) {
+                    if (dateStr.isNotBlank()) {
                         c.drawText(dateStr, pad, pad + tSp + dSp + 4f * d, datePaint)
                     }
                     c.drawText(liveLabel, pad, h - pad, bigPaint)
