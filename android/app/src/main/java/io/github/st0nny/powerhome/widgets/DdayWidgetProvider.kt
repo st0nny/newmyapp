@@ -17,6 +17,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.text.TextPaint
 import android.text.TextUtils
+import android.view.View
 import android.widget.RemoteViews
 import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.data.AppPrefs
@@ -39,7 +40,10 @@ class DdayWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         val prefs = AppPrefs(context)
-        for (id in appWidgetIds) prefs.removeWidgetDdayId(id)
+        for (id in appWidgetIds) {
+            prefs.removeWidgetDdayId(id)
+            WidgetStylePrefs.delete(context, id)
+        }
     }
 
     companion object {
@@ -50,32 +54,47 @@ class DdayWidgetProvider : AppWidgetProvider() {
         }
 
         fun updateWidget(context: Context, mgr: AppWidgetManager, appWidgetId: Int) {
-            val prefs = AppPrefs(context)
-            val snap = prefs.getSnapshots()
-            val style = WidgetStylePrefs.load(context, appWidgetId)
-            val isDark = style.isDark
-            val chosenId = prefs.getWidgetDdayId(appWidgetId)
-            val item = snap.ddays.firstOrNull { it.id == chosenId }
+            try {
+                val prefs = AppPrefs(context)
+                val snap = prefs.getSnapshots()
+                val style = WidgetStylePrefs.load(context, appWidgetId)
+                val isDark = style.isDark
+                val chosenId = prefs.getWidgetDdayId(appWidgetId)
+                val item = snap.ddays.firstOrNull { it.id == chosenId }
 
-            val opts = mgr.getAppWidgetOptions(appWidgetId)
-            val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160).coerceAtLeast(40)
-            val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140).coerceAtLeast(40)
-            val density = context.resources.displayMetrics.density.coerceIn(1.5f, 3.0f)
-            val bmpW = (wDp * density).toInt().coerceIn(120, 1000)
-            val bmpH = (hDp * density).toInt().coerceIn(120, 1000)
+                val opts = mgr.getAppWidgetOptions(appWidgetId)
+                val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160).coerceAtLeast(40)
+                val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140).coerceAtLeast(40)
+                val density = context.resources.displayMetrics.density.coerceIn(1.5f, 3.0f)
+                val rawW = (wDp * density).toInt().coerceIn(96, 800)
+                val rawH = (hDp * density).toInt().coerceIn(96, 800)
+                val scale = WidgetStylePrefs.scaleForMaxPixels(rawW, rawH)
+                val bmpW = (rawW * scale).toInt().coerceAtLeast(96)
+                val bmpH = (rawH * scale).toInt().coerceAtLeast(96)
+                val effD = density * scale
+                val isCompact = wDp < 90 || hDp < 90
 
-            val bmp = renderBitmap(context, bmpW, bmpH, density, isDark, style.alpha255, item)
-            val views = RemoteViews(context.packageName, R.layout.widget_dday).apply {
-                setImageViewBitmap(R.id.dday_widget_canvas, bmp)
-                if (item != null && item.bgType != "card") {
-                    setInt(R.id.dday_widget_canvas, "setImageAlpha", style.alpha255)
+                val bmp = renderBitmap(context, bmpW, bmpH, effD, isCompact, isDark, style.alpha255, item)
+                val cfgPending = WidgetUpdater.configIntentPending(context, appWidgetId)
+                val btnBg = if (isDark) R.drawable.widget_btn_bg_dark else R.drawable.widget_btn_bg
+                val views = RemoteViews(context.packageName, R.layout.widget_dday).apply {
+                    setImageViewBitmap(R.id.dday_widget_canvas, bmp)
+                    setOnClickPendingIntent(
+                        R.id.dday_widget_root,
+                        if (item == null) cfgPending
+                        else WidgetUpdater.mainIntentPending(context, 5000 + appWidgetId, "dday", item.id)
+                    )
+                    setOnClickPendingIntent(R.id.dday_cfg_btn, cfgPending)
+                    setInt(R.id.dday_cfg_btn, "setBackgroundResource", btnBg)
+                    setTextColor(R.id.dday_cfg_btn, style.secondaryTextColor)
+                    setViewVisibility(
+                        R.id.dday_cfg_btn,
+                        if (isCompact && item != null) View.GONE else View.VISIBLE
+                    )
                 }
-                setOnClickPendingIntent(
-                    R.id.dday_widget_root,
-                    WidgetUpdater.mainIntentPending(context, 5000 + appWidgetId, "dday", item?.id ?: "")
-                )
+                mgr.updateAppWidget(appWidgetId, views)
+            } catch (_: Exception) {
             }
-            mgr.updateAppWidget(appWidgetId, views)
         }
 
         private fun renderBitmap(
@@ -83,13 +102,14 @@ class DdayWidgetProvider : AppWidgetProvider() {
             w: Int,
             h: Int,
             d: Float,
+            isCompact: Boolean,
             isDark: Boolean,
             bgAlpha: Int,
             item: DdayItem?
         ): Bitmap {
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
-            val radius = 20f * d
+            val radius = (if (isCompact) 14f else 20f) * d
             val cardRect = RectF(0f, 0f, w.toFloat(), h.toFloat())
             val clipPath = Path().apply { addRoundRect(cardRect, radius, radius, Path.Direction.CW) }
 
@@ -109,11 +129,17 @@ class DdayWidgetProvider : AppWidgetProvider() {
                 }
                 c.drawRoundRect(RectF(0.6f * d, 0.6f * d, w - 0.6f * d, h - 0.6f * d), radius, radius, border)
                 val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (isDark) Color.parseColor("#8B95A5") else Color.parseColor("#6B7684")
-                    textSize = 11f * d
+                    color = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#6B7684")
+                    textSize = (if (isCompact) 10.5f else 11.5f) * d
                     textAlign = Paint.Align.CENTER
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 }
-                c.drawText("디데이를 선택해 주세요", w / 2f, h / 2f + 4f * d, tp)
+                if (isCompact) {
+                    c.drawText("디데이", w / 2f, h / 2f - 2f * d, tp)
+                    c.drawText("선택", w / 2f, h / 2f + 11f * d, tp)
+                } else {
+                    c.drawText("디데이를 선택해 주세요", w / 2f, h / 2f + 4f * d, tp)
+                }
                 c.restore()
                 return bmp
             }
@@ -136,12 +162,13 @@ class DdayWidgetProvider : AppWidgetProvider() {
                     val dh = bgImg.height * scale
                     val left = (w - dw) / 2f
                     val top = (h - dh) / 2f
-                    c.drawBitmap(bgImg, null, RectF(left, top, left + dw, top + dh), Paint(Paint.FILTER_BITMAP_FLAG))
+                    val imgPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = bgAlpha }
+                    c.drawBitmap(bgImg, null, RectF(left, top, left + dw, top + dh), imgPaint)
                     val scrim = Paint().apply {
                         shader = LinearGradient(
                             0f, 0f, 0f, h.toFloat(),
-                            Color.argb(120, 0, 0, 0),
-                            Color.argb(150, 0, 0, 0),
+                            Color.argb((120 * bgAlpha / 255).coerceIn(0, 255), 0, 0, 0),
+                            Color.argb((150 * bgAlpha / 255).coerceIn(0, 255), 0, 0, 0),
                             Shader.TileMode.CLAMP
                         )
                     }
@@ -152,12 +179,13 @@ class DdayWidgetProvider : AppWidgetProvider() {
                         ?: (Color.parseColor("#667EEA") to Color.parseColor("#764BA2"))
                     val gp = Paint().apply {
                         shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), pair.first, pair.second, Shader.TileMode.CLAMP)
+                        alpha = bgAlpha
                     }
                     c.drawRect(cardRect, gp)
                 }
                 item.bgType == "solid" -> {
                     val solidCol = WidgetTheme.parseColorSafe(item.bgColor, Color.parseColor("#1C1E24"))
-                    c.drawColor(solidCol)
+                    c.drawColor((solidCol and 0x00FFFFFF) or (bgAlpha shl 24))
                 }
                 else -> {
                     c.drawColor(((if (isDark) Color.parseColor("#181A24") else Color.WHITE) and 0x00FFFFFF) or (bgAlpha shl 24))
@@ -183,16 +211,16 @@ class DdayWidgetProvider : AppWidgetProvider() {
                 if (isDarkBg) txColor else WidgetTheme.parseColorSafe(item.accentFallback, Color.parseColor("#EC4899"))
             )
 
-            val sc = minOf(w / (150f * d), h / (130f * d)).coerceIn(0.4f, 1.15f)
-            val pad = 16f * d * sc
+            val sc = minOf(w / (145f * d), h / (125f * d)).coerceIn(0.45f, 1.15f)
+            val pad = (if (isCompact) 7f else 15f * sc) * d
             val tSp = (if (item.textSize > 0f) item.textSize else 14f) * d * sc
             val aSp = (if (item.accentSize > 0f) item.accentSize else 24f) * d * sc
             val dSp = maxOf(8f * d, tSp * 0.75f)
-            val showDate = sc >= 0.7f
+            val showDate = !isCompact && sc >= 0.7f
 
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = txColor
-                textSize = tSp
+                textSize = if (isCompact) maxOf(10f * d, tSp) else tSp
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             val datePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -201,18 +229,24 @@ class DdayWidgetProvider : AppWidgetProvider() {
             }
             val bigPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
-                textSize = aSp
+                textSize = if (isCompact) maxOf(15f * d, aSp) else aSp
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 fontFeatureSettings = "tnum"
             }
 
             val emPrefix = if (item.emoji.isNotBlank()) "${item.emoji} " else ""
-            val titleMaxW = (w - pad * 2f).coerceAtLeast(40f)
+            val titleMaxW = (w - pad * 2f).coerceAtLeast(24f)
             val titleStr = TextUtils.ellipsize("$emPrefix${item.title}", titlePaint, titleMaxW, TextUtils.TruncateAt.END).toString()
             val dateStr = TextUtils.ellipsize(item.dateText, datePaint, titleMaxW, TextUtils.TruncateAt.END).toString()
-            val liveLabel = LiveCalc.calcDdayLabel(item)
+            val liveLabel = TextUtils.ellipsize(LiveCalc.calcDdayLabel(item), bigPaint, titleMaxW, TextUtils.TruncateAt.END).toString()
 
-            if (item.align == "center") {
+            if (isCompact) {
+                titlePaint.textAlign = Paint.Align.CENTER
+                bigPaint.textAlign = Paint.Align.CENTER
+                val cy = h / 2f
+                c.drawText(titleStr, w / 2f, cy - 5f * d, titlePaint)
+                c.drawText(liveLabel, w / 2f, cy + bigPaint.textSize * 0.85f, bigPaint)
+            } else if (item.align == "center") {
                 titlePaint.textAlign = Paint.Align.CENTER
                 datePaint.textAlign = Paint.Align.CENTER
                 bigPaint.textAlign = Paint.Align.CENTER

@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.widget.RemoteViews
 import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.data.AppPrefs
+import kotlin.math.sqrt
 
 /**
  * 위젯 개별 배경 스타일 데이터 모델
@@ -62,7 +63,6 @@ data class WidgetStyle(
         }
 
     companion object {
-        // 흰/검 배경 기본 RGB (원하는 톤으로 자유롭게 변경 가능)
         const val LIGHT_R = 255
         const val LIGHT_G = 255
         const val LIGHT_B = 255
@@ -81,9 +81,15 @@ object WidgetStylePrefs {
     private const val KEY_BG_PREFIX = "bg_"
     private const val KEY_OPACITY_PREFIX = "opacity_"
 
-    // 위젯 최초 추가 시 기본값
     const val DEFAULT_BG_COLOR = "white"
     const val DEFAULT_OPACITY = 100
+    private const val MAX_WIDGET_BITMAP_PIXELS = 180_000
+
+    fun scaleForMaxPixels(w: Int, h: Int, maxPixels: Int = MAX_WIDGET_BITMAP_PIXELS): Float {
+        val pixels = w.toLong() * h.toLong()
+        if (pixels <= maxPixels || pixels <= 0L) return 1f
+        return sqrt(maxPixels.toDouble() / pixels.toDouble()).toFloat().coerceIn(0.15f, 1f)
+    }
 
     fun save(context: Context, appWidgetId: Int, style: WidgetStyle) {
         val normalizedBg = if (style.bgColor == "black") "black" else "white"
@@ -125,7 +131,7 @@ object WidgetStylePrefs {
     }
 
     /**
-     * 설정 화면 미리보기 및 Canvas 위젯(캘린더 등)용 둥근 반투명 배경 Bitmap 생성
+     * 설정 화면 미리보기용 둥근 반투명 배경 Bitmap 생성
      */
     fun createBackgroundBitmap(
         style: WidgetStyle,
@@ -137,12 +143,11 @@ object WidgetStylePrefs {
         val safeH = heightPx.coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = style.backgroundColorInt
-            style = Paint.Style.FILL
-        }
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        bgPaint.color = style.backgroundColorInt
+        bgPaint.style = Paint.Style.FILL
         val rect = RectF(0f, 0f, safeW.toFloat(), safeH.toFloat())
-        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, paint)
+        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, bgPaint)
         return bitmap
     }
 }

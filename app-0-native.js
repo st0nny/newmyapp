@@ -585,6 +585,9 @@
   }else if(action==="mark_new"){
    page="mark";bt="서랍";bf=null;bfEnteredFromDrawer=false;q="";stack=[{t:"form",k:"mark",id:null}];
    render();
+  }else if(action==="watched_new"){
+   page="media";ms.view="캘린더";q="";stack=[{t:"pick"}];
+   render();
   }else if(action==="fanfic"){
    page="fanfic";if(typeof ffTab!=="undefined")ffTab="백업";q="";stack=[];
    render();
@@ -751,7 +754,10 @@ var _thumbReq={};
  function sendTestNotif(){return !!callNative("sendTestNotification");}
  function onNotifPermissionResult(ok){
   if(typeof toast==="function")toast(ok?"알림이 켜졌어요":"알림이 꺼져 있어요");
-  if(typeof cfgOpen!=="undefined"&&cfgOpen&&typeof render==="function")render();
+  if(typeof cfgOpen!=="undefined"&&cfgOpen){
+   if(typeof syncHeaderPopovers==="function")syncHeaderPopovers();
+   else if(typeof render==="function")render();
+  }
  }
  function onAppReady(){
   syncTheme();

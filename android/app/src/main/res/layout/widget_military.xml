@@ -29,4 +29,16 @@
             android:layout_weight="1" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/mil_cfg_btn"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="8dp"
+        android:background="@drawable/widget_btn_bg"
+        android:gravity="center"
+        android:text="⚙"
+        android:textColor="@color/ph_sub"
+        android:textSize="12sp" />
+
 </FrameLayout>

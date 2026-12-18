@@ -96,6 +96,10 @@ class TodoListWidgetService : RemoteViewsService() {
                     rv.setViewVisibility(R.id.todo_row_header, View.VISIBLE)
                     rv.setViewVisibility(R.id.todo_row_item, View.GONE)
                     rv.setTextViewText(R.id.todo_row_header, entry.title)
+                    rv.setTextColor(
+                        R.id.todo_row_header,
+                        if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#6B7684")
+                    )
                     rv.setOnClickFillInIntent(R.id.todo_row_root, Intent())
                 }
                 is RowEntry.Item -> {
@@ -108,7 +112,9 @@ class TodoListWidgetService : RemoteViewsService() {
 
                     val baseTextColor = if (isDark) Color.parseColor("#F3F5F8") else Color.parseColor("#191F28")
                     val mutedColor = if (isDark) Color.parseColor("#6E7686") else Color.parseColor("#9AA3B0")
+                    val subTimeColor = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#6B7684")
                     rv.setTextColor(R.id.todo_row_text, if (it.done) mutedColor else baseTextColor)
+                    rv.setTextColor(R.id.todo_row_time, subTimeColor)
                     rv.setInt(
                         R.id.todo_row_text,
                         "setPaintFlags",

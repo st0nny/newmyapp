@@ -1,26 +1,22 @@
 package io.github.st0nny.powerhome.widgets
 
-import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.Spinner
-import io.github.st0nny.powerhome.data.AppPrefs
 import android.widget.ImageView
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
 import io.github.st0nny.powerhome.R
+import io.github.st0nny.powerhome.data.AppPrefs
 
-/**
- * 모든 powerHOME 위젯이 공통으로 사용하는 스타일 설정 화면
- * 방식: 위젯 길게 누르기 -> 설정 (android:configure + widgetFeatures="reconfigurable")
- */
-class WidgetConfigActivity : Activity() {
+class WidgetConfigActivity : AppCompatActivity() {
 
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
 
@@ -39,7 +35,6 @@ class WidgetConfigActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // 저장하지 않고 뒤로 가면 위젯 추가가 깔끔하게 취소되도록 기본 결과 설정
         setResult(RESULT_CANCELED)
 
         appWidgetId = intent?.extras?.getInt(
@@ -153,15 +148,34 @@ class WidgetConfigActivity : Activity() {
             AppPrefs(this).setWidgetDdayId(appWidgetId, ddayIds[pos])
         }
 
-        // 이 위젯을 소유한 Provider에게 즉시 갱신 브로드캐스트 전송
         val manager = AppWidgetManager.getInstance(this)
         val info = manager.getAppWidgetInfo(appWidgetId)
         if (info != null) {
-            val updateIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
-                component = info.provider
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(appWidgetId))
+            when (info.provider.className) {
+                TodoListWidgetProvider::class.java.name -> {
+                    manager.notifyAppWidgetViewDataChanged(intArrayOf(appWidgetId), R.id.todo_list_lv)
+                    TodoListWidgetProvider.updateWidget(this, manager, appWidgetId)
+                }
+                TodoCalendarWidgetProvider::class.java.name -> {
+                    TodoCalendarWidgetProvider.updateAll(this)
+                }
+                MilitaryRateWidgetProvider::class.java.name -> {
+                    MilitaryRateWidgetProvider.updateWidget(this, manager, appWidgetId)
+                }
+                WeatherWidgetProvider::class.java.name -> {
+                    WeatherWidgetProvider.updateWidget(this, manager, appWidgetId)
+                }
+                DdayWidgetProvider::class.java.name -> {
+                    DdayWidgetProvider.updateWidget(this, manager, appWidgetId)
+                }
+                else -> {
+                    val updateIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {
+                        component = info.provider
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(appWidgetId))
+                    }
+                    sendBroadcast(updateIntent)
+                }
             }
-            sendBroadcast(updateIntent)
         }
 
         val resultIntent = Intent().apply {

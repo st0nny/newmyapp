@@ -25,6 +25,10 @@ class WeatherWidgetProvider : AppWidgetProvider() {
         WeatherWorker.runNow(context)
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        for (id in appWidgetIds) WidgetStylePrefs.delete(context, id)
+    }
+
     companion object {
         const val ACTION_WEATHER_REFRESH = "io.github.st0nny.powerhome.ACTION_WEATHER_REFRESH"
 
@@ -35,47 +39,60 @@ class WeatherWidgetProvider : AppWidgetProvider() {
         }
 
         fun updateWidget(context: Context, mgr: AppWidgetManager, appWidgetId: Int) {
-            val w = AppPrefs(context).getSnapshots().weather
-            val refIntent = Intent(context, WeatherWidgetProvider::class.java).apply {
-                action = ACTION_WEATHER_REFRESH
-            }
-            val refPi = PendingIntent.getBroadcast(
-                context,
-                4001,
-                refIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val style = WidgetStylePrefs.load(context, appWidgetId)
-            val views = RemoteViews(context.packageName, R.layout.widget_weather).apply {
-                setInt(R.id.wx_widget_root, "setBackgroundResource",
-                    if (style.isDark) R.drawable.widget_bg_black else R.drawable.widget_bg_white)
-                setDrawableParameters(R.id.wx_widget_root, true, style.alpha255, -1, android.graphics.PorterDuff.Mode.SRC_OVER, -1)
-                for (idv in intArrayOf(R.id.wx_loc_text, R.id.wx_temp_val, R.id.wx_precip_val)) setTextColor(idv, style.primaryTextColor)
-                for (idv in intArrayOf(R.id.wx_temp_head, R.id.wx_precip_head, R.id.wx_refresh_btn)) setTextColor(idv, style.secondaryTextColor)
-                if (style.isDark) {
-                    setInt(R.id.wx_temp_pill, "setBackgroundResource", R.drawable.widget_pill_bg_dark)
-                    setInt(R.id.wx_precip_pill, "setBackgroundResource", R.drawable.widget_pill_bg_dark)
+            try {
+                val w = AppPrefs(context).getSnapshots().weather
+                val refIntent = Intent(context, WeatherWidgetProvider::class.java).apply {
+                    action = ACTION_WEATHER_REFRESH
                 }
-                setTextViewText(R.id.wx_loc_text, "📍 ${w.locName.ifBlank { "서울" }}")
-                setTextViewText(R.id.wx_temp_icon, if (w.available) w.curIcon else "☀️")
-                setTextViewText(R.id.wx_temp_head, if (w.available) w.tempHead else "24시간 기온")
-                setTextViewText(R.id.wx_temp_val, if (w.available) w.tempRange else "날씨 확인하기")
-                setTextViewText(R.id.wx_precip_icon, if (w.available) w.evIcon else "☂️")
-                setTextViewText(R.id.wx_precip_head, if (w.available) w.evHead else "24시간 눈·비")
-                setTextViewText(R.id.wx_precip_val, if (w.available) w.evText else "눌러서 불러오기")
+                val refPi = PendingIntent.getBroadcast(
+                    context,
+                    4001,
+                    refIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
 
-                setOnClickPendingIntent(R.id.wx_refresh_btn, refPi)
-                setOnClickPendingIntent(
-                    R.id.wx_temp_pill,
-                    WidgetUpdater.mainIntentPending(context, 4002, "weather_detail", "week")
-                )
-                setOnClickPendingIntent(
-                    R.id.wx_precip_pill,
-                    WidgetUpdater.mainIntentPending(context, 4003, "weather_detail", "detail")
-                )
+                val style = WidgetStylePrefs.load(context, appWidgetId)
+                val pillBg = if (style.isDark) R.drawable.widget_pill_bg_dark else R.drawable.widget_pill_bg
+                val btnBg = if (style.isDark) R.drawable.widget_btn_bg_dark else R.drawable.widget_btn_bg
+
+                val views = RemoteViews(context.packageName, R.layout.widget_weather).apply {
+                    WidgetStylePrefs.applyBackground(this, R.id.widget_bg, style)
+                    for (idv in intArrayOf(R.id.wx_loc_text, R.id.wx_temp_val, R.id.wx_precip_val)) {
+                        setTextColor(idv, style.primaryTextColor)
+                    }
+                    for (idv in intArrayOf(R.id.wx_temp_head, R.id.wx_precip_head, R.id.wx_refresh_btn, R.id.wx_cfg_btn)) {
+                        setTextColor(idv, style.secondaryTextColor)
+                    }
+                    setInt(R.id.wx_temp_pill, "setBackgroundResource", pillBg)
+                    setInt(R.id.wx_precip_pill, "setBackgroundResource", pillBg)
+                    setInt(R.id.wx_refresh_btn, "setBackgroundResource", btnBg)
+                    setInt(R.id.wx_cfg_btn, "setBackgroundResource", btnBg)
+
+                    setTextViewText(R.id.wx_loc_text, "📍 ${w.locName.ifBlank { "서울" }}")
+                    setTextViewText(R.id.wx_temp_icon, if (w.available) w.curIcon else "☀️")
+                    setTextViewText(R.id.wx_temp_head, if (w.available) w.tempHead else "24시간 기온")
+                    setTextViewText(R.id.wx_temp_val, if (w.available) w.tempRange else "날씨 확인하기")
+                    setTextViewText(R.id.wx_precip_icon, if (w.available) w.evIcon else "☂️")
+                    setTextViewText(R.id.wx_precip_head, if (w.available) w.evHead else "24시간 눈·비")
+                    setTextViewText(R.id.wx_precip_val, if (w.available) w.evText else "눌러서 불러오기")
+
+                    setOnClickPendingIntent(R.id.wx_refresh_btn, refPi)
+                    setOnClickPendingIntent(
+                        R.id.wx_cfg_btn,
+                        WidgetUpdater.configIntentPending(context, appWidgetId)
+                    )
+                    setOnClickPendingIntent(
+                        R.id.wx_temp_pill,
+                        WidgetUpdater.mainIntentPending(context, 4002, "weather_detail", "week")
+                    )
+                    setOnClickPendingIntent(
+                        R.id.wx_precip_pill,
+                        WidgetUpdater.mainIntentPending(context, 4003, "weather_detail", "detail")
+                    )
+                }
+                mgr.updateAppWidget(appWidgetId, views)
+            } catch (_: Exception) {
             }
-            mgr.updateAppWidget(appWidgetId, views)
         }
     }
 }

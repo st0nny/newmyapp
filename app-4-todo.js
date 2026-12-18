@@ -507,6 +507,10 @@ function loadMessagingSdk(){
  return loadMessagingSdk._p;
 }
 async function enablePush(){
+ if(window.__phNative&&__phNative.isNative&&__phNative.isNative()){
+  __phNative.requestNotifPerm();
+  return;
+ }
  try{
   pmsg("⏳ 1/4 알림 권한 요청 중…");
   var p=await Notification.requestPermission();
@@ -527,6 +531,11 @@ async function enablePush(){
  }catch(err){pmsg("❌ "+(err.code||"")+" "+err.message);}
 }
 async function testPush(){
+ if(window.__phNative&&__phNative.isNative&&__phNative.isNative()){
+  var ok=__phNative.sendTestNotif();
+  pmsg(ok?"✅ 테스트 알림을 보냈어요 (알림창을 확인하세요)":"❌ 먼저 알림 권한을 허용하세요");
+  return;
+ }
  try{
   if(Notification.permission!=="granted"){pmsg("❌ 먼저 알림 권한을 허용하세요 (왼쪽 버튼)");return;}
   var r=await navigator.serviceWorker.getRegistration();if(!r)throw new Error("서비스워커가 없어요");

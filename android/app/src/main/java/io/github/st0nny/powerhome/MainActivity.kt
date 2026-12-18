@@ -254,7 +254,9 @@ class MainActivity : AppCompatActivity() {
                 val isInternal = host == "st0nny.github.io" ||
                     host.endsWith(".firebaseapp.com") ||
                     host.endsWith(".web.app") ||
-                    host == "accounts.google.com"
+                    host.endsWith(".run.app") ||
+                    host == "accounts.google.com" ||
+                    uri.toString().startsWith(BuildConfig.SITE_URL)
                 if (isInternal) return false
 
                 return try {

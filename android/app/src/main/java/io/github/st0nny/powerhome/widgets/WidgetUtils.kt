@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
 import android.util.Base64
 import io.github.st0nny.powerhome.MainActivity
 import io.github.st0nny.powerhome.model.DdayItem
@@ -30,11 +31,11 @@ import kotlin.math.max
 
 object WidgetUpdater {
     fun updateAll(context: Context) {
-        MilitaryRateWidgetProvider.updateAll(context)
-        TodoListWidgetProvider.updateAll(context)
-        TodoCalendarWidgetProvider.updateAll(context)
-        WeatherWidgetProvider.updateAll(context)
-        DdayWidgetProvider.updateAll(context)
+        try { MilitaryRateWidgetProvider.updateAll(context) } catch (_: Exception) {}
+        try { TodoListWidgetProvider.updateAll(context) } catch (_: Exception) {}
+        try { TodoCalendarWidgetProvider.updateAll(context) } catch (_: Exception) {}
+        try { WeatherWidgetProvider.updateAll(context) } catch (_: Exception) {}
+        try { DdayWidgetProvider.updateAll(context) } catch (_: Exception) {}
     }
 
     fun mainIntentPending(
@@ -53,6 +54,20 @@ object WidgetUpdater {
         return PendingIntent.getActivity(
             context,
             requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun configIntentPending(context: Context, appWidgetId: Int): PendingIntent {
+        val intent = Intent(context, WidgetConfigActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
+        }
+        return PendingIntent.getActivity(
+            context,
+            appWidgetId + 9000,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

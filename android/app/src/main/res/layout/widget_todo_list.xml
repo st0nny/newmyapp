@@ -11,7 +11,7 @@
         android:layout_height="match_parent"
         android:contentDescription="@null"
         android:scaleType="fitXY"
-        android:src="@drawable/widget_card_bg" />
+        android:src="@drawable/widget_bg_white" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -46,6 +46,18 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/todo_list_cfg"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/widget_btn_bg"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="⚙"
+                android:textColor="@color/ph_sub"
+                android:textSize="12sp" />
+
+            <TextView
                 android:id="@+id/todo_list_add"
                 android:layout_width="26dp"
                 android:layout_height="26dp"
@@ -58,7 +70,7 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- wrap_content로 설정해 항목 아래 빈 공간 클릭이 todo_list_root로 전달되도록 함 -->
+        <!-- wrap_content로 설정해 항목 아래 빈 공간 클릭이 todo_list_spacer/root로 전달되도록 함 -->
         <ListView
             android:id="@+id/todo_list_lv"
             android:layout_width="match_parent"
@@ -66,6 +78,12 @@
             android:divider="@android:color/transparent"
             android:dividerHeight="0dp"
             android:scrollbars="none" />
+
+        <View
+            android:id="@+id/todo_list_spacer"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
 
         <TextView
             android:id="@+id/todo_list_empty"

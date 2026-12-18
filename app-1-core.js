@@ -719,7 +719,7 @@ function init(){
    if(!_widgetInitSynced&&!fromCache){_widgetInitSynced=true;scheduleWidgetSync();}
    if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
    refreshNetStatus(fromCache);
-   var fa=document.activeElement;if(!_todoDragging&&!(fa&&(fa.form||(fa.classList&&fa.classList.contains("qi"))||(fa.closest&&fa.closest(".sheet"))))&&!(formDirty&&document.querySelector(".sheet form")))render();afterLoad();
+   var fa=document.activeElement;if(!_todoDragging&&!(fa&&(fa.form||(fa.classList&&fa.classList.contains("qi"))||(fa.closest&&fa.closest(".sheet"))))&&!(document.querySelector(".sheet form")&&(formDirty||stack.some(function(m){return m&&(m.auto||m.t==="form");}))))render();afterLoad();
    if(window.__phNative&&__phNative.applyPendingWhenReady)__phNative.applyPendingWhenReady();
    if(!fromCache&&!_fsQuotaExceeded){
     if(typeof ffSyncIndexIfNeeded==="function")ffSyncIndexIfNeeded();

@@ -43,7 +43,7 @@ body.has-bbar .wrap{padding-bottom:calc(88px + var(--sab))}
 body.cal-lock{height:100dvh;min-height:0;overflow:hidden}
 body.cal-lock .wrap{height:100%;display:flex;flex-direction:column;padding-bottom:calc(84px + var(--sab));overflow:hidden}
 body.cal-lock #view{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-body.cal-lock header{margin-bottom:8px;padding:10px 14px 8px}
+body.cal-lock header{margin-bottom:8px;padding:calc(10px + var(--sat)) 14px 8px}
 
 /* Sticky Frosted Header */
 header{
@@ -598,7 +598,7 @@ input[type=checkbox]{flex:none;min-width:20px;width:20px;height:20px;padding:0;m
 /* Bottom Sheet, FAB, Modals */
 /* Liquid Glass Floating Bottom Bar & FAB */
 .bbar-dock{
-  position:fixed;left:50%;bottom:calc(14px + var(--sab));
+  position:fixed;left:50%;bottom:calc(10px + var(--sab));
   transform:translateX(-50%);z-index:25;
   display:flex;align-items:center;justify-content:center;gap:10px;
   width:min(calc(100% - 28px),460px);pointer-events:none;

@@ -37,6 +37,10 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
         updateWidget(context, appWidgetManager, appWidgetId)
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        for (id in appWidgetIds) WidgetStylePrefs.delete(context, id)
+    }
+
     companion object {
         fun updateAll(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
@@ -45,37 +49,51 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
         }
 
         fun updateWidget(context: Context, mgr: AppWidgetManager, appWidgetId: Int) {
-            val prefs = AppPrefs(context)
-            val snap = prefs.getSnapshots()
-            val style = WidgetStylePrefs.load(context, appWidgetId)
-            val isDark = style.isDark
-            val mil = LiveCalc.calcMilitary(snap.military)
-            val sched = LiveCalc.calcMilitarySchedule(snap.military)
+            try {
+                val prefs = AppPrefs(context)
+                val snap = prefs.getSnapshots()
+                val style = WidgetStylePrefs.load(context, appWidgetId)
+                val isDark = style.isDark
+                val mil = LiveCalc.calcMilitary(snap.military)
+                val sched = LiveCalc.calcMilitarySchedule(snap.military)
 
-            val opts = mgr.getAppWidgetOptions(appWidgetId)
-            val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).coerceAtLeast(160)
-            val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 130).coerceAtLeast(92)
-            val density = context.resources.displayMetrics.density.coerceIn(1.5f, 3.0f)
-            val bmpW = (wDp * density).toInt().coerceIn(360, 1200)
-            val bmpH = (hDp * density).toInt().coerceIn(220, 800)
+                val opts = mgr.getAppWidgetOptions(appWidgetId)
+                val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).coerceAtLeast(160)
+                val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 130).coerceAtLeast(92)
+                val density = context.resources.displayMetrics.density.coerceIn(1.5f, 3.0f)
+                val rawW = (wDp * density).toInt().coerceIn(280, 960)
+                val rawH = (hDp * density).toInt().coerceIn(160, 640)
+                val scale = WidgetStylePrefs.scaleForMaxPixels(rawW, rawH)
+                val bmpW = (rawW * scale).toInt().coerceAtLeast(160)
+                val bmpH = (rawH * scale).toInt().coerceAtLeast(92)
+                val effD = density * scale
 
-            val bmp = renderBitmap(bmpW, bmpH, density, isDark, style.alpha255, mil, sched)
-            val views = RemoteViews(context.packageName, R.layout.widget_military).apply {
-                setImageViewBitmap(R.id.mil_widget_canvas, bmp)
-                setOnClickPendingIntent(
-                    R.id.mil_widget_root,
-                    WidgetUpdater.mainIntentPending(context, 1001, "military", "home")
-                )
-                setOnClickPendingIntent(
-                    R.id.mil_top_tap,
-                    WidgetUpdater.mainIntentPending(context, 1002, "military", "home")
-                )
-                setOnClickPendingIntent(
-                    R.id.mil_bot_tap,
-                    WidgetUpdater.mainIntentPending(context, 1003, "military", "sched")
-                )
+                val bmp = renderBitmap(bmpW, bmpH, effD, isDark, style.alpha255, mil, sched)
+                val btnBg = if (isDark) R.drawable.widget_btn_bg_dark else R.drawable.widget_btn_bg
+                val views = RemoteViews(context.packageName, R.layout.widget_military).apply {
+                    setImageViewBitmap(R.id.mil_widget_canvas, bmp)
+                    setInt(R.id.mil_cfg_btn, "setBackgroundResource", btnBg)
+                    setTextColor(R.id.mil_cfg_btn, style.secondaryTextColor)
+                    setOnClickPendingIntent(
+                        R.id.mil_widget_root,
+                        WidgetUpdater.mainIntentPending(context, 1001, "military", "home")
+                    )
+                    setOnClickPendingIntent(
+                        R.id.mil_top_tap,
+                        WidgetUpdater.mainIntentPending(context, 1002, "military", "home")
+                    )
+                    setOnClickPendingIntent(
+                        R.id.mil_bot_tap,
+                        WidgetUpdater.mainIntentPending(context, 1003, "military", "sched")
+                    )
+                    setOnClickPendingIntent(
+                        R.id.mil_cfg_btn,
+                        WidgetUpdater.configIntentPending(context, appWidgetId)
+                    )
+                }
+                mgr.updateAppWidget(appWidgetId, views)
+            } catch (_: Exception) {
             }
-            mgr.updateAppWidget(appWidgetId, views)
         }
 
         private fun renderBitmap(
@@ -91,6 +109,7 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
             val c = Canvas(bmp)
             val pad = 16f * d
             val radius = 20f * d
+            val cfgReserve = 30f * d
 
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isDark) Color.parseColor("#181A24") else Color.WHITE
@@ -161,12 +180,12 @@ class MilitaryRateWidgetProvider : AppWidgetProvider() {
                 val pctStr = String.format(Locale.US, "%.2f%%", mil.pct)
                 val pctPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = txColor
-                    textSize = 21f * d
+                    textSize = 20f * d
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     fontFeatureSettings = "tnum"
                     textAlign = Paint.Align.RIGHT
                 }
-                c.drawText(pctStr, w - pad, topY + 19f * d, pctPaint)
+                c.drawText(pctStr, w - pad - cfgReserve, topY + 19f * d, pctPaint)
 
                 val barH = 8.5f * d
                 val barTop = (midY - 12f * d - barH).coerceAtLeast(topY + bH + 8f * d)

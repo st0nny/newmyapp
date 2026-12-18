@@ -46,6 +46,10 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
         updateIds(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        for (id in appWidgetIds) WidgetStylePrefs.delete(context, id)
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         val action = intent.action ?: return
@@ -76,7 +80,6 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
         const val ACTION_CAL_NEXT = "io.github.st0nny.powerhome.ACTION_CAL_NEXT"
         const val ACTION_CAL_TODAY = "io.github.st0nny.powerhome.ACTION_CAL_TODAY"
 
-        // 레이아웃(dp)과 Bitmap 그리기가 공유하는 치수
         private const val PAD = 8f
         private const val HEADER = 36f
         private const val WEEKDAY = 18f
@@ -111,50 +114,53 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             val dim = ym.lengthOfMonth()
             val numWeeks = ceil((firstSun0 + dim) / 7.0).toInt().coerceIn(4, 6)
             val ymPayload = String.format(Locale.US, "%04d-%02d", ym.year, ym.monthValue)
-            val density = context.resources.displayMetrics.density
+            val density = context.resources.displayMetrics.density.coerceIn(1.5f, 3.0f)
 
             for (id in ids) {
-                val style = WidgetStylePrefs.load(context, id)
-                val opts = mgr.getAppWidgetOptions(id)
-                val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).coerceAtLeast(120)
-                val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 280).coerceAtLeast(120)
-                val bw = (wDp * density).toInt().coerceIn(240, 1400)
-                val bh = (hDp * density).toInt().coerceIn(240, 1600)
+                try {
+                    val style = WidgetStylePrefs.load(context, id)
+                    val opts = mgr.getAppWidgetOptions(id)
+                    val wDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280).coerceAtLeast(180)
+                    val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 280).coerceAtLeast(180)
+                    val rawW = (wDp * density).toInt().coerceIn(240, 1200)
+                    val rawH = (hDp * density).toInt().coerceIn(240, 1200)
+                    val scale = WidgetStylePrefs.scaleForMaxPixels(rawW, rawH)
+                    val bw = (rawW * scale).toInt().coerceAtLeast(180)
+                    val bh = (rawH * scale).toInt().coerceAtLeast(180)
+                    val effD = density * scale
 
-                val bmp = renderWidget(bw, bh, density, style, ym, firstSun0, dim, numWeeks, snap.todo.calendarItems)
-                val views = RemoteViews(context.packageName, R.layout.widget_todo_cal)
-                views.setImageViewBitmap(R.id.cal_canvas, bmp)
+                    val bmp = renderWidget(bw, bh, effD, style, ym, firstSun0, dim, numWeeks, snap.todo.calendarItems)
+                    val views = RemoteViews(context.packageName, R.layout.widget_todo_cal)
+                    views.setImageViewBitmap(R.id.cal_canvas, bmp)
 
-                views.setOnClickPendingIntent(R.id.cal_month_title, WidgetUpdater.mainIntentPending(context, 3001, "todo_calendar", ymPayload))
-                views.setOnClickPendingIntent(R.id.cal_btn_prev, actionPending(context, 3002, ACTION_CAL_PREV))
-                views.setOnClickPendingIntent(R.id.cal_btn_next, actionPending(context, 3003, ACTION_CAL_NEXT))
-                views.setOnClickPendingIntent(R.id.cal_btn_today, actionPending(context, 3004, ACTION_CAL_TODAY))
-                views.setOnClickPendingIntent(
-                    R.id.cal_btn_add,
-                    WidgetUpdater.mainIntentPending(context, 3005, "todo_new", LocalDate.now().toString())
-                )
-                val cfg = Intent(context, WidgetConfigActivity::class.java).apply {
-                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                views.setOnClickPendingIntent(
-                    R.id.cal_btn_cfg,
-                    PendingIntent.getActivity(context, 3300 + id, cfg, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                )
+                    views.setOnClickPendingIntent(R.id.cal_month_title, WidgetUpdater.mainIntentPending(context, 3001, "todo_calendar", ymPayload))
+                    views.setOnClickPendingIntent(R.id.cal_btn_prev, actionPending(context, 3002, ACTION_CAL_PREV))
+                    views.setOnClickPendingIntent(R.id.cal_btn_next, actionPending(context, 3003, ACTION_CAL_NEXT))
+                    views.setOnClickPendingIntent(R.id.cal_btn_today, actionPending(context, 3004, ACTION_CAL_TODAY))
+                    views.setOnClickPendingIntent(
+                        R.id.cal_btn_add,
+                        WidgetUpdater.mainIntentPending(context, 3005, "todo_new", LocalDate.now().toString())
+                    )
+                    views.setOnClickPendingIntent(
+                        R.id.cal_btn_cfg,
+                        WidgetUpdater.configIntentPending(context, id)
+                    )
 
-                for (wk in 0 until 6) {
-                    views.setViewVisibility(WEEK_ROW_IDS[wk], if (wk < numWeeks) View.VISIBLE else View.GONE)
-                }
-                for (idx in 0 until 42) {
-                    val dn = idx - firstSun0 + 1
-                    if (idx < numWeeks * 7 && dn in 1..dim) {
-                        views.setOnClickPendingIntent(
-                            CELL_IDS[idx],
-                            WidgetUpdater.mainIntentPending(context, 3100 + idx, "todo_day", ym.atDay(dn).toString())
-                        )
+                    for (wk in 0 until 6) {
+                        views.setViewVisibility(WEEK_ROW_IDS[wk], if (wk < numWeeks) View.VISIBLE else View.GONE)
                     }
+                    for (idx in 0 until 42) {
+                        val dn = idx - firstSun0 + 1
+                        if (idx < numWeeks * 7 && dn in 1..dim) {
+                            views.setOnClickPendingIntent(
+                                CELL_IDS[idx],
+                                WidgetUpdater.mainIntentPending(context, 3100 + idx, "todo_day", ym.atDay(dn).toString())
+                            )
+                        }
+                    }
+                    mgr.updateAppWidget(id, views)
+                } catch (_: Exception) {
                 }
-                mgr.updateAppWidget(id, views)
             }
         }
 
@@ -190,7 +196,6 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             val gy = if (dark) Color.argb(26, 255, 255, 255) else Color.parseColor("#E8ECF0")
             val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
-            // ── 배경 (흰/검 + 투명도)
             fill.color = ws.backgroundColorInt
             c.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 20f * d, 20f * d, fill)
 
@@ -198,47 +203,47 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             val cy = pad + HEADER * d / 2f
             val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-                strokeWidth = 2.2f * d; color = tx
+                strokeWidth = 2.1f * d; color = tx
             }
             fun chevron(cx: Float, dir: Int) {
-                val tip = cx + dir * 3f * d
-                val back = cx - dir * 3f * d
+                val tip = cx + dir * 2.8f * d
+                val back = cx - dir * 2.8f * d
                 val path = Path().apply {
-                    moveTo(back, cy - 6f * d); lineTo(tip, cy); lineTo(back, cy + 6f * d)
+                    moveTo(back, cy - 5.5f * d); lineTo(tip, cy); lineTo(back, cy + 5.5f * d)
                 }
                 c.drawPath(path, stroke)
             }
-            // 헤더 왼쪽: ‹ 2026년 12월 ›
-            chevron(pad + 16f * d, -1)
+            // 헤더 왼쪽: ‹(28dp) [2026년 12월](100dp) ›(28dp)
+            chevron(pad + 14f * d, -1)
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = tx; textSize = 16f * d; typeface = Typeface.DEFAULT_BOLD
+                color = tx; textSize = 15f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
             }
-            c.drawText("${ym.year}년 ${ym.monthValue}월", pad + 36f * d, baseline(titlePaint, cy), titlePaint)
-            chevron(pad + 32f * d + 112f * d + 16f * d, 1)
+            c.drawText("${ym.year}년 ${ym.monthValue}월", pad + 28f * d + 50f * d, baseline(titlePaint, cy), titlePaint)
+            chevron(pad + 28f * d + 100f * d + 14f * d, 1)
 
-            // 헤더 오른쪽: [오늘] ⚙ +
+            // 헤더 오른쪽: [오늘](46dp) ⚙(28dp) +(28dp)
             val right = w - pad
-            val todayRight = right - 68f * d
+            val todayRight = right - 56f * d
             fill.color = ws.subtleSurfaceColor
-            c.drawRoundRect(RectF(todayRight - 50f * d, cy - 12f * d, todayRight - 2f * d, cy + 12f * d), 12f * d, 12f * d, fill)
+            c.drawRoundRect(RectF(todayRight - 44f * d, cy - 11.5f * d, todayRight - 2f * d, cy + 11.5f * d), 11.5f * d, 11.5f * d, fill)
             val todayPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = ac; textSize = 12.5f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+                color = ac; textSize = 12f * d; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
             }
-            c.drawText("오늘", todayRight - 26f * d, baseline(todayPaint, cy), todayPaint)
+            c.drawText("오늘", todayRight - 23f * d, baseline(todayPaint, cy), todayPaint)
 
-            val gcx = right - 34f * d - 17f * d
-            val gs = Paint(stroke).apply { strokeWidth = 1.9f * d; color = sub }
-            c.drawCircle(gcx, cy, 3.2f * d, gs)
+            val gcx = right - 28f * d - 14f * d
+            val gs = Paint(stroke).apply { strokeWidth = 1.8f * d; color = sub }
+            c.drawCircle(gcx, cy, 3f * d, gs)
             for (k in 0 until 8) {
                 val a = Math.toRadians(k * 45.0)
                 c.drawLine(
-                    gcx + (5.6f * d * cos(a)).toFloat(), cy + (5.6f * d * sin(a)).toFloat(),
-                    gcx + (8f * d * cos(a)).toFloat(), cy + (8f * d * sin(a)).toFloat(), gs
+                    gcx + (5.2f * d * cos(a)).toFloat(), cy + (5.2f * d * sin(a)).toFloat(),
+                    gcx + (7.5f * d * cos(a)).toFloat(), cy + (7.5f * d * sin(a)).toFloat(), gs
                 )
             }
-            val pcx = right - 17f * d
-            c.drawLine(pcx - 6.5f * d, cy, pcx + 6.5f * d, cy, stroke)
-            c.drawLine(pcx, cy - 6.5f * d, pcx, cy + 6.5f * d, stroke)
+            val pcx = right - 14f * d
+            c.drawLine(pcx - 6f * d, cy, pcx + 6f * d, cy, stroke)
+            c.drawLine(pcx, cy - 6f * d, pcx, cy + 6f * d, stroke)
 
             // ── 요일 행
             val gridLeft = pad

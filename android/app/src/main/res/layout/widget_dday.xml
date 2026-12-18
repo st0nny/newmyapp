@@ -11,4 +11,16 @@
         android:contentDescription="@string/widget_dday_label"
         android:scaleType="fitXY" />
 
+    <TextView
+        android:id="@+id/dday_cfg_btn"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="6dp"
+        android:background="@drawable/widget_btn_bg"
+        android:gravity="center"
+        android:text="⚙"
+        android:textColor="@color/ph_sub"
+        android:textSize="11sp" />
+
 </FrameLayout>
