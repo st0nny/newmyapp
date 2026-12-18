@@ -52,13 +52,24 @@ class AppPrefs(context: Context) {
         saveSnapshotsRaw(root.toString())
     }
 
-    fun toggleTodoInSnapshot(todoId: String): Boolean? {
+    private fun nextStatusOf(obj: JSONObject): String {
+        val cur = obj.optString("status", "").ifBlank {
+            if (obj.optBoolean("done", false)) "done" else "todo"
+        }
+        return when (cur) {
+            "todo" -> "doing"
+            "doing" -> "done"
+            else -> "todo"
+        }
+    }
+
+    fun toggleTodoInSnapshot(todoId: String): String? {
         val raw = getSnapshotsRaw()
         if (raw.isBlank()) return null
         return try {
             val root = JSONObject(raw)
             val tObj = root.optJSONObject("todo") ?: return null
-            var newDone: Boolean? = null
+            var newStatus: String? = null
 
             val groups = tObj.optJSONArray("groups") ?: JSONArray()
             for (i in 0 until groups.length()) {
@@ -67,10 +78,10 @@ class AppPrefs(context: Context) {
                 for (j in 0 until arr.length()) {
                     val item = arr.optJSONObject(j) ?: continue
                     if (item.optString("id") == todoId) {
-                        val next = newDone ?: !item.optBoolean("done", false)
-                        newDone = next
-                        item.put("done", next)
-                        item.put("status", if (next) "done" else "todo")
+                        val next = newStatus ?: nextStatusOf(item)
+                        newStatus = next
+                        item.put("status", next)
+                        item.put("done", next == "done")
                     }
                 }
             }
@@ -79,19 +90,20 @@ class AppPrefs(context: Context) {
             for (i in 0 until calArr.length()) {
                 val c = calArr.optJSONObject(i) ?: continue
                 if (c.optString("id") == todoId) {
-                    val next = newDone ?: !c.optBoolean("done", false)
-                    newDone = next
-                    c.put("done", next)
-                    c.put("status", if (next) "done" else "todo")
+                    val next = newStatus ?: nextStatusOf(c)
+                    newStatus = next
+                    c.put("status", next)
+                    c.put("done", next == "done")
                 }
             }
 
-            if (newDone != null) {
+            val finalStatus = newStatus
+            if (finalStatus != null) {
                 root.put("todo", tObj)
                 saveSnapshotsRaw(root.toString())
-                enqueuePendingTodoToggle(todoId, newDone!!)
+                enqueuePendingTodoToggle(todoId, finalStatus)
             }
-            newDone
+            finalStatus
         } catch (_: Exception) {
             null
         }
@@ -145,7 +157,7 @@ class AppPrefs(context: Context) {
     }
 
     @Synchronized
-    fun enqueuePendingTodoToggle(id: String, done: Boolean) {
+    fun enqueuePendingTodoToggle(id: String, status: String) {
         val arr = try {
             JSONArray(prefs.getString(KEY_PENDING_TOGGLES, "[]") ?: "[]")
         } catch (_: Exception) {
@@ -158,7 +170,8 @@ class AppPrefs(context: Context) {
         }
         filtered.put(JSONObject().apply {
             put("id", id)
-            put("done", done)
+            put("status", status)
+            put("done", status == "done")
         })
         prefs.edit().putString(KEY_PENDING_TOGGLES, filtered.toString()).apply()
     }

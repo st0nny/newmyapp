@@ -27,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -49,6 +50,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -58,8 +60,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bridge: WebAppBridge
 
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingInstallApk: File? = null
     private var pageLoaded = false
     private var lastBackAt = 0L
+
+    private val installPermLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val file = pendingInstallApk
+        pendingInstallApk = null
+        if (packageManager.canRequestPackageInstalls()) {
+            if (file != null && file.exists()) {
+                launchApkInstaller(file)
+            }
+        } else {
+            webView.evaluateJavascript(
+                "window.__phNative && window.__phNative.onUpdateProgress && window.__phNative.onUpdateProgress(-1, 'permission_denied');",
+                null
+            )
+        }
+    }
 
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -124,6 +144,7 @@ class MainActivity : AppCompatActivity() {
             onRequestNotifPerm = { requestNotificationPermissionFromWeb() },
             onOpenNotifSettings = { openNotificationSettings() },
             onOpenExactAlarmSettings = { openExactAlarmSettings() },
+            onInstallApk = { apkFile -> installApkFile(apkFile) },
             onEvalJs = { js -> webView.evaluateJavascript(js, null) }
         )
 
@@ -358,6 +379,51 @@ class MainActivity : AppCompatActivity() {
                 startActivity(intent)
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun installApkFile(apkFile: File) {
+        if (!apkFile.exists()) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendingInstallApk = apkFile
+            webView.evaluateJavascript(
+                "window.__phNative && window.__phNative.onUpdateProgress && window.__phNative.onUpdateProgress(100, 'permission');",
+                null
+            )
+            try {
+                val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+                installPermLauncher.launch(intent)
+            } catch (_: Exception) {
+                pendingInstallApk = null
+                webView.evaluateJavascript(
+                    "window.__phNative && window.__phNative.onUpdateProgress && window.__phNative.onUpdateProgress(-1, 'error');",
+                    null
+                )
+            }
+            return
+        }
+        launchApkInstaller(apkFile)
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+            webView.evaluateJavascript(
+                "window.__phNative && window.__phNative.onUpdateProgress && window.__phNative.onUpdateProgress(100, 'done');",
+                null
+            )
+        } catch (_: Exception) {
+            webView.evaluateJavascript(
+                "window.__phNative && window.__phNative.onUpdateProgress && window.__phNative.onUpdateProgress(-1, 'error');",
+                null
+            )
         }
     }
 

@@ -123,13 +123,17 @@ header.cfg-open{z-index:40}
 .cfg-push-btns .gbtn{flex:1;height:32px;font-size:11.5px;padding:0 8px}
 .cfg-msg{font-size:11px;color:var(--sub);line-height:1.4;word-break:keep-all}
 .cfg-foot{padding-top:12px;border-top:1px solid var(--bd);display:flex;flex-direction:column;gap:10px;flex:none}
+.cfg-foot-btns{display:flex;gap:6px}
+.cfg-foot-btns .cfg-refresh{flex:1;min-width:0;font-size:12.5px}
 .cfg-refresh{
   width:100%;height:38px;border-radius:11px;border:1px solid var(--bd);
   background:var(--gy);color:var(--tx);font-size:13px;font-weight:700;
   display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;
 }
+.cfg-refresh.primary{background:var(--ac);border-color:transparent;color:#fff}
 .cfg-refresh:active{transform:scale(.98)}
 .cfg-refresh:disabled{opacity:.6;cursor:default}
+.cfg-apk-msg{font-size:11px;color:var(--ac);font-weight:600;text-align:right;margin-top:1px}
 .cfg-ver{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums;line-height:1.45}
 .cfg-ver-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .cfg-ver-val{color:var(--tx);font-weight:600}

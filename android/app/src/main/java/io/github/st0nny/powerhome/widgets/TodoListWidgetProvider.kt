@@ -19,8 +19,20 @@ class TodoListWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_TODO_TOGGLE) {
-            val todoId = intent.getStringExtra(EXTRA_TODO_ID) ?: return
             val mode = intent.getStringExtra(EXTRA_CLICK_MODE) ?: "toggle"
+            if (mode == "open_day") {
+                val date = intent.getStringExtra(EXTRA_TODO_DATE) ?: LocalDate.now().toString()
+                val openIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(MainActivity.EXTRA_DEEP_ACTION, "todo_day")
+                    putExtra(MainActivity.EXTRA_DEEP_PAYLOAD, date)
+                }
+                context.startActivity(openIntent)
+                return
+            }
+            val todoId = intent.getStringExtra(EXTRA_TODO_ID) ?: return
             if (mode == "open") {
                 val openIntent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -53,6 +65,7 @@ class TodoListWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_TODO_TOGGLE = "io.github.st0nny.powerhome.ACTION_TODO_TOGGLE"
         const val EXTRA_TODO_ID = "todo_id"
+        const val EXTRA_TODO_DATE = "todo_date"
         const val EXTRA_CLICK_MODE = "click_mode"
 
         fun updateAll(context: Context) {
@@ -104,8 +117,10 @@ class TodoListWidgetProvider : AppWidgetProvider() {
                     setInt(R.id.todo_list_add, "setBackgroundResource", btnBg)
 
                     setOnClickPendingIntent(R.id.todo_list_root, openTodoPending)
+                    setOnClickPendingIntent(R.id.todo_list_body, openTodoPending)
                     setOnClickPendingIntent(R.id.todo_list_empty, openTodoPending)
                     setOnClickPendingIntent(R.id.todo_list_title, openTodoPending)
+                    setOnClickPendingIntent(R.id.todo_list_count, openTodoPending)
 
                     setTextViewText(R.id.todo_list_title, "할 일")
                     setTextViewText(

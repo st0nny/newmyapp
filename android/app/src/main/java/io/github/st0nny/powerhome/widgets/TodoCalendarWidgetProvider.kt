@@ -137,8 +137,26 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
 
         private data class SpanPlacement(
             val item: TodoCalItem, val sCol: Int, val eCol: Int,
-            val isStart: Boolean, val isEnd: Boolean, var lane: Int = 0
+            val isStart: Boolean, val isEnd: Boolean, var lane: Int = 0,
+            val isHoliday: Boolean = false
         )
+
+        private fun holidayNameOf(holidays: Map<String, String>, dateStr: String): String {
+            val fromSnap = holidays[dateStr]
+            if (!fromSnap.isNullOrBlank()) return fromSnap
+            if (dateStr.length < 10) return ""
+            return when (dateStr.substring(5, 10)) {
+                "01-01" -> "신정"
+                "03-01" -> "삼일절"
+                "05-05" -> "어린이날"
+                "06-06" -> "현충일"
+                "08-15" -> "광복절"
+                "10-03" -> "개천절"
+                "10-09" -> "한글날"
+                "12-25" -> "크리스마스"
+                else -> ""
+            }
+        }
 
         private fun updateIds(context: Context, mgr: AppWidgetManager, ids: IntArray) {
             val prefs = AppPrefs(context)
@@ -190,11 +208,11 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
 
                     val fs = style.fontMultiplier
                     val numFs = fs.coerceAtMost(1.22f)
-                    val lanePitchDp = maxOf(17.5f, 17.5f * fs.coerceIn(0.85f, 1.3f))
+                    val lanePitchDp = maxOf(13.5f, 13.5f * fs.coerceIn(0.85f, 1.3f))
                     val opts = mgr.getAppWidgetOptions(id)
                     val hDp = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 300).coerceAtLeast(200)
-                    val availPerWk = ((hDp - 64f) / numWeeks) - 21f
-                    val fullLanes = (availPerWk / lanePitchDp).toInt().coerceIn(1, 5)
+                    val availPerWk = ((hDp - 60f) / numWeeks) - 18f
+                    val fullLanes = (availPerWk / lanePitchDp).toInt().coerceIn(1, 6)
 
                     val views = RemoteViews(context.packageName, R.layout.widget_todo_cal)
                     WidgetStylePrefs.applyBackground(views, R.id.widget_bg, style)
@@ -237,6 +255,11 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                         val wStart = valid.firstOrNull()
                         val wEnd = valid.lastOrNull()
 
+                        val colHolidays = Array(7) { col ->
+                            val k = wkDates[col]
+                            if (k != null) holidayNameOf(snap.todo.holidays, k) else ""
+                        }
+
                         for (col in 0 until 7) {
                             val idx = wk * 7 + col
                             val k = wkDates[col]
@@ -246,8 +269,9 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                                 views.setInt(CELL_IDS[idx], "setBackgroundResource", 0)
                                 continue
                             }
+                            val hasHol = colHolidays[col].isNotBlank()
                             views.setTextViewText(NUM_IDS[idx], k.substring(8).toInt().toString())
-                            views.setTextViewTextSize(NUM_IDS[idx], TypedValue.COMPLEX_UNIT_SP, 11.5f * numFs)
+                            views.setTextViewTextSize(NUM_IDS[idx], TypedValue.COMPLEX_UNIT_SP, 11f * numFs)
                             if (k == todayStr) {
                                 views.setInt(CELL_IDS[idx], "setBackgroundResource", todayCellBg)
                                 views.setInt(NUM_IDS[idx], "setBackgroundResource", todayCircle)
@@ -255,7 +279,14 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                             } else {
                                 views.setInt(CELL_IDS[idx], "setBackgroundResource", 0)
                                 views.setInt(NUM_IDS[idx], "setBackgroundResource", 0)
-                                views.setTextColor(NUM_IDS[idx], when (col) { 0 -> red; 6 -> ac; else -> tx })
+                                views.setTextColor(
+                                    NUM_IDS[idx],
+                                    when {
+                                        col == 0 || hasHol -> red
+                                        col == 6 -> ac
+                                        else -> tx
+                                    }
+                                )
                             }
                             views.setOnClickPendingIntent(
                                 CELL_IDS[idx],
@@ -289,9 +320,12 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                             }
                         }
 
-                        // Lane 배정 (먼저 fullLanes 기준으로 배치 후 overflow 시 여유가 부족하면 1줄을 +N 표시용으로 양보)
-                        val spanLanes = IntArray(spans.size)
                         val occ = Array(7) { HashSet<Int>() }
+                        for (col in 0 until 7) {
+                            if (colHolidays[col].isNotBlank()) occ[col].add(0)
+                        }
+
+                        val spanLanes = IntArray(spans.size)
                         for ((si, sp) in spans.withIndex()) {
                             var lane = 0
                             while ((sp.sCol..sp.eCol).any { occ[it].contains(lane) }) lane++
@@ -301,13 +335,14 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                         val colTotalCount = IntArray(7)
                         for (col in 0 until 7) {
                             val k = wkDates[col] ?: continue
+                            val holCount = if (colHolidays[col].isNotBlank()) 1 else 0
                             val singleCount = evSingle[k]?.size ?: 0
                             val spanCount = spans.count { col in it.sCol..it.eCol }
                             val maxOccLane = (occ[col].maxOrNull() ?: -1) + 1
-                            colTotalCount[col] = maxOf(singleCount + spanCount, maxOccLane)
+                            colTotalCount[col] = maxOf(holCount + singleCount + spanCount, maxOccLane)
                         }
                         val needsMore = (0 until 7).any { colTotalCount[it] > fullLanes }
-                        val maxLanes = if (needsMore && fullLanes > 1 && (fullLanes * lanePitchDp + 12f > availPerWk)) {
+                        val maxLanes = if (needsMore && fullLanes > 1 && (fullLanes * lanePitchDp + 11f > availPerWk)) {
                             fullLanes - 1
                         } else {
                             fullLanes
@@ -316,6 +351,40 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                         val laneSegs = Array(maxLanes) { mutableListOf<SpanPlacement>() }
                         val finalOcc = Array(7) { HashSet<Int>() }
                         val hidden = IntArray(7)
+                        for (col in 0 until 7) {
+                            val hol = colHolidays[col]
+                            val k = wkDates[col]
+                            if (hol.isNotBlank() && k != null) {
+                                finalOcc[col].add(0)
+                                if (maxLanes > 0) {
+                                    val holItem = TodoCalItem(
+                                        id = "hol_$k",
+                                        text = hol,
+                                        due = k,
+                                        end = "",
+                                        status = "todo",
+                                        done = false,
+                                        tag = "",
+                                        color = "",
+                                        order = -1,
+                                        time = ""
+                                    )
+                                    laneSegs[0].add(
+                                        SpanPlacement(
+                                            item = holItem,
+                                            sCol = col,
+                                            eCol = col,
+                                            isStart = true,
+                                            isEnd = true,
+                                            lane = 0,
+                                            isHoliday = true
+                                        )
+                                    )
+                                } else {
+                                    hidden[col]++
+                                }
+                            }
+                        }
                         for ((si, sp) in spans.withIndex()) {
                             val ln = spanLanes[si]
                             for (cc in sp.sCol..sp.eCol) finalOcc[cc].add(ln)
@@ -374,7 +443,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                                 val ov = hidden[col]
                                 moreRv.setTextViewText(MORE_COL_IDS[col], if (ov > 0) "+$ov" else "")
                                 moreRv.setTextColor(MORE_COL_IDS[col], sub)
-                                moreRv.setTextViewTextSize(MORE_COL_IDS[col], TypedValue.COMPLEX_UNIT_SP, 8.5f * numFs)
+                                moreRv.setTextViewTextSize(MORE_COL_IDS[col], TypedValue.COMPLEX_UNIT_SP, 8f * numFs)
                             }
                             views.addView(LANE_CONTAINER_IDS[wk], moreRv)
                         }
@@ -409,7 +478,11 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             val textColor: Int
             val tintColor: Int
             val bgAlpha: Int
-            if (item.done) {
+            if (seg.isHoliday) {
+                tintColor = Color.parseColor(if (dark) "#43212A" else "#FFE4E9")
+                bgAlpha = 255
+                textColor = Color.parseColor(if (dark) "#FF6B7A" else "#E11D48")
+            } else if (item.done) {
                 tintColor = opaqueBase
                 bgAlpha = 255
                 textColor = WidgetTheme.fgContrast(opaqueBase)
@@ -427,11 +500,11 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             rv.setInt(R.id.cal_pill_bg, "setImageAlpha", bgAlpha)
             rv.setTextViewText(R.id.cal_pill_tx, item.text)
             rv.setTextColor(R.id.cal_pill_tx, textColor)
-            rv.setTextViewTextSize(R.id.cal_pill_tx, TypedValue.COMPLEX_UNIT_SP, 9.5f * pillFs)
+            rv.setTextViewTextSize(R.id.cal_pill_tx, TypedValue.COMPLEX_UNIT_SP, 8.5f * pillFs)
             rv.setInt(
                 R.id.cal_pill_tx,
                 "setPaintFlags",
-                if (item.done) (Paint.ANTI_ALIAS_FLAG or Paint.STRIKE_THRU_TEXT_FLAG)
+                if (!seg.isHoliday && item.done) (Paint.ANTI_ALIAS_FLAG or Paint.STRIKE_THRU_TEXT_FLAG)
                 else Paint.ANTI_ALIAS_FLAG
             )
             return rv

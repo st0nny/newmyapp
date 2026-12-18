@@ -382,6 +382,84 @@ function getWebVersionLabel(){
  var bt=(window.__APP_CONFIG__&&window.__APP_CONFIG__.buildTime)||_ghCommitCache||document.lastModified||"";
  return formatBuildTime(bt)||"-";
 }
+ var _apkUpd={checking:false,checked:false,hasUpdate:false,latestName:"",latestCode:0,apkUrl:"",downloading:false,pct:0,status:"",msg:""};
+function refreshApkUpdDom(){
+ var btnEl=document.getElementById("cfg-apk-btn");
+ var msgEl=document.getElementById("cfg-apk-msg");
+ if(btnEl){
+  btnEl.disabled=!!(_apkUpd.checking||_apkUpd.downloading);
+  var lbl=btnEl.querySelector("span");
+  if(lbl){
+   if(_apkUpd.downloading)lbl.textContent=_apkUpd.pct>=100?"설치 중":"다운로드 "+_apkUpd.pct+"%";
+   else if(_apkUpd.checking)lbl.textContent="확인 중";
+   else if(_apkUpd.hasUpdate)lbl.textContent="새 버전 설치";
+   else lbl.textContent="앱 업데이트";
+  }
+  btnEl.classList.toggle("primary",!!(_apkUpd.hasUpdate&&!_apkUpd.downloading));
+ }
+ if(msgEl){
+  if(_apkUpd.msg){msgEl.textContent=_apkUpd.msg;msgEl.style.display="";}
+  else{msgEl.textContent="";msgEl.style.display="none";}
+ }
+}
+window.addEventListener("ph-native-update-check",function(ev){
+ var d=(ev&&ev.detail)||{};
+ _apkUpd.checking=false;
+ if(!d.ok){
+  _apkUpd.checked=false;
+  _apkUpd.hasUpdate=false;
+  _apkUpd.msg=d.error==="release_not_found"?"아직 배포된 APK가 없어요":"업데이트를 확인하지 못했어요";
+  if(typeof toast==="function")toast(_apkUpd.msg);
+  refreshApkUpdDom();
+  return;
+ }
+ _apkUpd.checked=true;
+ _apkUpd.hasUpdate=!!d.hasUpdate;
+ _apkUpd.latestName=String(d.latestName||"");
+ _apkUpd.latestCode=Number(d.latestCode)||0;
+ _apkUpd.apkUrl=String(d.apkUrl||"");
+ if(d.hasUpdate){
+  _apkUpd.msg="새 버전 "+(_apkUpd.latestName||("v"+_apkUpd.latestCode));
+ }else{
+  _apkUpd.msg="최신 버전이에요";
+ }
+ refreshApkUpdDom();
+});
+window.addEventListener("ph-native-update-progress",function(ev){
+ var d=(ev&&ev.detail)||{};
+ var st=String(d.status||"");
+ var pct=Number(d.pct)||0;
+ if(st==="downloading"){
+  _apkUpd.downloading=true;_apkUpd.pct=pct;_apkUpd.status=st;
+  _apkUpd.msg="다운로드 중 "+pct+"%";
+ }else if(st==="installing"){
+  _apkUpd.downloading=true;_apkUpd.pct=100;_apkUpd.status=st;
+  _apkUpd.msg="설치 화면을 여는 중";
+ }else if(st==="permission"){
+  _apkUpd.downloading=false;_apkUpd.pct=100;_apkUpd.status=st;
+  _apkUpd.msg="앱 설치 권한을 허용해 주세요";
+ }else if(st==="done"){
+  _apkUpd.downloading=false;_apkUpd.status=st;
+ }else{
+  _apkUpd.downloading=false;_apkUpd.status=st;
+  _apkUpd.msg=st==="permission_denied"?"설치 권한이 필요해요":"업데이트에 실패했어요";
+  if(typeof toast==="function")toast(_apkUpd.msg);
+ }
+ refreshApkUpdDom();
+});
+function handleApkUpdateClick(){
+ if(!window.__phNative||!__phNative.checkAppUpdate)return;
+ if(_apkUpd.checking||_apkUpd.downloading)return;
+ if(_apkUpd.hasUpdate&&_apkUpd.apkUrl&&__phNative.downloadAndInstallUpdate){
+  _apkUpd.downloading=true;_apkUpd.pct=0;_apkUpd.msg="다운로드 준비 중";
+  refreshApkUpdDom();
+  __phNative.downloadAndInstallUpdate(_apkUpd.apkUrl);
+  return;
+ }
+ _apkUpd.checking=true;_apkUpd.msg="확인 중";
+ refreshApkUpdDom();
+ __phNative.checkAppUpdate();
+}
 function ensureWebVersionFetched(){
  if((window.__APP_CONFIG__&&window.__APP_CONFIG__.buildTime)||_ghCommitCache)return;
  fetch("https://api.github.com/repos/st0nny/newmyapp/commits/main",{cache:"no-store"}).then(function(r){return r.ok?r.json():null;}).then(function(j){
@@ -482,7 +560,13 @@ function fillCfgDrawer(drawerEl){
 
  var foot=$("div",{class:"cfg-foot"});
  var refBtn=$("button",{type:"button",class:"cfg-refresh",innerHTML:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span>캐시 갱신</span>',on:{click:function(){forceCacheRefresh(refBtn);}}});
- foot.appendChild(refBtn);
+ var canAppUpd=!!(NAT&&__phNative.checkAppUpdate);
+ if(canAppUpd){
+  var updBtn=$("button",{type:"button",id:"cfg-apk-btn",class:"cfg-refresh",innerHTML:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>앱 업데이트</span>',on:{click:handleApkUpdateClick}});
+  foot.appendChild($("div",{class:"cfg-foot-btns"},refBtn,updBtn));
+ }else{
+  foot.appendChild(refBtn);
+ }
 
  var appVer=(NAT&&__phNative.getAppVersion)?__phNative.getAppVersion():"";
  var verBox=$("div",{class:"cfg-ver"},
@@ -493,10 +577,12 @@ function fillCfgDrawer(drawerEl){
   appVer?$("div",{class:"cfg-ver-row"},
    $("span",{textContent:"앱 버전"}),
    $("span",{class:"cfg-ver-val",textContent:appVer})
-  ):null
+  ):null,
+  canAppUpd?$("div",{id:"cfg-apk-msg",class:"cfg-apk-msg",style:"display:none"}):null
  );
  foot.appendChild(verBox);
  drawerEl.appendChild(foot);
+ if(canAppUpd)refreshApkUpdDom();
  ensureWebVersionFetched();
 }
 function syncCfgDrawer(instant){

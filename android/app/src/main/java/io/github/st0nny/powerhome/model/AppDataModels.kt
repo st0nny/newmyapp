@@ -67,7 +67,8 @@ data class TodoSnapshot(
     val calYear: Int = 2026,
     val calMonth: Int = 1,
     val groups: List<TodoDayGroup> = emptyList(),
-    val calendarItems: List<TodoCalItem> = emptyList()
+    val calendarItems: List<TodoCalItem> = emptyList(),
+    val holidays: Map<String, String> = emptyMap()
 )
 
 data class WeatherSnapshot(
@@ -220,6 +221,16 @@ data class SnapshotData(
                         )
                     )
                 }
+                val holMap = mutableMapOf<String, String>()
+                val hObj = tObj?.optJSONObject("holidays")
+                if (hObj != null) {
+                    val keys = hObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = hObj.optString(k, "").trim()
+                        if (k.isNotBlank() && v.isNotBlank()) holMap[k] = v
+                    }
+                }
                 val todo = if (tObj != null) {
                     TodoSnapshot(
                         yesterdayDate = tObj.optString("yesterdayDate", ""),
@@ -228,7 +239,8 @@ data class SnapshotData(
                         calYear = tObj.optInt("calYear", 2026),
                         calMonth = tObj.optInt("calMonth", 1),
                         groups = groups,
-                        calendarItems = calItems
+                        calendarItems = calItems,
+                        holidays = holMap
                     )
                 } else TodoSnapshot()
 

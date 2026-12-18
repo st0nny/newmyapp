@@ -43,10 +43,13 @@ class WebAppBridge(
     private val onRequestNotifPerm: () -> Unit = {},
     private val onOpenNotifSettings: () -> Unit = {},
     private val onOpenExactAlarmSettings: () -> Unit = {},
+    private val onInstallApk: (File) -> Unit = {},
     private val onEvalJs: (String) -> Unit = {}
 ) {
     private val prefs = AppPrefs(context)
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var isUpdatingApk = false
 
     @JavascriptInterface
     fun syncSnapshots(json: String) {
@@ -200,7 +203,178 @@ class WebAppBridge(
         return BuildConfig.VERSION_NAME
     }
 
+    @JavascriptInterface
+    fun getAppVersionCode(): Int {
+        return BuildConfig.VERSION_CODE
+    }
+
+    @JavascriptInterface
+    fun checkAppUpdateAsync() {
+        thread(isDaemon = true) {
+            val resObj = JSONObject()
+            try {
+                val url = "$UPDATE_VERSION_URL?t=${System.currentTimeMillis()}"
+                val conn = openGithubConnection(url, "application/json", 8000)
+                if (conn == null) {
+                    resObj.put("ok", false)
+                    resObj.put("error", "release_not_found")
+                } else {
+                    try {
+                        val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        val parsed = JSONObject(body)
+                        val latestCode = parsed.optInt("versionCode", 0)
+                        val latestName = parsed.optString("versionName", "")
+                        val apkUrl = parsed.optString("apkUrl", UPDATE_APK_URL).trim()
+                        val safeApk = isAllowedUpdateUrl(apkUrl)
+                        resObj.put("ok", true)
+                        resObj.put("currentCode", BuildConfig.VERSION_CODE)
+                        resObj.put("currentName", BuildConfig.VERSION_NAME)
+                        resObj.put("latestCode", latestCode)
+                        resObj.put("latestName", latestName)
+                        resObj.put("apkUrl", if (safeApk) apkUrl else UPDATE_APK_URL)
+                        resObj.put("hasUpdate", latestCode > BuildConfig.VERSION_CODE && safeApk)
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+            } catch (_: Exception) {
+                resObj.put("ok", false)
+                resObj.put("error", "network")
+            }
+            val jsArg = JSONObject.quote(resObj.toString())
+            mainHandler.post {
+                onEvalJs("window.__phNative && window.__phNative.onUpdateCheckResult && window.__phNative.onUpdateCheckResult($jsArg);")
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun downloadAndInstallUpdateAsync(rawApkUrl: String) {
+        if (isUpdatingApk) return
+        val targetUrl = rawApkUrl.trim().ifBlank { UPDATE_APK_URL }
+        if (!isAllowedUpdateUrl(targetUrl)) {
+            mainHandler.post {
+                onEvalJs("window.__phNative && window.__phNative.onUpdateProgress && window.__phNative.onUpdateProgress(-1, 'error');")
+            }
+            return
+        }
+        isUpdatingApk = true
+        thread(isDaemon = true) {
+            var conn: HttpURLConnection? = null
+            try {
+                emitUpdateProgress(0, "downloading")
+                conn = openGithubConnection(targetUrl, "application/vnd.android.package-archive", 25000)
+                if (conn == null) {
+                    emitUpdateProgress(-1, "error")
+                    return@thread
+                }
+                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+                updatesDir.listFiles()?.forEach { old -> old.delete() }
+                val tmpFile = File(updatesDir, "powerHOME-update.apk.tmp")
+                val outFile = File(updatesDir, "powerHOME-update.apk")
+                val totalLen = conn.contentLengthLong
+                var downloaded = 0L
+                var lastPct = -1
+                var lastEmit = 0L
+
+                conn.inputStream.use { input ->
+                    tmpFile.outputStream().use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (totalLen > 0L) {
+                                val pct = ((downloaded * 100L) / totalLen).toInt().coerceIn(0, 99)
+                                if (pct != lastPct && (now - lastEmit >= 120L || pct - lastPct >= 3)) {
+                                    lastPct = pct
+                                    lastEmit = now
+                                    emitUpdateProgress(pct, "downloading")
+                                }
+                            } else if (now - lastEmit >= 250L) {
+                                lastEmit = now
+                                emitUpdateProgress(50, "downloading")
+                            }
+                        }
+                    }
+                }
+                if (!tmpFile.renameTo(outFile) || !outFile.exists() || outFile.length() < 1024L) {
+                    tmpFile.delete()
+                    emitUpdateProgress(-1, "error")
+                    return@thread
+                }
+                emitUpdateProgress(100, "installing")
+                mainHandler.post { onInstallApk(outFile) }
+            } catch (_: Exception) {
+                emitUpdateProgress(-1, "error")
+            } finally {
+                conn?.disconnect()
+                isUpdatingApk = false
+            }
+        }
+    }
+
+    private fun emitUpdateProgress(pct: Int, status: String) {
+        val safeStatus = JSONObject.quote(status)
+        mainHandler.post {
+            onEvalJs("window.__phNative && window.__phNative.onUpdateProgress && window.__phNative.onUpdateProgress($pct, $safeStatus);")
+        }
+    }
+
     companion object {
+        private const val UPDATE_VERSION_URL =
+            "https://github.com/st0nny/newmyapp/releases/download/latest-apk/apk-version.json"
+        private const val UPDATE_APK_URL =
+            "https://github.com/st0nny/newmyapp/releases/download/latest-apk/powerHOME.apk"
+
+        private fun isAllowedUpdateUrl(rawUrl: String): Boolean {
+            return try {
+                val uri = URI(rawUrl)
+                val scheme = uri.scheme?.lowercase() ?: ""
+                val host = uri.host?.lowercase() ?: ""
+                scheme == "https" && (
+                    host == "github.com" ||
+                        host.endsWith(".github.com") ||
+                        host == "githubusercontent.com" ||
+                        host.endsWith(".githubusercontent.com")
+                    )
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        private fun openGithubConnection(rawUrl: String, accept: String, readTimeoutMs: Int): HttpURLConnection? {
+            var currentUrl = rawUrl
+            var redirects = 0
+            while (redirects < 6) {
+                if (!isAllowedUpdateUrl(currentUrl)) return null
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 10000
+                    readTimeout = readTimeoutMs
+                    setRequestProperty("User-Agent", "powerHOME-Android/${BuildConfig.VERSION_CODE}")
+                    setRequestProperty("Accept", accept)
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
+                val code = conn.responseCode
+                if (code in 301..308) {
+                    val loc = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (loc.isNullOrBlank()) return null
+                    currentUrl = resolveUrl(currentUrl, loc)
+                    redirects++
+                    continue
+                }
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    return null
+                }
+                return conn
+            }
+            return null
+        }
         private fun extractHeadThumbnail(rawUrl: String): String? {
             var currentUrl = rawUrl.trim()
             if (!currentUrl.startsWith("http://", ignoreCase = true) &&

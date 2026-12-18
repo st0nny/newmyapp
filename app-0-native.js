@@ -191,6 +191,17 @@
     time:String(x.time||"")
    };
   });
+  var holMap={};
+  if(typeof computeKrHolidaysForSolarYear==="function"){
+   var baseY=t&&t.length>=4?parseInt(t.slice(0,4),10):new Date().getFullYear();
+   var calY=(curMonth&&curMonth.y)||baseY;
+   var yrs={};
+   [baseY-1,baseY,baseY+1,calY-1,calY,calY+1].forEach(function(yy){if(yy&&!isNaN(yy))yrs[yy]=1;});
+   Object.keys(yrs).forEach(function(yy){
+    var m=computeKrHolidaysForSolarYear(+yy);
+    if(m)Object.keys(m).forEach(function(dk){holMap[dk]=m[dk];});
+   });
+  }
   return {
    yesterdayDate:yest,
    todayDate:t,
@@ -198,7 +209,8 @@
    calYear:curMonth.y,
    calMonth:curMonth.m+1,
    groups:groups,
-   calendarItems:calTodos
+   calendarItems:calTodos,
+   holidays:holMap
   };
  }
 
@@ -532,12 +544,14 @@
   var changed=false;
   list.forEach(function(tg){
    var id=tg&&tg.id;
+   var targetStatus=(tg&&typeof tg.status==="string"&&(tg.status==="todo"||tg.status==="doing"||tg.status==="done"))?tg.status:null;
    var targetDone=tg&&typeof tg.done==="boolean"?tg.done:null;
    if(!id)return;
    var it=items.filter(function(x){return x&&x.id===id&&x.kind==="todo";})[0];
    if(!it)return;
-   var nextSt=targetDone===null?(tst(it)==="done"?"todo":"done"):(targetDone?"done":"todo");
-   if(tst(it)!==nextSt){
+   var curSt=tst(it);
+   var nextSt=targetStatus||(targetDone===null?(curSt==="todo"?"doing":curSt==="doing"?"done":"todo"):(targetDone?"done":"todo"));
+   if(curSt!==nextSt){
     it.status=nextSt;
     it.done=nextSt==="done";
     if(typeof saveQuiet==="function")saveQuiet(it);
@@ -683,13 +697,14 @@
   }
  }
 
- function toggleTodo(id,done){
+ function toggleTodo(id,statusOrDone){
   if(!id)return;
+  var obj=typeof statusOrDone==="string"?{id:id,status:statusOrDone,done:statusOrDone==="done"}:{id:id,done:statusOrDone};
   if(typeof user==="undefined"||!user||typeof items==="undefined"){
-   _pendingToggles.push({id:id,done:done});
+   _pendingToggles.push(obj);
    return;
   }
-  _pendingToggles.push({id:id,done:done});
+  _pendingToggles.push(obj);
   applyPendingTodoToggles();
  }
 
@@ -753,6 +768,17 @@ var _thumbReq={};
  function requestNotifPerm(){callNative("requestNotificationPermission");}
  function sendTestNotif(){return !!callNative("sendTestNotification");}
  function getAppVersion(){if(!isNative())return "";return String(callNative("getAppVersion")||"");}
+ function getAppVersionCode(){if(!isNative())return 0;return Number(callNative("getAppVersionCode"))||0;}
+ function checkAppUpdate(){if(!isNative())return false;callNative("checkAppUpdateAsync");return true;}
+ function downloadAndInstallUpdate(url){if(!isNative())return false;callNative("downloadAndInstallUpdateAsync",String(url||""));return true;}
+ function onUpdateCheckResult(rawJson){
+  var data=null;
+  try{data=typeof rawJson==="string"?JSON.parse(rawJson):rawJson;}catch(e){data={ok:false,error:"parse"};}
+  try{window.dispatchEvent(new CustomEvent("ph-native-update-check",{detail:data}));}catch(e){}
+ }
+ function onUpdateProgress(pct,status){
+  try{window.dispatchEvent(new CustomEvent("ph-native-update-progress",{detail:{pct:pct,status:String(status||"")}}));}catch(e){}
+ }
  function onNotifPermissionResult(ok){
   if(typeof toast==="function")toast(ok?"알림이 켜졌어요":"알림이 꺼져 있어요");
   if(typeof cfgOpen!=="undefined"&&cfgOpen){
@@ -767,7 +793,7 @@ var _thumbReq={};
  }
 
  window.__phNative={
-  isNative:isNative,fetchThumb:fetchThumb,onThumbResult:onThumbResult,hasNotifPerm:hasNotifPerm,requestNotifPerm:requestNotifPerm,sendTestNotif:sendTestNotif,getAppVersion:getAppVersion,onNotifPermissionResult:onNotifPermissionResult,
+  isNative:isNative,fetchThumb:fetchThumb,onThumbResult:onThumbResult,hasNotifPerm:hasNotifPerm,requestNotifPerm:requestNotifPerm,sendTestNotif:sendTestNotif,getAppVersion:getAppVersion,getAppVersionCode:getAppVersionCode,checkAppUpdate:checkAppUpdate,downloadAndInstallUpdate:downloadAndInstallUpdate,onUpdateCheckResult:onUpdateCheckResult,onUpdateProgress:onUpdateProgress,onNotifPermissionResult:onNotifPermissionResult,
   haptic:haptic,
   syncTheme:syncTheme,
   hasExactAlarms:hasExactAlarms,

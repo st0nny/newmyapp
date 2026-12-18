@@ -21,7 +21,7 @@ class TodoListWidgetService : RemoteViewsService() {
     }
 
     private sealed class RowEntry {
-        data class Header(val title: String) : RowEntry()
+        data class Header(val title: String, val date: String) : RowEntry()
         data class Item(val item: TodoGroupItem) : RowEntry()
     }
 
@@ -78,7 +78,7 @@ class TodoListWidgetService : RemoteViewsService() {
                     val mmdd = if (dateStr.length >= 10) {
                         "${dateStr.substring(5, 7).toInt()}.${dateStr.substring(8, 10).toInt()}"
                     } else dateStr
-                    result.add(RowEntry.Header("$relLabel $mmdd"))
+                    result.add(RowEntry.Header("$relLabel $mmdd", dateStr))
                     list.forEach { result.add(RowEntry.Item(it)) }
                 }
             }
@@ -105,7 +105,12 @@ class TodoListWidgetService : RemoteViewsService() {
                         R.id.todo_row_header,
                         if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#6B7684")
                     )
-                    rv.setOnClickFillInIntent(R.id.todo_row_root, Intent())
+                    val openDayFill = Intent().apply {
+                        putExtra(TodoListWidgetProvider.EXTRA_CLICK_MODE, "open_day")
+                        putExtra(TodoListWidgetProvider.EXTRA_TODO_DATE, entry.date)
+                    }
+                    rv.setOnClickFillInIntent(R.id.todo_row_root, openDayFill)
+                    rv.setOnClickFillInIntent(R.id.todo_row_header, openDayFill)
                 }
                 is RowEntry.Item -> {
                     val it = entry.item
@@ -142,7 +147,10 @@ class TodoListWidgetService : RemoteViewsService() {
                         putExtra(TodoListWidgetProvider.EXTRA_TODO_ID, it.id)
                         putExtra(TodoListWidgetProvider.EXTRA_CLICK_MODE, "open")
                     }
+                    rv.setOnClickFillInIntent(R.id.todo_row_root, openFill)
+                    rv.setOnClickFillInIntent(R.id.todo_row_item, openFill)
                     rv.setOnClickFillInIntent(R.id.todo_row_text, openFill)
+                    rv.setOnClickFillInIntent(R.id.todo_row_time, openFill)
                 }
             }
             return rv
@@ -167,17 +175,26 @@ class TodoListWidgetService : RemoteViewsService() {
                 }
                 c.drawLine(sz * 0.30f, sz * 0.52f, sz * 0.45f, sz * 0.67f, checkPaint)
                 c.drawLine(sz * 0.45f, sz * 0.67f, sz * 0.72f, sz * 0.36f, checkPaint)
-            } else {
+            } else if (doing) {
+                val tintBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = Color.argb(56, Color.red(color), Color.green(color), Color.blue(color))
+                }
+                c.drawCircle(cx, cx, r - 2f, tintBg)
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    this.color = if (doing) color else Color.argb(120, Color.red(color), Color.green(color), Color.blue(color))
+                    this.color = color
                     style = Paint.Style.STROKE
                     strokeWidth = 4.5f
                 }
                 c.drawCircle(cx, cx, r - 2f, stroke)
-                if (doing) {
-                    val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-                    c.drawCircle(cx, cx, r * 0.38f, dot)
+                val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+                c.drawCircle(cx, cx, r * 0.44f, dot)
+            } else {
+                val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = Color.argb(145, Color.red(color), Color.green(color), Color.blue(color))
+                    style = Paint.Style.STROKE
+                    strokeWidth = 4.5f
                 }
+                c.drawCircle(cx, cx, r - 2f, stroke)
             }
             return bmp
         }

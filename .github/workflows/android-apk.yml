@@ -8,6 +8,9 @@ on:
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -106,3 +109,40 @@ jobs:
         with:
           name: powerHOME-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish Latest APK Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/apk-release
+          if [ "${HAS_RELEASE_APK:-}" = "true" ] && [ -f "android/app/build/outputs/apk/release/app-release.apk" ]; then
+            cp "android/app/build/outputs/apk/release/app-release.apk" /tmp/apk-release/powerHOME.apk
+          else
+            cp "android/app/build/outputs/apk/debug/app-debug.apk" /tmp/apk-release/powerHOME.apk
+          fi
+
+          VC="$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' android/app/build.gradle.kts | head -n 1)"
+          VN="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts | head -n 1)"
+          VC="${VC:-1}"
+          VN="${VN:-1.0.0}"
+
+          python3 - <<PY
+          import json
+          data = {
+            "versionCode": int("${VC}"),
+            "versionName": "${VN}",
+            "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/latest-apk/powerHOME.apk"
+          }
+          with open("/tmp/apk-release/apk-version.json", "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+          PY
+
+          if gh release view latest-apk >/dev/null 2>&1; then
+            gh release upload latest-apk /tmp/apk-release/powerHOME.apk /tmp/apk-release/apk-version.json --clobber
+            gh release edit latest-apk --title "powerHOME v${VC}" --notes "${VN}"
+          else
+            gh release create latest-apk /tmp/apk-release/powerHOME.apk /tmp/apk-release/apk-version.json \
+              --title "powerHOME v${VC}" --notes "${VN}" --latest
+          fi
+
