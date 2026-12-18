@@ -62,6 +62,7 @@ class TodoListWidgetProvider : AppWidgetProvider() {
             val doneCnt = allItems.count { it.done }
 
             val svcIntent = Intent(context, TodoListWidgetService::class.java).apply {
+                action = "list_$appWidgetId"
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))
             }
@@ -77,7 +78,16 @@ class TodoListWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
 
+            val style = WidgetStylePrefs.load(context, appWidgetId)
             val views = RemoteViews(context.packageName, R.layout.widget_todo_list).apply {
+                WidgetStylePrefs.applyBackground(this, R.id.widget_bg, style)
+                setTextColor(R.id.todo_list_title, style.primaryTextColor)
+                setTextColor(R.id.todo_list_count, style.secondaryTextColor)
+                setTextColor(R.id.todo_list_empty, style.secondaryTextColor)
+                setOnClickPendingIntent(
+                    R.id.todo_list_root,
+                    WidgetUpdater.mainIntentPending(context, 2004, "todo_calendar", "")
+                )
                 setTextViewText(R.id.todo_list_title, "할 일")
                 setTextViewText(
                     R.id.todo_list_count,

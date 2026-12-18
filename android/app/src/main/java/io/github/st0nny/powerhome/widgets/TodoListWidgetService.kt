@@ -16,7 +16,7 @@ import java.time.LocalDate
 
 class TodoListWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
-        return TodoListFactory(applicationContext)
+        return TodoListFactory(applicationContext, intent.getIntExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, 0))
     }
 
     private sealed class RowEntry {
@@ -24,7 +24,7 @@ class TodoListWidgetService : RemoteViewsService() {
         data class Item(val item: TodoGroupItem) : RowEntry()
     }
 
-    private class TodoListFactory(private val context: Context) : RemoteViewsFactory {
+    private class TodoListFactory(private val context: Context, private val widgetId: Int) : RemoteViewsFactory {
         private var rows: List<RowEntry> = emptyList()
         private var isDark: Boolean = false
 
@@ -33,7 +33,7 @@ class TodoListWidgetService : RemoteViewsService() {
         override fun onDataSetChanged() {
             val prefs = AppPrefs(context)
             val snap = prefs.getSnapshots()
-            isDark = WidgetTheme.isDark(context, snap.theme)
+            isDark = WidgetStylePrefs.load(context, widgetId).isDark
 
             val today = LocalDate.now()
             val yest = today.minusDays(1)
