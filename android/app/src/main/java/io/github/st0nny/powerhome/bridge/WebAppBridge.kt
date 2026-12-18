@@ -17,6 +17,7 @@ import android.util.Base64
 import android.webkit.JavascriptInterface
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import io.github.st0nny.powerhome.BuildConfig
 import io.github.st0nny.powerhome.MainActivity
 import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.alarms.AlarmScheduler
@@ -192,6 +193,11 @@ class WebAppBridge(
     @JavascriptInterface
     fun consumePendingActions(): String {
         return prefs.consumePendingActionsJson()
+    }
+
+    @JavascriptInterface
+    fun getAppVersion(): String {
+        return BuildConfig.VERSION_NAME
     }
 
     companion object {

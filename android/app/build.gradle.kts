@@ -14,10 +14,10 @@ android {
         applicationId = "io.github.st0nny.powerhome"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0 (2026.12.18)"
 
-        buildConfigField("String", "SITE_URL", "\"https://ais-dev-f7pngpfysaa5xeumadioeg-393882101233.asia-southeast1.run.app/\"")
+        buildConfigField("String", "SITE_URL", "\"https://st0nny.github.io/powerHOME/\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
     }
 

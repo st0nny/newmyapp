@@ -185,6 +185,12 @@ app.get("/config.js", (req, res) => {
     }
     return res.send(patched);
   }
+  let fallbackBuildTime = "";
+  try {
+    const rawLocal = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
+    const m = rawLocal.match(/buildTime\s*:\s*["']([^"']+)["']/);
+    if (m) fallbackBuildTime = m[1];
+  } catch (_err) {}
   const cfg = {
     firebase: {
       apiKey: process.env.FIREBASE_API_KEY,
@@ -198,6 +204,7 @@ app.get("/config.js", (req, res) => {
     hasKakao: Boolean(process.env.KAKAO_REST_API_KEY),
     hasLocalCloudinary,
     widgetToken: process.env.WIDGET_TOKEN || "",
+    buildTime: fallbackBuildTime,
   };
   const body = `window.__APP_CONFIG__=${JSON.stringify(cfg)};`;
   res.setHeader("Content-Type", "application/javascript; charset=UTF-8");

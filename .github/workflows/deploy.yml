@@ -35,6 +35,8 @@ jobs:
           FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
           FIREBASE_VAPID_KEY: ${{ secrets.FIREBASE_VAPID_KEY }}
         run: |
+          GIT_COMMIT_TIME="$(git log -1 --format=%cI 2>/dev/null || true)"
+          export GIT_COMMIT_TIME
           node -e '
             const fs = require("fs");
             const vm = require("vm");
@@ -51,7 +53,8 @@ jobs:
               firebase: fb,
               vapidKey: process.env.FIREBASE_VAPID_KEY || base.vapidKey || "",
               apiBase: base.apiBase || "",
-              widgetToken: process.env.WIDGET_TOKEN || base.widgetToken || ""
+              widgetToken: process.env.WIDGET_TOKEN || base.widgetToken || "",
+              buildTime: process.env.GIT_COMMIT_TIME || base.buildTime || ""
             };
             fs.writeFileSync("config.js", "window.__APP_CONFIG__ = " + JSON.stringify(cfg, null, 2) + ";\n");
           '

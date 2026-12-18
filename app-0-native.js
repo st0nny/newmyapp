@@ -752,6 +752,7 @@ var _thumbReq={};
  function hasNotifPerm(){return !!callNative("hasNotificationPermission");}
  function requestNotifPerm(){callNative("requestNotificationPermission");}
  function sendTestNotif(){return !!callNative("sendTestNotification");}
+ function getAppVersion(){if(!isNative())return "";return String(callNative("getAppVersion")||"");}
  function onNotifPermissionResult(ok){
   if(typeof toast==="function")toast(ok?"알림이 켜졌어요":"알림이 꺼져 있어요");
   if(typeof cfgOpen!=="undefined"&&cfgOpen){
@@ -766,7 +767,7 @@ var _thumbReq={};
  }
 
  window.__phNative={
-  isNative:isNative,fetchThumb:fetchThumb,onThumbResult:onThumbResult,hasNotifPerm:hasNotifPerm,requestNotifPerm:requestNotifPerm,sendTestNotif:sendTestNotif,onNotifPermissionResult:onNotifPermissionResult,
+  isNative:isNative,fetchThumb:fetchThumb,onThumbResult:onThumbResult,hasNotifPerm:hasNotifPerm,requestNotifPerm:requestNotifPerm,sendTestNotif:sendTestNotif,getAppVersion:getAppVersion,onNotifPermissionResult:onNotifPermissionResult,
   haptic:haptic,
   syncTheme:syncTheme,
   hasExactAlarms:hasExactAlarms,

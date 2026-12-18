@@ -144,30 +144,6 @@ class AppPrefs(context: Context) {
         return y to m
     }
 
-    fun setWidgetBgTheme(appWidgetId: Int, theme: String) {
-        prefs.edit().putString("widget_theme_$appWidgetId", theme).apply()
-    }
-
-    fun getWidgetBgTheme(appWidgetId: Int): String {
-        return prefs.getString("widget_theme_$appWidgetId", "auto") ?: "auto"
-    }
-
-    fun setWidgetBgOpacity(appWidgetId: Int, opacity: Int) {
-        prefs.edit().putInt("widget_opacity_$appWidgetId", opacity).apply()
-    }
-
-    fun getWidgetBgOpacity(appWidgetId: Int): Int {
-        return prefs.getInt("widget_opacity_$appWidgetId", 100)
-    }
-
-    fun removeWidgetConfig(appWidgetId: Int) {
-        prefs.edit()
-            .remove("widget_dday_id_$appWidgetId")
-            .remove("widget_theme_$appWidgetId")
-            .remove("widget_opacity_$appWidgetId")
-            .apply()
-    }
-
     @Synchronized
     fun enqueuePendingTodoToggle(id: String, done: Boolean) {
         val arr = try {
