@@ -171,12 +171,11 @@ app.get("/config.js", (req, res) => {
   res.setHeader("Vary", "Accept-Encoding");
   const hasLocalCloudinary = getCloudinaryCfg().ready;
   if (!process.env.FIREBASE_API_KEY) {
-    if (!process.env.WIDGET_TOKEN && !hasLocalCloudinary) {
+    if (!hasLocalCloudinary) {
       return sendAsset(req, res, path.join(ROOT, "config.js"), "no-store");
     }
     const rawCfg = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
     const extra = { hasLocalCloudinary };
-    if (process.env.WIDGET_TOKEN) extra.widgetToken = process.env.WIDGET_TOKEN;
     const patched = `${rawCfg}\nwindow.__APP_CONFIG__ = Object.assign({}, window.__APP_CONFIG__ || {}, ${JSON.stringify(extra)});\n`;
     res.setHeader("Content-Type", "application/javascript; charset=UTF-8");
     if (acceptsGzip(req)) {
@@ -203,7 +202,6 @@ app.get("/config.js", (req, res) => {
     hasTmdb: Boolean(process.env.TMDB_API_KEY),
     hasKakao: Boolean(process.env.KAKAO_REST_API_KEY),
     hasLocalCloudinary,
-    widgetToken: process.env.WIDGET_TOKEN || "",
     buildTime: fallbackBuildTime,
   };
   const body = `window.__APP_CONFIG__=${JSON.stringify(cfg)};`;

@@ -27,7 +27,6 @@ jobs:
           node-version: 24
       - name: Inject config.js secrets
         env:
-          WIDGET_TOKEN: ${{ secrets.WIDGET_TOKEN }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
           FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
@@ -53,7 +52,6 @@ jobs:
               firebase: fb,
               vapidKey: process.env.FIREBASE_VAPID_KEY || base.vapidKey || "",
               apiBase: base.apiBase || "",
-              widgetToken: process.env.WIDGET_TOKEN || base.widgetToken || "",
               buildTime: process.env.GIT_COMMIT_TIME || base.buildTime || ""
             };
             fs.writeFileSync("config.js", "window.__APP_CONFIG__ = " + JSON.stringify(cfg, null, 2) + ";\n");

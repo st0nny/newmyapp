@@ -631,7 +631,6 @@ async function restoreItemsChunked(arr,onProgress){
   if(done<cleaned.length)await new Promise(function(r){setTimeout(r,20);});
  }
  if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
- scheduleWidgetSync();
  scheduleBootCache();
  renderIfIdle();
 }

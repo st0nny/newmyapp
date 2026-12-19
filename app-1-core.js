@@ -160,7 +160,6 @@ var APP_CFG=window.__APP_CONFIG__||{};
 var FIREBASE_CONFIG=APP_CFG.firebase||{};
 var VAPID_KEY=APP_CFG.vapidKey||"";
 var API_BASE=(APP_CFG.apiBase||"").replace(/\/+$/,"");
-var WIDGET_TOKEN=String(APP_CFG.widgetToken||APP_CFG.WIDGET_TOKEN||"").trim();
 function apiUrl(p){return API_BASE?(API_BASE+"/"+p.replace(/^\/+/,"")):p;}
 function cloudinaryApiUrl(p){var clean=p.replace(/^\/+/,"");return APP_CFG.hasLocalCloudinary?("/"+clean):apiUrl(clean);}
 var _cloudUploaded={},_cloudCacheCount=0;
@@ -464,59 +463,6 @@ function cleanDoc(o){
  }
  return o;
 }
-var _widgetSyncTimer=null,_widgetInitSynced=false;
-function kstTodayInfo(){
- var parts={};
- try{
-  new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).forEach(function(p){parts[p.type]=p.value;});
- }catch(e){}
- if(!parts.year||!parts.month||!parts.day){
-  var d=new Date(Date.now()+9*3600000);
-  return {year:d.getUTCFullYear(),month:d.getUTCMonth()+1,day:d.getUTCDate(),todayStr:d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate())};
- }
- return {year:+parts.year,month:+parts.month,day:+parts.day,todayStr:parts.year+"-"+parts.month+"-"+parts.day};
-}
-function syncWidgetPublic(){
- if(!WIDGET_TOKEN||!fdb||!user||user.uid==="local"||user._cached||_fsQuotaExceeded)return Promise.resolve();
- var kst=kstTodayInfo();
- var cutoff=addDaysStr(kst.todayStr,-30);
- var todos=items.filter(function(x){return x&&x.kind==="todo"&&x.due;});
- var calendarTodos=[];
- todos.forEach(function(x){
-  var done=tst(x)==="done",txt=x.text||"";
-  if(x.end&&x.end>x.due){
-   if(x.end<cutoff)return;
-   var startDk=x.due>=cutoff?x.due:cutoff;
-   rangeDates(startDk,x.end).forEach(function(dk){
-    calendarTodos.push({id:(x.id||"")+"-"+dk,date:dk,text:txt,done:done});
-   });
-  }else if(x.due>=cutoff){
-   calendarTodos.push({id:x.id||"",date:x.due,text:txt,done:done});
-  }
- });
- calendarTodos.sort(function(a,b){
-  if(a.date!==b.date)return a.date.localeCompare(b.date);
-  return a.done===b.done?0:(a.done?1:-1);
- });
- var sigKey="ph_widget_sig_"+WIDGET_TOKEN+"_"+kst.todayStr;
- var sig="";
- try{sig=JSON.stringify(calendarTodos);}catch(e){}
- try{if(sig&&localStorage.getItem(sigKey)===sig)return Promise.resolve();}catch(e){}
- var payload={
-  calendarTodos:calendarTodos,
-  updatedAt:new Date().toISOString()
- };
- return fdb.collection("widget_public").doc(WIDGET_TOKEN).set(payload,{merge:true}).then(function(){
-  try{if(sig)localStorage.setItem(sigKey,sig);}catch(e){}
- }).catch(function(err){
-  handleFirestoreError(err,"write","widget_public/"+WIDGET_TOKEN);
- });
-}
-function scheduleWidgetSync(){
- if(!WIDGET_TOKEN||!fdb||!user||user.uid==="local"||user._cached||_fsQuotaExceeded)return;
- clearTimeout(_widgetSyncTimer);
- _widgetSyncTimer=setTimeout(function(){syncWidgetPublic();},300);
-}
 function writeStoreDoc(op,id,docVal){
  if(!store)return Promise.resolve();
  var remoteActive=isRemoteCloud();
@@ -563,7 +509,6 @@ function saveQuiet(it){
   var removed=prevUrls.filter(function(u){return nextUrls.indexOf(u)<0;});
   if(removed.length)deleteUnusedCloudinaryUrls(removed);
  }
- if(clean&&clean.kind==="todo")scheduleWidgetSync();
  if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
  scheduleBootCache();
 }
@@ -580,7 +525,6 @@ function delQuiet(id){
  if(store)writeStoreDoc("del",id);
  else if(user&&user._cached){queueWrite("del",id);}
  if(prevUrls.length)deleteUnusedCloudinaryUrls(prevUrls);
- if(prev&&prev.kind==="todo")scheduleWidgetSync();
  if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
  scheduleBootCache();
  return prev;
@@ -685,7 +629,7 @@ function init(){
   user=u;
   if(!u){
    if(_storeUnsub){try{_storeUnsub();}catch(e){}_storeUnsub=null;}
-   _storeListeningUid=null;_storeBootingUid=null;_widgetInitSynced=false;_ffPreloadedUid=null;_netFromCache=false;
+   _storeListeningUid=null;_storeBootingUid=null;_ffPreloadedUid=null;_netFromCache=false;
    _itemsSyncTs=0;_itemsById={};
    ffResetCache();
    try{localStorage.removeItem(BOOT_USER_KEY);}catch(e){}
@@ -716,7 +660,6 @@ function init(){
   var renderAfterItemsSync=function(fromCache){
    if(_storeListeningUid!==listenUid)return;
    if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
-   if(!_widgetInitSynced&&!fromCache){_widgetInitSynced=true;scheduleWidgetSync();}
    if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
    refreshNetStatus(fromCache);
    var fa=document.activeElement;if(!_todoDragging&&!(fa&&(fa.form||(fa.classList&&fa.classList.contains("qi"))||(fa.closest&&fa.closest(".sheet"))))&&!(document.querySelector(".sheet form")&&(formDirty||stack.some(function(m){return m&&(m.auto||m.t==="form");}))))render();afterLoad();
@@ -792,7 +735,6 @@ function init(){
      if(!_itemsSyncTs)_itemsSyncTs=Date.now();
      persistItemsV2Cache(listenUid);
     }
-    if(changed)scheduleWidgetSync();
    }else if(changed){
     scheduleBootCache();
    }
@@ -934,5 +876,26 @@ function removeBgJob(id){
  if(!bgJobs.length)bgJobsOpen=false;
  if(typeof syncBgJobsUi==="function")syncBgJobsUi();
  else if(typeof render==="function")render();
+}
+function clearDoneBgJobs(){
+ bgJobs=bgJobs.filter(function(j){return j.status==="running";});
+ if(!bgJobs.length)bgJobsOpen=false;
+ if(typeof syncBgJobsUi==="function")syncBgJobsUi();
+ else if(typeof render==="function")render();
+}
+function runQuickTask(title,workerFn){
+ Promise.resolve().then(function(){
+  return workerFn(function(){});
+ }).then(function(doneMsg){
+  if(typeof toast==="function"&&doneMsg)toast(doneMsg);
+  renderIfIdle();
+ }).catch(function(err){
+  if(typeof isFirestoreQuotaError==="function"&&isFirestoreQuotaError(err)){
+   handleFirestoreError(err,"write","quick_task");
+  }
+  var errMsg=(typeof isFirestoreQuotaError==="function"&&isFirestoreQuotaError(err))?"일일 할당량 초과":((err&&err.message)||"오류");
+  if(typeof toast==="function")toast(String(title||"작업")+" 실패 · "+errMsg);
+  renderIfIdle();
+ });
 }
 

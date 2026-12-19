@@ -4,4 +4,3 @@ compatibility_date = "2024-12-01"
 
 [vars]
 FIREBASE_PROJECT_ID = "myapp-80b2a"
-APP_TODO_URL = "https://st0nny.github.io/powerHOME/?tab=todo"

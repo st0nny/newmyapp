@@ -161,7 +161,6 @@ function saveMany(arr){
  }else if(user&&user._cached){
   cleaned.forEach(function(it){queueWrite("set",it);});
  }
- if(cleaned.some(function(it){return it&&it.kind==="todo";}))scheduleWidgetSync();
  if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
  scheduleBootCache();render();
 }
@@ -194,7 +193,6 @@ function delMany(ids){
   ids.forEach(function(id){queueWrite("del",id);});
  }
  if(prevUrls.length)deleteUnusedCloudinaryUrls(prevUrls);
- if(hadRel)scheduleWidgetSync();
  if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
  scheduleBootCache();render();
 }
@@ -679,9 +677,16 @@ function syncCfgDrawer(instant){
 }
 function buildBgJobsPopover(){
  var popEl=$("div",{class:"cfg-pop job-pop",on:{click:function(e){e.stopPropagation();}}});
- popEl.appendChild($("div",{class:"cfg-lbl",style:"padding-bottom:6px;border-bottom:1px solid var(--bd)"},
+ var hasClearable=bgJobs.some(function(j){return j.status!=="running";});
+ popEl.appendChild($("div",{class:"cfg-lbl job-pop-hd",style:"padding-bottom:6px;border-bottom:1px solid var(--bd)"},
   $("span",{textContent:"진행 작업"}),
-  $("span",{class:"cfg-hint",textContent:bgJobs.length+"건"})
+  $("div",{class:"job-pop-acts"},
+   hasClearable?$("button",{type:"button",class:"job-clear-btn",textContent:"전체확인",on:{click:function(e){
+    e.stopPropagation();
+    clearDoneBgJobs();
+   }}}):null,
+   $("span",{class:"cfg-hint",textContent:bgJobs.length+"건"})
+  )
  ));
  var list=$("div",{class:"job-list"});
  bgJobs.forEach(function(job){
@@ -855,7 +860,7 @@ function renderBottomBar(){
   "책장":'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
   "디데이":'<rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 15l2 2 4-4"/>',
   "기록":'<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
-  "백업":'<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  "백업":'<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M3 3h11.5a6.55 6.55 0 0 1 0 13.1H12V21H9.6V5.7H7.5V21H5.1V5.7H3V3zm9 2.7v7.7h2.5a4.05 3.85 0 0 0 0-7.7H12z"/>',
   "태그":'<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>'
  };
  var bConf=page==="media"
@@ -924,21 +929,24 @@ function renderBottomBar(){
 }
 function syncSheetHistory(){}
 function sheetEl(m,i,top){
- if((m.t==="form"||m.t==="ffform"||m.t==="ffbatch"||m.t==="ffimgcheck"||m.t==="ffseriesedit"||m.t==="ffsplit"||m.t==="ffimgmanage")&&m._ov&&!m._waitingLoad){m._ov.style.zIndex=50+i*2;return m._ov;}
+ if((m.t==="form"||m.t==="ffform"||m.t==="ffbatch"||m.t==="ffimgcheck"||m.t==="ffdupcheck"||m.t==="ffseriesedit"||m.t==="ffsplit"||m.t==="ffimgmanage")&&m._ov&&!m._waitingLoad){m._ov.style.zIndex=50+i*2;return m._ov;}
  if(m.t==="ffread")return ffReaderOverlay(m,i);
  if(m.t==="ffedit")return ffBodyEditorOverlay(m,i);
  var it=m.id?items.filter(function(x){return x.id===m.id;})[0]:null,body;
-  switch(m.t){case "day":body=daySheet(m);break;case "dmenu":body=dmenuSheet(m);break;case "item":body=itemSheet(m);break;case "date":body=dateSheet(m);break;case "multi":body=multiSheet(m);break;case "subs":body=subsSheet(m);break;case "memo":body=memoSheet(m);break;case "pick":body=pickSheet(m);break;case "mmenu":body=markMenu(m);break;case "wday":body=wdaySheet(m);break;case "wreg":body=wregSheet(m);break;case "wnoposter":body=noPosterSheet();break;case "ym":body=ymSheet(m);break;case "tagedit":body=tagSheet(m);break;case "alerts":body=alertsSheet(m);break;case "pct":body=pctSheet(m);break;case "calc":body=calcSheet(m);break;case "wxloc":body=wxlocSheet(m);break;case "wx":case "wxdetail":case "wxweek":body=wxSheet(m);break;case "view":body=mediaCard(it);break;case "milslot":body=milSlotSheet(m);break;case "miltyp":body=milTypeSheet(m);break;case "milschedmenu":body=milSchedMenuSheet(m);break;case "milschedact":body=milSchedActSheet(m);break;case "milday":body=milDaySheet(m);break;case "qpick":body=qPickSheet(m);break;case "ddpick":body=ddPickSheet(m);break;case "ddlogday":body=ddLogDaySheet(m);break;case "ddview":body=ddayViewSheet(it);break;case "ddfolder":body=ddFolderSheet(m);break;case "ffview":body=ffViewSheet(m);break;case "ffform":body=ffFormSheet(m);break;case "ffbatch":body=ffBatchSheet(m);break;case "ffseries":body=ffSeriesSheet(m);break;case "ffseriesedit":body=ffSeriesEditSheet(m);break;case "ffsplit":body=ffSplitSheet(m);break;case "ffcpview":body=ffCpViewSheet(it,m);break;case "ffcpform":body=ffCpFormSheet(it,m);break;case "ffimgcheck":body=ffImageCheckSheet(m);break;case "ffimgmanage":body=ffImageManageSheet(m);break;case "ffbulk":body=ffBulkSheet(m);break;
+  switch(m.t){case "day":body=daySheet(m);break;case "dmenu":body=dmenuSheet(m);break;case "item":body=itemSheet(m);break;case "date":body=dateSheet(m);break;case "multi":body=multiSheet(m);break;case "subs":body=subsSheet(m);break;case "memo":body=memoSheet(m);break;case "pick":body=pickSheet(m);break;case "mmenu":body=markMenu(m);break;case "wday":body=wdaySheet(m);break;case "wreg":body=wregSheet(m);break;case "wnoposter":body=noPosterSheet();break;case "ym":body=ymSheet(m);break;case "tagedit":body=tagSheet(m);break;case "alerts":body=alertsSheet(m);break;case "pct":body=pctSheet(m);break;case "calc":body=calcSheet(m);break;case "wxloc":body=wxlocSheet(m);break;case "wx":case "wxdetail":case "wxweek":body=wxSheet(m);break;case "view":body=mediaCard(it);break;case "milslot":body=milSlotSheet(m);break;case "miltyp":body=milTypeSheet(m);break;case "milschedmenu":body=milSchedMenuSheet(m);break;case "milschedact":body=milSchedActSheet(m);break;case "milday":body=milDaySheet(m);break;case "qpick":body=qPickSheet(m);break;case "ddpick":body=ddPickSheet(m);break;case "ddlogday":body=ddLogDaySheet(m);break;case "ddview":body=ddayViewSheet(it);break;case "ddfolder":body=ddFolderSheet(m);break;case "ffview":body=ffViewSheet(m);break;case "ffform":body=ffFormSheet(m);break;case "ffbatch":body=ffBatchSheet(m);break;case "ffseries":body=ffSeriesSheet(m);break;case "ffseriesedit":body=ffSeriesEditSheet(m);break;case "ffsplit":body=ffSplitSheet(m);break;case "ffcpview":body=ffCpViewSheet(it,m);break;case "ffcpform":body=ffCpFormSheet(it,m);break;case "ffimgcheck":body=ffImageCheckSheet(m);break;case "ffdupcheck":body=ffDupCheckSheet(m);break;case "ffimgmanage":body=ffImageManageSheet(m);break;case "ffbulk":body=ffBulkSheet(m);break;
   default:body=m.k==="media"?mediaForm(it,m):m.k==="mark"?markForm(it,m):m.k==="folder"?folderForm(it):m.k==="milvac"?milVacForm(it,m):m.k==="quote"?quoteForm(it,m):m.k==="dday"?ddayForm(it,m):m.k==="ddlog"?ddLogForm(it,m):todoForm(it,m);}
  var sh=$("div",{class:"sheet"+((m.t==="pick"||m.t==="qpick"||m.t==="ddpick")?" mini":"")+(m.t==="memo"?" memo":"")+(m.t==="wreg"?" half":"")}),grab=$("div",{class:"grab",title:"클릭하거나 아래로 내려서 닫기"});
  if(m.h)sh.style.height=m.h+"px";
  grab.addEventListener("pointerdown",function(e){
+  if(e.button&&e.button!==0)return;
   e.preventDefault();
+  e.stopPropagation();
   var y0=e.clientY,h0=sh.offsetHeight,min=m.min||h0,max=Math.round(window.innerHeight*0.92),moved=false,dy=0;
   try{grab.setPointerCapture(e.pointerId);}catch(z){}
   var mv=function(ev){
    dy=ev.clientY-y0;
-   if(Math.abs(dy)>5)moved=true;
+   if(Math.abs(dy)<=8&&!moved)return;
+   moved=true;
    var cand=h0-dy;
    if(cand>=min){
     sh.style.transform="";
@@ -965,7 +973,7 @@ function sheetEl(m,i,top){
  sh.appendChild(grab);sh.appendChild(body);sh.addEventListener("animationend",function(){sh.classList.remove("anim");});
  var ov=$("div",{class:"ov",style:"z-index:"+(50+i*2),on:{click:function(e){if(e.target===e.currentTarget&&stack[stack.length-1]===m){e.preventDefault();e.stopPropagation();_blockClickUntil=Date.now()+250;pop();}}}},sh);
  (function(){
-  var sx=0,sy=0,st=0,lk=null,curDy=0;
+  var sx=0,sy=0,st=0,lk=null,curDy=0,pullActive=false;
   var innerScrolled=function(tgt){
    var n=tgt;
    while(n&&n!==sh&&n.nodeType===1){
@@ -975,12 +983,14 @@ function sheetEl(m,i,top){
    return false;
   };
   sh.addEventListener("touchstart",function(e){
-   if(!e.touches||e.touches.length!==1||stack[stack.length-1]!==m||_todoDragging)return;
-   if(e.target&&e.target.closest&&e.target.closest(".grab,input,textarea,select,option,[type=range],.ym-col"))return;
-   sx=e.touches[0].clientX;sy=e.touches[0].clientY;st=Date.now();lk=null;curDy=0;
+   if(!e.touches||e.touches.length!==1||stack[stack.length-1]!==m||_todoDragging||(e.target&&e.target.closest&&e.target.closest(".grab,input,textarea,select,option,[contenteditable],[type=range],.ym-col,.ff-tok,.ff-dd,.ff-ep-grip,.stars-row"))){
+    pullActive=false;lk="cancel";curDy=0;
+    return;
+   }
+   sx=e.touches[0].clientX;sy=e.touches[0].clientY;st=Date.now();lk=null;curDy=0;pullActive=true;
   },{passive:true});
   sh.addEventListener("touchmove",function(e){
-   if(_todoDragging||!e.touches||e.touches.length!==1||stack[stack.length-1]!==m||lk==="cancel")return;
+   if(!pullActive||_todoDragging||!e.touches||e.touches.length!==1||stack[stack.length-1]!==m||lk==="cancel")return;
    var dx=e.touches[0].clientX-sx,dy=e.touches[0].clientY-sy;
    if(!lk){
     if(Math.hypot(dx,dy)<9)return;
@@ -998,6 +1008,7 @@ function sheetEl(m,i,top){
    }
   },{passive:false});
   var endPull=function(){
+   pullActive=false;
    if(lk!=="pull"){lk=null;return;}
    var dt=Math.max(1,Date.now()-st),vel=curDy/dt;
    lk=null;
@@ -1019,7 +1030,7 @@ function sheetEl(m,i,top){
   sh.addEventListener("touchend",endPull,{passive:true});
   sh.addEventListener("touchcancel",endPull,{passive:true});
  })();
- if((m.t==="form"||m.t==="ffform"||m.t==="ffbatch"||m.t==="ffimgcheck"||m.t==="ffseriesedit"||m.t==="ffsplit"||m.t==="ffimgmanage")&&!m._waitingLoad)m._ov=ov;return ov;
+ if((m.t==="form"||m.t==="ffform"||m.t==="ffbatch"||m.t==="ffimgcheck"||m.t==="ffdupcheck"||m.t==="ffseriesedit"||m.t==="ffsplit"||m.t==="ffimgmanage")&&!m._waitingLoad)m._ov=ov;return ov;
 }
 function hdr(l,t,r,lf,rf){return $("div",{class:"hd3"},$("button",{type:"button",class:"tl",textContent:l,on:{click:lf}}),$("div",{class:"tm",textContent:t}),$("button",{type:"button",class:"tl b",textContent:r||"",on:{click:rf||function(){}}}));}
 function homeView(v){

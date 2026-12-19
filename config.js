@@ -8,6 +8,5 @@ window.__APP_CONFIG__ = {
   },
   vapidKey: "BAtupvJWi1YG9KLo9ba-vNRPAmeemM2H3xLiW5ykINeCznLGMuPYupPbRytkPHbYwr4Ajg41LauwaodE8wVImwA",
   apiBase: "https://round-art-1e5e.everychanyeol.workers.dev",
-  widgetToken: "",
   buildTime: "2026-12-18T18:16:00+09:00"
 };
