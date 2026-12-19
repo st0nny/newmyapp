@@ -2732,14 +2732,34 @@ function ffPlainCharCount(html){
  d.innerHTML=html||"";
  return (d.textContent||"").replace(/\s+/g,"").length;
 }
+function ffSniffFileKind(name,uint8,mime){
+ var low=String(name||"").toLowerCase();
+ if(/\.zip$/i.test(low))return "zip";
+ if(/\.mhtml?$/i.test(low))return "mht";
+ if(/\.html?$/i.test(low))return "html";
+ if(/\.txt$/i.test(low))return "txt";
+ var lm=String(mime||"").toLowerCase();
+ if(lm.indexOf("zip")>=0)return "zip";
+ if(/rfc822|mimearchive|multipart\/related|mhtml|x-mht/.test(lm))return "mht";
+ if(/text\/html|xhtml/.test(lm))return "html";
+ if(uint8&&uint8.length>=4){
+  if(uint8[0]===0x50&&uint8[1]===0x4b&&(uint8[2]===0x03||uint8[2]===0x05))return "zip";
+  var lim=Math.min(uint8.length,2048),sample="";
+  for(var i=0;i<lim;i++)sample+=String.fromCharCode(uint8[i]);
+  var ls=sample.toLowerCase();
+  if(/mime-version:|snapshot-content-location:|content-type:\s*multipart\/related/.test(ls)||(ls.indexOf("from:")===0&&ls.indexOf("multipart/related")>=0))return "mht";
+  if(ls.indexOf("<!doctype html")>=0||ls.indexOf("<html")>=0||ls.indexOf("<head")>=0||ls.indexOf("<body")>=0)return "html";
+ }
+ return "";
+}
 function ffParseFileBytes(name,uint8,extraOpts){
  extraOpts=extraOpts||{};
- var low=String(name||"").toLowerCase();
- if(/\.mht$|\.mhtml$/.test(low)){
+ var kind=ffSniffFileKind(name,uint8,extraOpts.mime);
+ if(kind==="mht"){
   var parsed=ffParseMhtBytes(uint8);
   return ffExtractAndSanitize(parsed.html,name,Object.assign({subject:parsed.subject,url:parsed.url,resMap:parsed.resMap},extraOpts));
  }
- if(/\.html?$|\.htm$/.test(low)){
+ if(kind==="html"){
   var h=ffDecodeHtmlBytes(uint8);
   return ffExtractAndSanitize(h,name,extraOpts);
  }
@@ -5699,13 +5719,13 @@ function ffFormSheet(m){
  drawStars();
 
  var parsedSeriesTitle="";
- var fileInp=$("input",{type:"file",accept:".mht,.mhtml,.html,.htm,.txt",style:"display:none",onchange:function(){
+ var fileInpAttrs={type:"file",style:"display:none",onchange:function(){
   var f=this.files&&this.files[0];
   if(!f)return;
   var fr=new FileReader();
   fr.onload=function(){
    try{
-    var parsed=ffParseFileBytes(f.name,new Uint8Array(fr.result),{extraCps:cpTok.values()});
+    var parsed=ffParseFileBytes(f.name,new Uint8Array(fr.result),{extraCps:cpTok.values(),mime:f.type||""});
     if(!titleInp.value.trim()&&parsed.title)titleInp.value=parsed.title;
     if(!subInp.value.trim()&&parsed.subtitle)subInp.value=parsed.subtitle;
     if(parsed.seriesTitle)parsedSeriesTitle=parsed.seriesTitle;
@@ -5724,7 +5744,11 @@ function ffFormSheet(m){
   };
   fr.readAsArrayBuffer(f);
   this.value="";
- }});
+ }};
+ if(!(window.__phNative&&window.__phNative.isNative&&window.__phNative.isNative())){
+  fileInpAttrs.accept=".mht,.mhtml,.html,.htm,.txt,message/rfc822,multipart/related,application/x-mimearchive,text/html,text/plain";
+ }
+ var fileInp=$("input",fileInpAttrs);
 
  var splitBtn=btn("회차분리",function(){
   ensureBodyLoaded(splitBtn,"회차분리",function(htmlVal){
@@ -5953,7 +5977,13 @@ function ffBatchSheet(m){
     };
     for(var fi=0;fi<files.length;fi++){
      var f=files[fi];
-     if(/\.zip$/i.test(f.name)){
+     var fMime=f.mime||f.type||"";
+     var kind=ffSniffFileKind(f.name,null,fMime);
+     if(!kind){
+      var head=f.bytes?f.bytes.subarray(0,2048):(f.slice?new Uint8Array(await f.slice(0,2048).arrayBuffer()):null);
+      kind=ffSniffFileKind(f.name,head,fMime);
+     }
+     if(kind==="zip"){
       prog(5,"ZIP 압축 해제 중");
       var JSZip=await ffLoadJsZip();
       var ab=f.bytes?f.bytes:(await f.arrayBuffer());
@@ -5970,10 +6000,10 @@ function ffBatchSheet(m){
         imgIdx[relPath.toLowerCase()]=zObj;
        }
       });
-     }else if(/\.(mhtml?|html?|txt)$/i.test(f.name)){
-      (function(file){
-       entries.push({name:file.name,zipImgMapIdx:-1,readBytes:function(){return readBuf(file);}});
-      })(f);
+     }else if(kind==="mht"||kind==="html"||kind==="txt"){
+      (function(file,entryName){
+       entries.push({name:entryName,zipImgMapIdx:-1,readBytes:function(){return readBuf(file);}});
+      })(f,f.name||("shared."+kind));
      }
     }
     entries.sort(function(a,b){return String(a.name||"").localeCompare(String(b.name||""),"ko",{numeric:true});});
@@ -6311,11 +6341,15 @@ function ffBatchSheet(m){
    }
   });
  };
- var fileInp=$("input",{type:"file",multiple:true,accept:".zip,.html,.htm,.mht,.mhtml,.txt",style:"display:none",onchange:function(){
+ var batchFileAttrs={type:"file",multiple:true,style:"display:none",onchange:function(){
   var files=[].slice.call(this.files||[]);
   this.value="";
   runBatchFiles(files);
- }});
+ }};
+ if(!(window.__phNative&&window.__phNative.isNative&&window.__phNative.isNative())){
+  batchFileAttrs.accept=".zip,.html,.htm,.mht,.mhtml,.txt,application/zip,message/rfc822,multipart/related,application/x-mimearchive,text/html,text/plain";
+ }
+ var fileInp=$("input",batchFileAttrs);
 
  var prevBtn=(prevLog&&Array.isArray(prevLog.lines)&&prevLog.lines.length)
   ?btn("이전 기록",function(){
@@ -7277,7 +7311,7 @@ function ffImageManageSheet(m){
   toast(added?("이미지 "+added+"장을 추가했어요"):"이미지 추가 실패");
  }});
 
- var backupFileInp=$("input",{type:"file",accept:".zip,.html,.htm,.mht,.mhtml",style:"display:none",onchange:async function(){
+ var backupFileAttrs={type:"file",style:"display:none",onchange:async function(){
   var f=this.files&&this.files[0];
   this.value="";
   if(!f||busyAll)return;
@@ -7294,9 +7328,10 @@ function ffImageManageSheet(m){
      if(s)extSrcs.push(s);
     });
    };
-   if(/\.zip$/i.test(f.name)){
+   var buf0=new Uint8Array(await f.arrayBuffer());
+   if(ffSniffFileKind(f.name,buf0,f.type||"")==="zip"){
     var JSZip=await ffLoadJsZip();
-    var zip=await JSZip.loadAsync(await f.arrayBuffer());
+    var zip=await JSZip.loadAsync(buf0);
     var imgIdx={},htmlEntries=[];
     zip.forEach(function(relPath,zObj){
      if(zObj.dir)return;
@@ -7314,8 +7349,7 @@ function ffImageManageSheet(m){
      collectImgsFromHtml(hydrated);
     }
    }else{
-    var bytes0=new Uint8Array(await f.arrayBuffer());
-    var parsed0=ffParseFileBytes(f.name,bytes0);
+    var parsed0=ffParseFileBytes(f.name,buf0,{mime:f.type||""});
     collectImgsFromHtml(parsed0.contentHtml||"");
    }
 
@@ -7371,7 +7405,11 @@ function ffImageManageSheet(m){
   barWrap.style.display="none";
   busyAll=false;
   drawList();
- }});
+ }};
+ if(!(window.__phNative&&window.__phNative.isNative&&window.__phNative.isNative())){
+  backupFileAttrs.accept=".zip,.html,.htm,.mht,.mhtml,application/zip,message/rfc822,multipart/related,application/x-mimearchive,text/html";
+ }
+ var backupFileInp=$("input",backupFileAttrs);
 
  var retryUnbackedAll=async function(){
   if(busyAll||!ffIsRemote())return;

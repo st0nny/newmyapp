@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
-import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.URLUtil
@@ -49,8 +48,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : AppCompatActivity() {
 
@@ -242,9 +241,21 @@ class MainActivity : AppCompatActivity() {
                 fileChooserCallback?.onReceiveValue(null)
                 fileChooserCallback = filePathCallback
                 return try {
-                    val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "*/*"
+                    val rawAccept = fileChooserParams?.acceptTypes
+                        ?.map { it.trim().lowercase() }
+                        ?.filter { it.isNotEmpty() }
+                        .orEmpty()
+                    val isImageOnly = rawAccept.isNotEmpty() && rawAccept.all { it.startsWith("image/") }
+                    val intent = if (isImageOnly) {
+                        fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        }
+                    } else {
+                        Intent(Intent.ACTION_GET_CONTENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
                     }
                     if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
                         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
@@ -489,13 +500,30 @@ class MainActivity : AppCompatActivity() {
         if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
 
         val streamUris = mutableListOf<Uri>()
-        if (action == Intent.ACTION_SEND) {
-            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let {
-                streamUris.add(it)
+        fun addUniqueUri(uri: Uri?) {
+            if (uri != null && streamUris.none { it == uri }) {
+                streamUris.add(uri)
             }
+        }
+        if (action == Intent.ACTION_SEND) {
+            addUniqueUri(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
         } else {
-            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let {
-                streamUris.addAll(it)
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.forEach {
+                addUniqueUri(it)
+            }
+        }
+        if (streamUris.isEmpty()) {
+            intent.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) {
+                    addUniqueUri(clip.getItemAt(i)?.uri)
+                }
+            }
+        }
+        if (streamUris.isEmpty()) {
+            val d = intent.data
+            val scheme = d?.scheme?.lowercase()
+            if (d != null && (scheme == "content" || scheme == "file")) {
+                addUniqueUri(d)
             }
         }
 
@@ -503,7 +531,7 @@ class MainActivity : AppCompatActivity() {
             val urisCopy = streamUris.toList()
             intent.action = null
             lifecycleScope.launch {
-                val filesJson = withContext(Dispatchers.IO) { readSharedStreamsAsJson(urisCopy) }
+                val filesJson = withContext(Dispatchers.IO) { copySharedStreamsToCache(urisCopy) }
                 if (filesJson != null) {
                     prefs.setPendingSharedFilesJson(filesJson)
                     if (pageLoaded) {
@@ -530,49 +558,109 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun readSharedStreamsAsJson(uris: List<Uri>): String? {
+    private fun copySharedStreamsToCache(uris: List<Uri>): String? {
+        val dir = File(cacheDir, WebAppBridge.SHARED_INCOMING_DIR).apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
+        dir.listFiles()?.forEach { old ->
+            try {
+                if (old.isFile && old.lastModified() < cutoff) old.delete()
+            } catch (_: Exception) {
+            }
+        }
+
         val arr = JSONArray()
         val buf = ByteArray(16 * 1024)
         var totalBytes = 0L
-        val maxTotalBytes = 24L * 1024L * 1024L
+        val maxTotalBytes = 32L * 1024L * 1024L
+        val stamp = System.currentTimeMillis()
 
-        for (uri in uris) {
+        uris.forEachIndexed { idx, uri ->
+            if (totalBytes >= maxTotalBytes) return@forEachIndexed
+            val fileId = "sf_${stamp}_$idx"
+            val outFile = File(dir, fileId)
             try {
                 val mime = contentResolver.getType(uri) ?: "application/octet-stream"
-                val name = resolveDisplayName(uri) ?: "shared_file.html"
-                val bos = ByteArrayOutputStream()
-                contentResolver.openInputStream(uri)?.use { input ->
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        totalBytes += read
-                        if (totalBytes > maxTotalBytes) break
-                        bos.write(buf, 0, read)
+                val rawName = resolveDisplayName(uri) ?: "shared_file"
+                var fileSize = 0L
+                val headBuf = java.io.ByteArrayOutputStream(2048)
+                val opened = contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            if (totalBytes + read > maxTotalBytes) break
+                            if (headBuf.size() < 2048) {
+                                val take = minOf(read, 2048 - headBuf.size())
+                                headBuf.write(buf, 0, take)
+                            }
+                            output.write(buf, 0, read)
+                            totalBytes += read
+                            fileSize += read
+                        }
                     }
+                    true
+                } ?: false
+                if (!opened || fileSize <= 0L) {
+                    if (outFile.exists()) outFile.delete()
+                    return@forEachIndexed
                 }
-                val bytes = bos.toByteArray()
-                if (bytes.isEmpty()) continue
-                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                val finalName = ensureSharedExtension(rawName, mime, headBuf.toByteArray())
                 arr.put(JSONObject().apply {
-                    put("name", name)
+                    put("id", fileId)
+                    put("name", finalName)
                     put("mime", mime)
-                    put("base64", b64)
+                    put("size", fileSize)
                 })
             } catch (_: Exception) {
+                try {
+                    if (outFile.exists()) outFile.delete()
+                } catch (_: Exception) {
+                }
             }
         }
         return if (arr.length() > 0) arr.toString() else null
     }
 
-    private fun resolveDisplayName(uri: Uri): String? {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) {
-                    val v = cursor.getString(idx)
-                    if (!v.isNullOrBlank()) return v
+    private fun ensureSharedExtension(rawName: String, mime: String, head: ByteArray): String {
+        val clean = rawName.trim().ifBlank { "shared_file" }
+        if (Regex("\\.(mhtml?|html?|zip|txt)$", RegexOption.IGNORE_CASE).containsMatchIn(clean)) {
+            return clean
+        }
+        val lowMime = mime.lowercase()
+        val inferred = when {
+            head.size >= 4 &&
+                head[0] == 0x50.toByte() && head[1] == 0x4B.toByte() &&
+                (head[2] == 0x03.toByte() || head[2] == 0x05.toByte()) -> ".zip"
+            lowMime.contains("zip") -> ".zip"
+            lowMime.contains("rfc822") || lowMime.contains("mimearchive") ||
+                lowMime.contains("multipart/related") || lowMime.contains("mht") -> ".mht"
+            lowMime.contains("html") -> ".html"
+            else -> {
+                val sample = String(head, Charsets.ISO_8859_1).lowercase()
+                when {
+                    sample.contains("mime-version:") || sample.contains("snapshot-content-location:") ||
+                        sample.contains("multipart/related") -> ".mht"
+                    sample.contains("<!doctype html") || sample.contains("<html") ||
+                        sample.contains("<head") || sample.contains("<body") -> ".html"
+                    else -> ".txt"
                 }
             }
+        }
+        return clean + inferred
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val v = cursor.getString(idx)
+                        if (!v.isNullOrBlank()) return v
+                    }
+                }
+            }
+        } catch (_: Exception) {
         }
         return uri.lastPathSegment?.substringAfterLast('/')
     }

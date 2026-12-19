@@ -31,6 +31,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -199,6 +200,54 @@ class WebAppBridge(
     }
 
     @JavascriptInterface
+    fun readSharedFileChunk(fileId: String, offset: Int, length: Int): String {
+        val target = resolveSafeSharedFile(fileId) ?: return ""
+        if (!target.exists() || !target.isFile || offset < 0) return ""
+        val maxChunk = length.coerceIn(1, 512 * 1024)
+        return try {
+            RandomAccessFile(target, "r").use { raf ->
+                val fileLen = raf.length()
+                if (offset.toLong() >= fileLen) return ""
+                raf.seek(offset.toLong())
+                val toRead = minOf(maxChunk.toLong(), fileLen - offset.toLong()).toInt()
+                val buf = ByteArray(toRead)
+                var readTotal = 0
+                while (readTotal < toRead) {
+                    val r = raf.read(buf, readTotal, toRead - readTotal)
+                    if (r <= 0) break
+                    readTotal += r
+                }
+                if (readTotal <= 0) "" else Base64.encodeToString(buf, 0, readTotal, Base64.NO_WRAP)
+            }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    @JavascriptInterface
+    fun deleteSharedFile(fileId: String) {
+        val target = resolveSafeSharedFile(fileId) ?: return
+        try {
+            if (target.exists() && target.isFile) target.delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun resolveSafeSharedFile(fileId: String): File? {
+        if (fileId.isBlank() || fileId.length > 128) return null
+        if (fileId.contains("..") || fileId.contains('/') || fileId.contains('\\')) return null
+        if (!SAFE_SHARED_ID_REGEX.matches(fileId)) return null
+        val dir = File(context.cacheDir, SHARED_INCOMING_DIR)
+        val target = File(dir, fileId)
+        return try {
+            val dirPath = dir.canonicalPath + File.separator
+            if (target.canonicalPath.startsWith(dirPath)) target else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @JavascriptInterface
     fun getAppVersion(): String {
         return BuildConfig.VERSION_NAME
     }
@@ -324,6 +373,8 @@ class WebAppBridge(
     }
 
     companion object {
+        const val SHARED_INCOMING_DIR = "shared_incoming"
+        private val SAFE_SHARED_ID_REGEX = Regex("^[a-zA-Z0-9._-]+$")
         private const val UPDATE_VERSION_URL =
             "https://github.com/st0nny/newmyapp/releases/download/latest-apk/apk-version.json"
         private const val UPDATE_APK_URL =

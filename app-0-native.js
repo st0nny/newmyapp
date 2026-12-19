@@ -529,7 +529,13 @@
      _pendingLink=p.sharedLink;
     }
     if(p&&Array.isArray(p.sharedFiles)&&p.sharedFiles.length){
-     _pendingFiles=p.sharedFiles;
+     if(Array.isArray(_pendingFiles)&&_pendingFiles.length){
+      var seen={};
+      _pendingFiles.forEach(function(x){if(x&&x.id)seen[x.id]=1;});
+      p.sharedFiles.forEach(function(x){if(!x||!x.id||!seen[x.id])_pendingFiles.push(x);});
+     }else{
+      _pendingFiles=p.sharedFiles.slice();
+     }
     }
    }
   }catch(e){}
@@ -651,20 +657,58 @@
   if(typeof toast==="function")toast("북마크에 저장했어요");
  }
 
+ function b64ToBytes(b64){
+  var bin=atob(String(b64||""));
+  var bytes=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return bytes;
+ }
+
  function decodeSharedFilesArray(filesArr){
+  var CHUNK=262144;
   return (filesArr||[]).map(function(f){
-   var bin=atob(String(f.base64||""));
-   var bytes=new Uint8Array(bin.length);
-   for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
-   return {name:String(f.name||"shared.html"),mime:String(f.mime||""),bytes:bytes};
-  }).filter(function(f){return f.bytes&&f.bytes.length>0;});
+   if(!f)return null;
+   var name=String(f.name||"shared.html"),mime=String(f.mime||"");
+   if(f.id){
+    var fid=String(f.id);
+    var parts=[],total=0,offset=0,expected=Number(f.size)||0,maxLoops=256;
+    try{
+     for(var step=0;step<maxLoops;step++){
+      var chunk=callNative("readSharedFileChunk",fid,offset,CHUNK);
+      if(!chunk)break;
+      var part=b64ToBytes(chunk);
+      if(!part.length)break;
+      parts.push(part);
+      total+=part.length;
+      offset+=part.length;
+      if(expected>0&&offset>=expected)break;
+      if(part.length<CHUNK)break;
+     }
+    }catch(e){
+     parts=[];total=0;
+    }finally{
+     callNative("deleteSharedFile",fid);
+    }
+    if(!total)return null;
+    var out=new Uint8Array(total),pos=0;
+    for(var p=0;p<parts.length;p++){out.set(parts[p],pos);pos+=parts[p].length;}
+    return {name:name,mime:mime,bytes:out};
+   }
+   if(f.base64){
+    try{
+     var b=b64ToBytes(f.base64);
+     return b.length?{name:name,mime:mime,bytes:b}:null;
+    }catch(e){return null;}
+   }
+   return null;
+  }).filter(function(f){return !!(f&&f.bytes&&f.bytes.length>0);});
  }
 
  function handleSharedFiles(filesJsonOrArr){
   var arr=filesJsonOrArr;
   if(typeof arr==="string"){try{arr=JSON.parse(arr);}catch(e){arr=[];}}
   if(!Array.isArray(arr)||!arr.length)return;
-  if(typeof user==="undefined"||!user){
+  if(typeof user==="undefined"||!user||user._cached){
    _pendingFiles=arr;
    return;
   }
