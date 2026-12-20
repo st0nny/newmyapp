@@ -109,6 +109,151 @@ class AppPrefs(context: Context) {
         }
     }
 
+    data class RolloverCheckResult(
+        val hasSnapshot: Boolean,
+        val titles: List<String>
+    )
+
+    private fun isDoneItem(o: JSONObject): Boolean {
+        val st = o.optString("status", "")
+        return st == "done" || (st.isBlank() && o.optBoolean("done", false))
+    }
+
+    private fun isRangeCalendarItem(o: JSONObject, due: String): Boolean {
+        val end = o.optString("end", "")
+        return o.optBoolean("isRange", false) || (end.isNotBlank() && end > due)
+    }
+
+    fun getRolloverCandidates(dateKey: String): RolloverCheckResult {
+        val raw = getSnapshotsRaw()
+        if (raw.isBlank()) return RolloverCheckResult(false, emptyList())
+        return try {
+            val root = JSONObject(raw)
+            val tObj = root.optJSONObject("todo") ?: return RolloverCheckResult(false, emptyList())
+            val seenIds = mutableSetOf<String>()
+            val titles = mutableListOf<String>()
+
+            val groups = tObj.optJSONArray("groups") ?: JSONArray()
+            for (i in 0 until groups.length()) {
+                val g = groups.optJSONObject(i) ?: continue
+                if (g.optString("date", "") != dateKey) continue
+                val arr = g.optJSONArray("items") ?: continue
+                for (j in 0 until arr.length()) {
+                    val it = arr.optJSONObject(j) ?: continue
+                    val id = it.optString("id", "")
+                    val due = it.optString("due", "").ifBlank { dateKey }
+                    if (due != dateKey || isRangeCalendarItem(it, due) || isDoneItem(it)) continue
+                    if (id.isNotBlank() && !seenIds.add(id)) continue
+                    val txt = it.optString("text", "").trim()
+                    if (txt.isNotBlank()) titles.add(txt)
+                }
+            }
+
+            val calArr = tObj.optJSONArray("calendarItems") ?: JSONArray()
+            for (i in 0 until calArr.length()) {
+                val c = calArr.optJSONObject(i) ?: continue
+                val id = c.optString("id", "")
+                val due = c.optString("due", "")
+                if (due != dateKey || isRangeCalendarItem(c, due) || isDoneItem(c)) continue
+                if (id.isNotBlank() && !seenIds.add(id)) continue
+                val txt = c.optString("text", "").trim()
+                if (txt.isNotBlank()) titles.add(txt)
+            }
+
+            RolloverCheckResult(true, titles)
+        } catch (_: Exception) {
+            RolloverCheckResult(false, emptyList())
+        }
+    }
+
+    @Synchronized
+    fun rolloverTodosInSnapshot(fromDate: String, toDate: String): Int {
+        if (fromDate.isBlank() || toDate.isBlank() || fromDate == toDate) return 0
+        val raw = getSnapshotsRaw()
+        if (raw.isBlank()) return 0
+        return try {
+            val root = JSONObject(raw)
+            val tObj = root.optJSONObject("todo") ?: return 0
+            val movedIds = mutableListOf<String>()
+            val movedIdSet = mutableSetOf<String>()
+            val movedGroupObjects = mutableListOf<JSONObject>()
+
+            val calArr = tObj.optJSONArray("calendarItems") ?: JSONArray()
+            for (i in 0 until calArr.length()) {
+                val c = calArr.optJSONObject(i) ?: continue
+                val due = c.optString("due", "")
+                if (due == fromDate && !isRangeCalendarItem(c, due) && !isDoneItem(c)) {
+                    c.put("due", toDate)
+                    val id = c.optString("id", "")
+                    if (id.isNotBlank() && movedIdSet.add(id)) movedIds.add(id)
+                }
+            }
+
+            val groups = tObj.optJSONArray("groups") ?: JSONArray()
+            var toGroupItems: JSONArray? = null
+            for (i in 0 until groups.length()) {
+                val g = groups.optJSONObject(i) ?: continue
+                if (g.optString("date", "") == toDate) {
+                    toGroupItems = g.optJSONArray("items")
+                    if (toGroupItems == null) {
+                        toGroupItems = JSONArray()
+                        g.put("items", toGroupItems)
+                    }
+                }
+            }
+
+            for (i in 0 until groups.length()) {
+                val g = groups.optJSONObject(i) ?: continue
+                if (g.optString("date", "") != fromDate) continue
+                val arr = g.optJSONArray("items") ?: continue
+                val keep = JSONArray()
+                for (j in 0 until arr.length()) {
+                    val item = arr.optJSONObject(j) ?: continue
+                    val due = item.optString("due", "").ifBlank { fromDate }
+                    if (due == fromDate && !isRangeCalendarItem(item, due) && !isDoneItem(item)) {
+                        item.put("due", toDate)
+                        val id = item.optString("id", "")
+                        if (id.isNotBlank() && movedIdSet.add(id)) movedIds.add(id)
+                        movedGroupObjects.add(item)
+                    } else {
+                        keep.put(item)
+                    }
+                }
+                g.put("items", keep)
+            }
+
+            if (toGroupItems != null && movedGroupObjects.isNotEmpty()) {
+                val merged = JSONArray()
+                val seenTo = mutableSetOf<String>()
+                for (item in movedGroupObjects) {
+                    val id = item.optString("id", "")
+                    if (id.isBlank() || seenTo.add(id)) merged.put(item)
+                }
+                for (k in 0 until toGroupItems.length()) {
+                    val ex = toGroupItems.optJSONObject(k) ?: continue
+                    val id = ex.optString("id", "")
+                    if (id.isBlank() || seenTo.add(id)) merged.put(ex)
+                }
+                for (i in 0 until groups.length()) {
+                    val g = groups.optJSONObject(i) ?: continue
+                    if (g.optString("date", "") == toDate) {
+                        g.put("items", merged)
+                        break
+                    }
+                }
+            }
+
+            if (movedIds.isNotEmpty()) {
+                root.put("todo", tObj)
+                saveSnapshotsRaw(root.toString())
+                enqueuePendingRollover(fromDate, toDate, movedIds)
+            }
+            movedIds.size
+        } catch (_: Exception) {
+            0
+        }
+    }
+
     fun saveAlarmsRaw(json: String) {
         prefs.edit().putString(KEY_ALARMS, json).apply()
     }
@@ -177,6 +322,23 @@ class AppPrefs(context: Context) {
     }
 
     @Synchronized
+    fun enqueuePendingRollover(fromDate: String, toDate: String, ids: List<String>) {
+        val arr = try {
+            JSONArray(prefs.getString(KEY_PENDING_ROLLOVERS, "[]") ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val idArr = JSONArray()
+        ids.forEach { if (it.isNotBlank()) idArr.put(it) }
+        arr.put(JSONObject().apply {
+            put("fromDate", fromDate)
+            put("toDate", toDate)
+            put("ids", idArr)
+        })
+        prefs.edit().putString(KEY_PENDING_ROLLOVERS, arr.toString()).apply()
+    }
+
+    @Synchronized
     fun setPendingDeepLink(action: String, payload: String) {
         val o = JSONObject().apply {
             put("action", action)
@@ -210,6 +372,13 @@ class AppPrefs(context: Context) {
             } catch (_: Exception) {
             }
         }
+        val rolloversRaw = prefs.getString(KEY_PENDING_ROLLOVERS, null)
+        if (!rolloversRaw.isNullOrBlank()) {
+            try {
+                root.put("rollovers", JSONArray(rolloversRaw))
+            } catch (_: Exception) {
+            }
+        }
         val dlRaw = prefs.getString(KEY_PENDING_DEEPLINK, null)
         if (!dlRaw.isNullOrBlank()) {
             try {
@@ -233,6 +402,7 @@ class AppPrefs(context: Context) {
         }
         prefs.edit()
             .remove(KEY_PENDING_TOGGLES)
+            .remove(KEY_PENDING_ROLLOVERS)
             .remove(KEY_PENDING_DEEPLINK)
             .remove(KEY_PENDING_LINK)
             .remove(KEY_PENDING_FILES)
@@ -251,6 +421,7 @@ class AppPrefs(context: Context) {
         private const val KEY_CAL_YEAR = "cal_widget_year"
         private const val KEY_CAL_MONTH = "cal_widget_month"
         private const val KEY_PENDING_TOGGLES = "pending_toggles"
+        private const val KEY_PENDING_ROLLOVERS = "pending_rollovers"
         private const val KEY_PENDING_DEEPLINK = "pending_deeplink"
         private const val KEY_PENDING_LINK = "pending_shared_link"
         private const val KEY_PENDING_FILES = "pending_shared_files"

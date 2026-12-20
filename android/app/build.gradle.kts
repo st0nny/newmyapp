@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.st0nny.powerhome"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.1.4 (2026.12.19)"
+        versionCode = 7
+        versionName = "1.1.5 (2026.12.20)"
 
         buildConfigField("String", "SITE_URL", "\"https://st0nny.github.io/newmyapp/\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")

@@ -1,7 +1,7 @@
 /* Android WebView Native Bridge */
 (function(){
  var _syncTimer=null,_lastSnapSig="",_lastAlarmSig="";
- var _pendingRoute=null,_pendingLink=null,_pendingFiles=null,_pendingToggles=[];
+ var _pendingRoute=null,_pendingLink=null,_pendingFiles=null,_pendingToggles=[],_pendingRollovers=[];
 
  function nativeObj(){
   return (typeof window.PowerHomeNative==="object"&&window.PowerHomeNative)?window.PowerHomeNative:null;
@@ -451,6 +451,29 @@
     });
    }
   }
+  if(sd&&sd.rollover&&typeof addDaysStr==="function"){
+   for(var roff=0;roff<7;roff++){
+    var rKey=addDaysStr(td,roff);
+    var rPending=items.filter(function(x){
+     return x&&x.kind==="todo"&&stFn(x)!=="done"&&x.due===rKey&&!(x.end&&x.end>x.due);
+    });
+    if(rPending.length){
+     var rAt=new Date(rKey+"T"+sd.rollover+":00").getTime();
+     if(!isNaN(rAt)){
+      var rPrev=rPending.slice(0,4).map(function(x){return x.text;}).join(" · ")+(rPending.length>4?" 외 "+(rPending.length-4)+"개":"");
+      addAlarm({
+       key:"rollover|"+rKey+"|"+sd.rollover,
+       triggerAt:rAt,
+       title:"📋 미완료 할 일 "+rPending.length+"개",
+       body:rPrev+"\n내일로 이월할까요?",
+       channel:"rollover",
+       action:"todo_day",
+       payload:rKey
+      });
+     }
+    }
+   }
+  }
 
   if(typeof getPinnedSched==="function"&&typeof effectiveSchedSlots==="function"&&typeof slotAlertsOf==="function"&&typeof addDaysStr==="function"){
    var sched=getPinnedSched();
@@ -522,6 +545,9 @@
     if(p&&Array.isArray(p.toggles)&&p.toggles.length){
      _pendingToggles=_pendingToggles.concat(p.toggles);
     }
+    if(p&&Array.isArray(p.rollovers)&&p.rollovers.length){
+     _pendingRollovers=_pendingRollovers.concat(p.rollovers);
+    }
     if(p&&p.deepLink){
      _pendingRoute=p.deepLink;
     }
@@ -567,6 +593,31 @@
   });
   if(changed&&typeof render==="function"){
    render();
+   scheduleSync(50);
+  }
+ }
+
+ function applyPendingRollovers(){
+  if(!_pendingRollovers.length)return;
+  if(typeof user==="undefined"||!user||typeof items==="undefined"||typeof moveT!=="function")return;
+  var list=_pendingRollovers.slice();
+  _pendingRollovers=[];
+  var movedTotal=0;
+  list.forEach(function(ro){
+   if(!ro||!ro.toDate||!Array.isArray(ro.ids)||!ro.ids.length)return;
+   var moveIds=ro.ids.filter(function(id){
+    var it=items.filter(function(x){return x&&x.id===id&&x.kind==="todo";})[0];
+    if(!it)return false;
+    var st=typeof tst==="function"?tst(it):(it.done?"done":"todo");
+    return st!=="done"&&!(it.end&&it.end>it.due)&&(!ro.fromDate||it.due===ro.fromDate);
+   });
+   if(moveIds.length){
+    moveT(moveIds,ro.toDate);
+    movedTotal+=moveIds.length;
+   }
+  });
+  if(movedTotal>0){
+   if(typeof toast==="function")toast("미완료 할 일 "+movedTotal+"개를 내일로 이동했어요");
    scheduleSync(50);
   }
  }
@@ -728,6 +779,7 @@
  function applyPendingWhenReady(){
   if(typeof user==="undefined"||!user||user._cached)return;
   applyPendingTodoToggles();
+  applyPendingRollovers();
   if(_pendingFiles){
    handleSharedFiles(_pendingFiles);
    return;
@@ -753,6 +805,8 @@
  }
 
  function onBackPressed(){
+  var cpPanel=document.querySelector(".ff-rcppanel.open");
+  if(cpPanel){if(typeof cpPanel._close==="function")cpPanel._close();return true;}
   var cropOv=document.querySelector(".dd-crop-ov");
   if(cropOv){cropOv.remove();return true;}
   if(typeof cfgOpen!=="undefined"&&typeof bgJobsOpen!=="undefined"&&(cfgOpen||bgJobsOpen)){

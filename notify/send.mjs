@@ -78,19 +78,33 @@ for(const u of users){
   }
   if(Object.keys(patch).length){patch.updatedAt=Date.now();await d.ref.update(patch);}
  }
- // 2) 일일 알림 (오늘 할 일 요약)
+ // 2) 일일 알림 & 3) 이월 알림
  const sd=await col.doc("settings").get();
  if(sd.exists){
-  const s=sd.data(),ds=s.dailySent||{},n=nowIn(s.tz||"Asia/Seoul");
+  const s=sd.data(),ds=Object.assign({},s.dailySent||{}),n=nowIn(s.tz||"Asia/Seoul");
+  const sPatch={};
   let ch=false;
   for(const t of (s.daily||[])){
    const [h,mi]=t.split(":").map(Number),tm=h*60+mi;
    if(n.mod>=tm&&n.mod-tm<=180&&ds[t]!==n.date){
-    const today=todos.map(d=>d.data()).filter(x=>!x._deleted&&x.due===n.date&&!(x.done||x.status==="done")).sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"));
-    const body=today.length?today.slice(0,5).map(x=>(x.time?x.time+" ":"")+x.text).join(" · ")+(today.length>5?` 외 ${today.length-5}개`:""):"오늘 할 일이 없어요 🎉";
-    await send(`📋 오늘 할 일 ${today.length}개`,body);ds[t]=n.date;ch=true;console.log("daily:",t);
+    const todayList=todos.map(d=>d.data()).filter(x=>!x._deleted&&x.due===n.date&&!(x.done||x.status==="done")).sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"));
+    const body=todayList.length?todayList.slice(0,5).map(x=>(x.time?x.time+" ":"")+x.text).join(" · ")+(todayList.length>5?` 외 ${todayList.length-5}개`:""):"오늘 할 일이 없어요 🎉";
+    await send(`📋 오늘 할 일 ${todayList.length}개`,body);ds[t]=n.date;ch=true;console.log("daily:",t);
    }
   }
-  if(ch)await sd.ref.update({dailySent:ds,updatedAt:Date.now()});
+  if(ch)sPatch.dailySent=ds;
+  if(typeof s.rollover==="string"&&/^\d{2}:\d{2}$/.test(s.rollover)){
+   const [rh,rmi]=s.rollover.split(":").map(Number),rtm=rh*60+rmi;
+   if(n.mod>=rtm&&n.mod-rtm<=180&&s.rolloverSent!==n.date){
+    const inc=todos.map(d=>d.data()).filter(x=>!x._deleted&&x.due===n.date&&!(x.end&&x.end>x.due)&&!(x.done||x.status==="done")).sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"));
+    if(inc.length){
+     const rBody=inc.slice(0,4).map(x=>(x.time?x.time+" ":"")+x.text).join(" · ")+(inc.length>4?` 외 ${inc.length-4}개`:"")+" · 내일로 이월할까요?";
+     await send(`📋 미완료 할 일 ${inc.length}개`,rBody);
+     sPatch.rolloverSent=n.date;
+     console.log("rollover:",s.rollover,inc.length);
+    }
+   }
+  }
+  if(Object.keys(sPatch).length){sPatch.updatedAt=Date.now();await sd.ref.update(sPatch);}
  }
 }

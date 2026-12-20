@@ -439,6 +439,24 @@ function dailySettings(v){
  v.appendChild($("div",{class:"row"},list.length<3?btn("＋ 시간 추가 ("+list.length+"/3)",function(){list.push("08:00");persist();}):$("span",{class:"s",textContent:"최대 3개까지예요"})));
  v.appendChild($("div",{class:"s",style:"margin-top:6px",textContent:"정한 시간에 오늘 할 일 요약을 푸시로 보내요. 푸시 알림이 켜져 있어야 해요."}));
 }
+function rolloverSettings(v){
+ var sd=items.filter(function(x){return x.id==="settings"&&x.kind==="settings";})[0]||{id:"settings",kind:"settings",daily:[],dailySent:{}};
+ var curTime=(typeof sd.rollover==="string"&&/^\d{2}:\d{2}$/.test(sd.rollover))?sd.rollover:"";
+ var persist=function(nextTime){
+  sd.rollover=nextTime||"";
+  sd.tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if(!nextTime)delete sd.rolloverSent;
+  save(sd);
+ };
+ if(curTime){
+  var ti=time24(curTime,{onChange:function(v0){if(v0)persist(v0);}});
+  v.appendChild($("div",{class:"row",style:"flex-wrap:nowrap;margin-bottom:6px"},ti,$("button",{type:"button",class:"xb",textContent:"✕",on:{click:function(){persist("");}}})));
+ }else{
+  v.appendChild($("div",{class:"row"},btn("＋ 이월 알림 시간 설정",function(){persist("22:00");})));
+ }
+ var nat=!!(window.__phNative&&__phNative.isNative&&__phNative.isNative());
+ v.appendChild($("div",{class:"s",style:"margin-top:6px",textContent:"설정한 시간에 완료되지 않은 오늘 할 일이 있으면 다음날로 이월 알림을 띄워요."+(nat?" 알림에서 '내일로 이월'을 누르면 앱을 열지 않고 바로 이동해요.":"")}));
+}
 function backupSection(v,label,kinds){
  var f=$("input",{type:"file",accept:".json,application/json",style:"display:none",onchange:function(){if(this.files[0])restoreBackup(this.files[0],kinds);this.value="";}});
  v.appendChild($("div",{class:"set-sec"},
@@ -582,6 +600,7 @@ function applyRestoredPrefs(prefs){
   if(typeof prefs.ffReaderCfg.fontSize==="number")ffReaderCfg.fontSize=Math.min(28,Math.max(13,prefs.ffReaderCfg.fontSize));
   if(typeof prefs.ffReaderCfg.lineHeight==="number")ffReaderCfg.lineHeight=Math.min(2.5,Math.max(1.4,prefs.ffReaderCfg.lineHeight));
   if(prefs.ffReaderCfg.theme==="light"||prefs.ffReaderCfg.theme==="sepia"||prefs.ffReaderCfg.theme==="dark")ffReaderCfg.theme=prefs.ffReaderCfg.theme;
+  if(typeof ffNormReaderFont==="function"&&prefs.ffReaderCfg.font)ffReaderCfg.font=ffNormReaderFont(prefs.ffReaderCfg.font);
   if(typeof ffSaveReaderCfg==="function")ffSaveReaderCfg();
  }
 }

@@ -1348,6 +1348,9 @@ function pushSettings(v){
  var dSec=$("div",{class:"set-sec"},$("h3",{textContent:"일일 알림"}));
  dailySettings(dSec);
  wrap.appendChild(dSec);
+ var rSec=$("div",{class:"set-sec"},$("h3",{textContent:"이월 설정"}));
+ rolloverSettings(rSec);
+ wrap.appendChild(rSec);
  backupSection(wrap,"todo",["todo","tag","settings"]);
  v.appendChild(wrap);
 }

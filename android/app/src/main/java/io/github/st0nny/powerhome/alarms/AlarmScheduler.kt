@@ -14,6 +14,7 @@ object AlarmScheduler {
     const val CHANNEL_TODO = "todo_alerts"
     const val CHANNEL_MILITARY = "military_alerts"
     const val CHANNEL_DAILY = "daily_alerts"
+    const val CHANNEL_ROLLOVER = "rollover_alerts"
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -28,6 +29,10 @@ object AlarmScheduler {
             },
             NotificationChannel(CHANNEL_DAILY, "일일 요약 알림", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "매일 정해진 시간 오늘 할 일 요약"
+            },
+            NotificationChannel(CHANNEL_ROLLOVER, "할 일 이월 알림", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "미완료 할 일을 다음날로 이월하는 알림"
+                enableVibration(true)
             }
         )
         nm.createNotificationChannels(channels)
