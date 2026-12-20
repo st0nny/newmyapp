@@ -740,6 +740,7 @@ function ffStackUrl(){
   if(m.t==="ffform")return NAMES.fanfic+"/edit"+ffBuildQuery([["id",m.id||""]]);
   if(m.t==="ffseries"&&m.name)return NAMES.fanfic+"/series"+ffBuildQuery([["name",m.name],["cp",(m.cp&&m.cp!=="전체")?m.cp:""]]);
   if(m.t==="ffseriesedit"&&m.name)return NAMES.fanfic+"/series-edit"+ffBuildQuery([["name",m.name]]);
+  if(m.t==="ffseriesmanage"&&m.name)return NAMES.fanfic+"/series-manage"+ffBuildQuery([["name",m.name]]);
   if(m.t==="ffcpview"){
    if(m.id)return NAMES.fanfic+"/cp"+ffBuildQuery([["id",m.id]]);
    if(m.cpName)return NAMES.fanfic+"/cp"+ffBuildQuery([["name",m.cpName]]);
@@ -979,6 +980,10 @@ function applyRoute(){
     ffTab="백업";
     var sen=sp.get("name")||"";
     if(sen)stack.push({t:"ffseriesedit",name:sen});
+   }else if(sub==="series-manage"){
+    ffTab="백업";
+    var smn=sp.get("name")||"";
+    if(smn)stack.push({t:"ffseriesmanage",name:smn});
    }else if(sub==="split"){
     ffTab="백업";
     stack.push({t:"ffsplit",id:sp.get("id")||""});

@@ -1,6 +1,31 @@
 /* === Fanfic Archive, CP & Reader === */
-var FF_SORTS=["최신순","오래된순","별점 높은순","별점 낮은순","글자수 많은순","글자수 적은순","제목순","제목 역순"];
-var FF_SERIES_SORTS=["최신순","오래된순","회차 많은순","회차 적은순","별점 높은순","별점 낮은순","글자수 많은순","글자수 적은순","제목순","제목 역순"];
+var FF_SORTS=["최신순","오래된순","별점 높은순","별점 낮은순","글자수 많은순","글자수 적은순","제목순","제목 역순","무작위순"];
+var FF_SERIES_SORTS=["최신순","오래된순","회차 많은순","회차 적은순","별점 높은순","별점 낮은순","글자수 많은순","글자수 적은순","제목순","제목 역순","무작위순"];
+var ffRandSeeds={
+ backup:(Math.random()*0x7fffffff)|0,
+ series:(Math.random()*0x7fffffff)|0,
+ search:(Math.random()*0x7fffffff)|0
+};
+function ffReshuffle(scope){
+ var key=scope==="series"?"series":(scope==="search"?"search":"backup");
+ var next=(Math.random()*0x7fffffff)|0;
+ if(next===ffRandSeeds[key])next=(next+0x9e3779b1)|0;
+ ffRandSeeds[key]=next;
+ return next;
+}
+function ffRandHash(str,seed){
+ var s=String(str||""),h=(seed|0)^0x811c9dc5;
+ for(var i=0;i<s.length;i++){
+  h^=s.charCodeAt(i);
+  h=Math.imul(h,0x01000193);
+ }
+ h^=h>>>16;h=Math.imul(h,0x85ebca6b);
+ h^=h>>>13;h=Math.imul(h,0xc2b2ae35);
+ return (h^(h>>>16))>>>0;
+}
+function ffShuffleIconSvg(sz){
+ return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>';
+}
 function ffNormSort(s){
  if(s==="별점순")return "별점 높은순";
  if(s==="글자수순")return "글자수 많은순";
@@ -2826,8 +2851,16 @@ function ffFormatChars(n){
  var num=Number(n)||0;
  return num.toLocaleString("ko-KR")+"자";
 }
-function ffSortList(arr,sortKey){
+function ffSortList(arr,sortKey,randSeed){
  var sk=ffNormSort(sortKey);
+ if(sk==="무작위순"){
+  var seed=(typeof randSeed==="number")?randSeed:ffRandSeeds.backup;
+  return arr.slice().sort(function(a,b){
+   var dh=ffRandHash(a&&a.i,seed)-ffRandHash(b&&b.i,seed);
+   if(dh!==0)return dh;
+   return String(a&&a.i||"").localeCompare(String(b&&b.i||""));
+  });
+ }
  return arr.slice().sort(function(a,b){
   if(sk==="별점 높은순"){
    var dr=(Number(b.r)||0)-(Number(a.r)||0);
@@ -3563,7 +3596,7 @@ function ffSearchView(v){
  var draw=function(skipUrlSync,pushPage){
   head.textContent="";
   box.textContent="";
-  var sig=JSON.stringify([q,ffSearchCfg.sort,ffSearchCfg.deep,ffSearchCfg.series,ffSearchCfg.adult,ffSearchCfg.cps,ffSearchCfg.top,ffSearchCfg.bottom,ffSearchCfg.work]);
+  var sig=JSON.stringify([q,ffSearchCfg.sort,ffSearchCfg.sort==="무작위순"?ffRandSeeds.search:0,ffSearchCfg.deep,ffSearchCfg.series,ffSearchCfg.adult,ffSearchCfg.cps,ffSearchCfg.top,ffSearchCfg.bottom,ffSearchCfg.work]);
   if(lastSig!==null&&sig!==lastSig)ffSearchPage=1;
   lastSig=sig;
 
@@ -3594,13 +3627,18 @@ function ffSearchView(v){
    }
    return true;
   }):[];
-  list=ffSortList(list,ffSearchCfg.sort);
+  list=ffSortList(list,ffSearchCfg.sort,ffRandSeeds.search);
   ffVisibleIds=list.map(function(x){return x.i;});
 
   var curSort=ffNormSort(ffSearchCfg.sort);
-  var sl=opts($("select",{style:"flex:none;width:auto;border:0;background:none;font-weight:600",onchange:function(){ffSearchCfg.sort=this.value;draw(false,false);}}),FF_SORTS,curSort);
+  var sl=opts($("select",{style:"flex:none;width:auto;border:0;background:none;font-weight:600",onchange:function(){
+   ffSearchCfg.sort=this.value;
+   if(ffSearchCfg.sort==="무작위순")ffReshuffle("search");
+   draw(false,false);
+  }}),FF_SORTS,curSort);
+  var rBtn=curSort==="무작위순"?$("button",{type:"button",class:"gear-btn sm",title:"다시 섞기","aria-label":"다시 섞기",innerHTML:ffShuffleIconSvg(14),on:{click:function(){ffReshuffle("search");draw(false,false);}}}):null;
   var fBtn=$("button",{type:"button",class:"gear-btn sm"+(ffSearchCfg.open||hasFilter||ffSearchCfg.deep?" on":""),title:"필터",innerHTML:filterIconSvg(14),on:{click:function(){ffSearchCfg.open=!ffSearchCfg.open;drawPanel();draw(true,false);}}});
-  head.appendChild($("div",{class:"cnt"},$("span",{textContent:(hasQ||hasFilter)?(list.length+"편"):"검색"}),$("div",{style:"display:flex;align-items:center;gap:6px"},fBtn,sl)));
+  head.appendChild($("div",{class:"cnt"},$("span",{textContent:(hasQ||hasFilter)?(list.length+"편"):"검색"}),$("div",{style:"display:flex;align-items:center;gap:6px"},rBtn,fBtn,sl)));
 
   if(!hasQ&&!hasFilter){
    ffSearchPage=1;
@@ -3873,7 +3911,10 @@ function ffSeriesSheet(m){
   ));
   w.appendChild($("div",{class:"cnt",style:"margin:0 0 8px"},
    $("span",{textContent:ordered.length+"화 · "+ffFormatChars(totalChars)}),
-   sortSel
+   $("div",{style:"display:flex;align-items:center;gap:6px"},
+    btn("회차 관리",function(){push({t:"ffseriesmanage",name:seriesName});},"ghost ff-ser-mgr-btn"),
+    sortSel
+   )
   ));
   if(!shown.length){
    w.appendChild($("div",{class:"empty",textContent:"이 시리즈에 등록된 글이 없어요"}));
@@ -3899,8 +3940,6 @@ function ffSeriesEditSheet(m){
  }
  m._waitingLoad=false;
  var epIds=eps0.map(function(x){return x.i;});
- var epAdultMap={};
- eps0.forEach(function(x){epAdultMap[x.i]=!!x.n;});
  var poster=(rec&&rec.poster)||"";
  var nameInp=$("input",{placeholder:"시리즈명",required:true,value:seriesName==="시리즈 미지정"?"":seriesName});
  var subInp=$("input",{placeholder:"부제",value:(rec&&rec.subtitle)||""});
@@ -3908,17 +3947,11 @@ function ffSeriesEditSheet(m){
  var topTok=ffTokenInput("공 태그",meta0.topTags,function(){return ffFieldValues("gt");});
  var botTok=ffTokenInput("수 태그",meta0.bottomTags,function(){return ffFieldValues("gb");});
  var workTok=ffTokenInput("작품 태그",meta0.workTags,function(){return ffFieldValues("g");});
- var adultBadgeWrap=$("div",{class:"row",style:"align-items:center;gap:6px;margin-bottom:6px"});
- var drawAdultStatus=function(){
-  adultBadgeWrap.textContent="";
-  var anyAdult=epIds.some(function(id0){return !!epAdultMap[id0];});
-  adultBadgeWrap.appendChild($("span",{class:"ff-pill "+(anyAdult?"adult":"cp"),textContent:anyAdult?"성인물":"일반"}));
- };
 
  var pSeq=0,upBusy=false;
  var upEl=$("span",{class:"s",style:"font-size:11px;display:none",textContent:"업로드 중…"});
  var pThumb=$("button",{type:"button",class:"ff-cp-thumb-btn portrait",on:{click:function(){pInp.click();}}});
- var pRmBtn=btn("포스터 삭제",function(){pSeq++;upBusy=false;poster="";drawPoster();},"ghost");
+ var pRmBtn=btn("사진 삭제",function(){pSeq++;upBusy=false;poster="";drawPoster();},"ghost ff-cp-del-btn");
  var drawPoster=function(){
   pThumb.textContent="";
   if(poster){
@@ -3954,18 +3987,111 @@ function ffSeriesEditSheet(m){
   this.value="";
  }});
  drawPoster();
- var posterWrap=$("div",{class:"row",style:"align-items:center;gap:10px;margin-bottom:10px"},
+ var posterCol=$("div",{class:"ff-cp-photo-col"},
   pInp,
   pThumb,
-  $("div",{style:"display:flex;flex-direction:column;gap:4px"},
-   btn("포스터 선택",function(){pInp.click();},"ghost"),
-   pRmBtn,
-   upEl
-  )
+  pRmBtn,
+  upEl
  );
+
+ var serBtns=fbtns("저장");
+ return $("form",{class:"card",on:{submit:function(ev){
+  ev.preventDefault();
+  var nextName=nameInp.value.trim()||(seriesName==="시리즈 미지정"?"시리즈 미지정":"");
+  if(!nextName){toast("시리즈명을 입력하세요");return;}
+  var cpVals=ffCleanList(cpTok.values());
+  var topVals=ffCleanList(topTok.values());
+  var botVals=ffCleanList(botTok.values());
+  var workVals=ffCleanList(workTok.values());
+  var subVal=subInp.value.trim();
+  var posterVal=poster;
+  var origOrderSnap=(rec&&Array.isArray(rec.epOrder))?rec.epOrder.slice():epIds.slice();
+  var origRecSnap=rec;
+  var origSeriesName=seriesName;
+  var serHeavy=(isDataImgUrl(posterVal)&&isRemoteCloud())||(nextName!==origSeriesName&&epIds.length>=10);
+  pop();
+  if(serHeavy)toast("작업 목록으로 이동했습니다");
+  (serHeavy?startBgJob:runQuickTask)(nextName+" 시리즈 저장",async function(prog){
+   prog(15,"시리즈 정보 정리 중");
+   var finalPoster=posterVal;
+   if(isDataImgUrl(posterVal)&&isRemoteCloud()){
+    prog(30,"포스터 업로드 중");
+    finalPoster=await tryUploadToCloudinary(posterVal,"series");
+   }
+   var targetRec=(nextName!==origSeriesName?ffSeriesRec(nextName):null)||origRecSnap;
+   var nextOrder=origOrderSnap.slice();
+   if(targetRec&&targetRec!==origRecSnap&&Array.isArray(targetRec.epOrder)){
+    targetRec.epOrder.forEach(function(id0){if(nextOrder.indexOf(id0)<0)nextOrder.push(id0);});
+   }
+   var nextRec={
+    id:(targetRec&&targetRec.id)||("ffs_"+nid()),
+    kind:"ff_series",
+    name:nextName,
+    subtitle:subVal,
+    hasMeta:true,
+    cp:cpVals.join(", "),
+    topTags:topVals,
+    bottomTags:botVals,
+    workTags:workVals,
+    poster:finalPoster,
+    epOrder:nextOrder,
+    created:(targetRec&&targetRec.created)||Date.now()
+   };
+   cpVals.forEach(function(c){ffEnsureCpRecord(c,"");});
+   var workingIdx=ffIndexItems;
+   var idxDirty=false;
+   if(origRecSnap&&targetRec&&origRecSnap.id!==targetRec.id)delQuiet(origRecSnap.id);
+   if(nextName!==origSeriesName){
+    prog(62,"시리즈명 변경 중");
+    workingIdx=await ffRenameSeriesWorks(origSeriesName,nextName,{baseIndex:workingIdx,skipIndexSave:true});
+    idxDirty=true;
+    stack.forEach(function(s0){
+     if((s0.t==="ffseries"||s0.t==="ffseriesmanage")&&s0.name===origSeriesName)s0.name=nextName;
+    });
+   }
+   if(idxDirty){
+    prog(84,"목록 저장 중");
+    await ffSaveIndexDoc(workingIdx);
+   }
+   prog(94,"시리즈 저장 중");
+   saveQuiet(nextRec);
+   prog(100,"저장 완료");
+   renderIfIdle();
+   toast("시리즈 설정을 저장했어요");
+  });
+ }}},
+  $("div",{class:"sh",textContent:"시리즈 수정"}),
+  $("div",{class:"ff-cp-split"},
+   posterCol,
+   $("div",{class:"ff-cp-fields-col"},
+    fld("시리즈명",clr(nameInp)),
+    fld("부제",clr(subInp))
+   )
+  ),
+  cpTok.el,
+  topTok.el,
+  botTok.el,
+  workTok.el,
+  serBtns
+ );
+}
+function ffSeriesManageSheet(m){
+ var seriesName=(m&&m.name)||"시리즈 미지정";
+ var eps0=ffSeriesEpisodes(seriesName,"전체");
+ var meta0=ffSeriesMeta(seriesName,eps0);
+ var rec=meta0.rec;
+ if(!eps0.length&&!rec&&((user&&user._cached)||ffIndexLoading)){
+  m._waitingLoad=true;
+  return $("div",{class:"card"},$("div",{class:"empty",textContent:"회차 정보를 불러오는 중…"}));
+ }
+ m._waitingLoad=false;
+ var epIds=eps0.map(function(x){return x.i;});
+ var epAdultMap={};
+ eps0.forEach(function(x){epAdultMap[x.i]=!!x.n;});
 
  var epBox=$("div",{class:"ff-ep-list"});
  var epCntEl=$("span",{class:"s"});
+ var revBtn=btn("순서 뒤집기",function(){epIds.reverse();drawEps();},"ghost");
  var openEpDeleteChoice=function(ep){
   var ov=$("div",{class:"dd-crop-ov",style:"z-index:9999",on:{click:function(e){if(e.target===ov)ov.remove();}}},
    $("div",{class:"dd-crop-box",style:"max-width:310px;gap:12px;padding:18px"},
@@ -4002,7 +4128,7 @@ function ffSeriesEditSheet(m){
    return it&&it.s&&ffSeriesNameOf(it)===seriesName;
   });
   epCntEl.textContent=epIds.length+"화";
-  drawAdultStatus();
+  revBtn.style.display=epIds.length>1?"":"none";
   if(!epIds.length){
    epBox.appendChild($("div",{class:"empty",style:"padding:16px 0",textContent:"등록된 회차가 없어요"}));
    return;
@@ -4053,71 +4179,49 @@ function ffSeriesEditSheet(m){
  };
  drawEps();
 
- var serBtns=fbtns("저장");
+ var mgrBtns=fbtns("저장");
  return $("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
-  var nextName=nameInp.value.trim()||(seriesName==="시리즈 미지정"?"시리즈 미지정":"");
-  if(!nextName){toast("시리즈명을 입력하세요");return;}
-  var cpVals=ffCleanList(cpTok.values());
-  var topVals=ffCleanList(topTok.values());
-  var botVals=ffCleanList(botTok.values());
-  var workVals=ffCleanList(workTok.values());
-  var subVal=subInp.value.trim();
-  var posterVal=poster;
   var epOrderSnap=epIds.slice();
   var epAdultSnap=Object.assign({},epAdultMap);
   var origRecSnap=rec;
-  var origSeriesName=seriesName;
-  var serAdultChCnt=0;
+  var adultChCnt=0;
   ffIndexItems.forEach(function(x){
-   if(epAdultSnap.hasOwnProperty(x.i)&&(!!x.n)!==!!epAdultSnap[x.i])serAdultChCnt++;
+   if(epAdultSnap.hasOwnProperty(x.i)&&(!!x.n)!==!!epAdultSnap[x.i])adultChCnt++;
   });
-  var serHeavy=(isDataImgUrl(posterVal)&&isRemoteCloud())||(nextName!==origSeriesName&&epOrderSnap.length>=10)||serAdultChCnt>=10;
+  var heavy=adultChCnt>=10;
   pop();
-  if(serHeavy)toast("작업 목록으로 이동했습니다");
-  (serHeavy?startBgJob:runQuickTask)(nextName+" 시리즈 저장",async function(prog){
-   prog(10,"시리즈 정보 정리 중");
-   var finalPoster=posterVal;
-   if(isDataImgUrl(posterVal)&&isRemoteCloud()){
-    prog(22,"포스터 업로드 중");
-    finalPoster=await tryUploadToCloudinary(posterVal,"series");
-   }
-   var targetRec=(nextName!==origSeriesName?ffSeriesRec(nextName):null)||origRecSnap;
-   var nextOrder=epOrderSnap.slice();
-   if(targetRec&&targetRec!==origRecSnap&&Array.isArray(targetRec.epOrder)){
-    targetRec.epOrder.forEach(function(id0){if(nextOrder.indexOf(id0)<0)nextOrder.push(id0);});
-   }
+  if(heavy)toast("작업 목록으로 이동했습니다");
+  (heavy?startBgJob:runQuickTask)(seriesName+" 회차 관리 저장",async function(prog){
+   prog(15,"회차 정보 정리 중");
+   var targetRec=origRecSnap||ffSeriesRec(seriesName);
    var nextRec={
     id:(targetRec&&targetRec.id)||("ffs_"+nid()),
     kind:"ff_series",
-    name:nextName,
-    subtitle:subVal,
-    hasMeta:true,
-    cp:cpVals.join(", "),
-    topTags:topVals,
-    bottomTags:botVals,
-    workTags:workVals,
-    poster:finalPoster,
-    epOrder:nextOrder,
+    name:seriesName,
+    subtitle:(targetRec&&targetRec.subtitle)||"",
+    hasMeta:!!(targetRec&&targetRec.hasMeta),
+    cp:(targetRec&&targetRec.cp)||"",
+    topTags:targetRec?ffCleanList(targetRec.topTags):[],
+    bottomTags:targetRec?ffCleanList(targetRec.bottomTags):[],
+    workTags:targetRec?ffCleanList(targetRec.workTags):[],
+    poster:(targetRec&&targetRec.poster)||"",
+    epOrder:epOrderSnap,
     created:(targetRec&&targetRec.created)||Date.now()
    };
-   cpVals.forEach(function(c){ffEnsureCpRecord(c,"");});
    var adultChanges=[];
    ffIndexItems.forEach(function(x){
     if(epAdultSnap.hasOwnProperty(x.i)&&(!!x.n)!==!!epAdultSnap[x.i]){
      adultChanges.push({id:x.i,isAdult:!!epAdultSnap[x.i]});
     }
    });
-   var workingIdx=ffIndexItems;
-   var idxDirty=false;
    if(adultChanges.length){
-    prog(42,"회차 정보 저장 중");
+    prog(42,"성인 설정 저장 중");
     var patchTs=Date.now();
     var chMap={};adultChanges.forEach(function(c){chMap[c.id]=c.isAdult;});
-    workingIdx=workingIdx.map(function(x){
+    var workingIdx=ffIndexItems.map(function(x){
      return chMap.hasOwnProperty(x.i)?Object.assign({},x,{n:chMap[x.i]?1:0,u:patchTs}):x;
     });
-    idxDirty=true;
     var remote=ffIsRemote(),uid=user&&user.uid;
     adultChanges.forEach(function(c){
      delete ffTextCache[c.id];
@@ -4147,47 +4251,24 @@ function ffSeriesEditSheet(m){
       if(d){var upd=Object.assign({},d,{isAdult:c0.isAdult,updatedAt:patchTs});ffDocCache[c0.id]=upd;await ffIdbPut("novels",c0.id,upd);}
      }
     }
-   }
-   if(origRecSnap&&targetRec&&origRecSnap.id!==targetRec.id)delQuiet(origRecSnap.id);
-   if(nextName!==origSeriesName){
-    prog(65,"시리즈명 변경 중");
-    workingIdx=await ffRenameSeriesWorks(origSeriesName,nextName,{baseIndex:workingIdx,skipIndexSave:true});
-    idxDirty=true;
-    stack.forEach(function(s0){
-     if(s0.t==="ffseries"&&s0.name===origSeriesName)s0.name=nextName;
-    });
-   }
-   if(idxDirty){
     prog(84,"목록 저장 중");
     await ffSaveIndexDoc(workingIdx);
    }
-   prog(94,"시리즈 저장 중");
+   prog(94,"회차 순서 저장 중");
    saveQuiet(nextRec);
    prog(100,"저장 완료");
    renderIfIdle();
-   toast("시리즈 설정을 저장했어요");
+   toast("회차 관리를 저장했어요");
   });
  }}},
-  $("div",{class:"sh",textContent:"시리즈 수정"}),
-  fld("시리즈명",clr(nameInp)),
-  fld("부제",clr(subInp)),
-  cpTok.el,
-  topTok.el,
-  botTok.el,
-  workTok.el,
-  $("div",{class:"s",style:"margin-bottom:4px;font-weight:700",textContent:"성인물"}),
-  adultBadgeWrap,
-  $("div",{class:"s",style:"margin:4px 0 6px;font-weight:700",textContent:"포스터"}),
-  posterWrap,
-  $("div",{class:"row",style:"justify-content:space-between;align-items:center;margin-top:4px"},
-   $("div",{class:"row",style:"align-items:center;gap:6px"},
-    $("span",{class:"s",style:"font-weight:700",textContent:"회차 순서"}),
-    epCntEl
-   ),
-   epIds.length>1?btn("순서 뒤집기",function(){epIds.reverse();drawEps();},"ghost"):null
+  $("div",{class:"sh",textContent:"회차 관리"}),
+  $("div",{class:"s",style:"text-align:center;margin-top:-6px;margin-bottom:8px;font-weight:700",textContent:seriesName}),
+  $("div",{class:"row",style:"justify-content:space-between;align-items:center;margin-bottom:6px"},
+   epCntEl,
+   revBtn
   ),
   epBox,
-  serBtns
+  mgrBtns
  );
 }
 function ffSplitSheet(m){
@@ -4766,39 +4847,47 @@ function fanficView(v){
   });
   if(ffFilter.adult==="일반")sOrder=sOrder.filter(function(g){return !g.isAdult;});
   else if(ffFilter.adult==="성인물")sOrder=sOrder.filter(function(g){return g.isAdult;});
-  displayList=sOrder.slice().sort(function(a,b){
-   var ar=a.ratingCnt?(a.ratingSum/a.ratingCnt):0;
-   var br=b.ratingCnt?(b.ratingSum/b.ratingCnt):0;
-   if(curSort==="회차 많은순"){
-    if(b.items.length!==a.items.length)return b.items.length-a.items.length;
-   }else if(curSort==="회차 적은순"){
-    if(a.items.length!==b.items.length)return a.items.length-b.items.length;
-   }else if(curSort==="별점 높은순"){
-    if(br!==ar)return br-ar;
-   }else if(curSort==="별점 낮은순"){
-    if(ar!==br)return ar-br;
-   }else if(curSort==="글자수 많은순"){
-    if(b.chars!==a.chars)return b.chars-a.chars;
-   }else if(curSort==="글자수 적은순"){
-    if(a.chars!==b.chars)return a.chars-b.chars;
-   }else if(curSort==="제목순"){
-    var tc=a.name.localeCompare(b.name,"ko",{numeric:true});
-    if(tc!==0)return tc;
-   }else if(curSort==="제목 역순"){
-    var tc0=b.name.localeCompare(a.name,"ko",{numeric:true});
-    if(tc0!==0)return tc0;
-   }else if(curSort==="오래된순"){
-    var dd0=String(a.latestDate||"9999-99-99").localeCompare(String(b.latestDate||"9999-99-99"));
-    if(dd0!==0)return dd0;
+  if(curSort==="무작위순"){
+   displayList=sOrder.slice().sort(function(a,b){
+    var dh=ffRandHash(a.name,ffRandSeeds.series)-ffRandHash(b.name,ffRandSeeds.series);
+    if(dh!==0)return dh;
     return a.name.localeCompare(b.name,"ko",{numeric:true});
-   }
-   var dd=String(b.latestDate||"").localeCompare(String(a.latestDate||""));
-   if(dd!==0)return dd;
-   return a.name.localeCompare(b.name,"ko",{numeric:true});
-  });
+   });
+  }else{
+   displayList=sOrder.slice().sort(function(a,b){
+    var ar=a.ratingCnt?(a.ratingSum/a.ratingCnt):0;
+    var br=b.ratingCnt?(b.ratingSum/b.ratingCnt):0;
+    if(curSort==="회차 많은순"){
+     if(b.items.length!==a.items.length)return b.items.length-a.items.length;
+    }else if(curSort==="회차 적은순"){
+     if(a.items.length!==b.items.length)return a.items.length-b.items.length;
+    }else if(curSort==="별점 높은순"){
+     if(br!==ar)return br-ar;
+    }else if(curSort==="별점 낮은순"){
+     if(ar!==br)return ar-br;
+    }else if(curSort==="글자수 많은순"){
+     if(b.chars!==a.chars)return b.chars-a.chars;
+    }else if(curSort==="글자수 적은순"){
+     if(a.chars!==b.chars)return a.chars-b.chars;
+    }else if(curSort==="제목순"){
+     var tc=a.name.localeCompare(b.name,"ko",{numeric:true});
+     if(tc!==0)return tc;
+    }else if(curSort==="제목 역순"){
+     var tc0=b.name.localeCompare(a.name,"ko",{numeric:true});
+     if(tc0!==0)return tc0;
+    }else if(curSort==="오래된순"){
+     var dd0=String(a.latestDate||"9999-99-99").localeCompare(String(b.latestDate||"9999-99-99"));
+     if(dd0!==0)return dd0;
+     return a.name.localeCompare(b.name,"ko",{numeric:true});
+    }
+    var dd=String(b.latestDate||"").localeCompare(String(a.latestDate||""));
+    if(dd!==0)return dd;
+    return a.name.localeCompare(b.name,"ko",{numeric:true});
+   });
+  }
   ffVisibleIds=[];
  }else{
-  displayList=ffSortList(filtered,curSort);
+  displayList=ffSortList(filtered,curSort,ffRandSeeds.backup);
   ffVisibleIds=displayList.map(function(x){return x.i;});
  }
 
@@ -4813,15 +4902,21 @@ function fanficView(v){
  var sortSel=opts($("select",{style:"flex:none;width:auto;border:0;background:none;font-weight:600",onchange:function(){
   if(isSeriesTab){
    ffSeriesSort=ffNormSeriesSort(this.value);
+   if(ffSeriesSort==="무작위순")ffReshuffle("series");
    try{localStorage.setItem("ffSeriesSort",ffSeriesSort);}catch(e){}
   }else{
    ffSort=ffNormSort(this.value);
+   if(ffSort==="무작위순")ffReshuffle("backup");
    try{localStorage.setItem("ffSort",ffSort);}catch(e){}
   }
   ffPage=1;render();
  }}),isSeriesTab?FF_SERIES_SORTS:FF_SORTS,curSort);
+ var rBtn=curSort==="무작위순"?$("button",{type:"button",class:"gear-btn sm",title:"다시 섞기","aria-label":"다시 섞기",innerHTML:ffShuffleIconSvg(14),on:{click:function(){
+  ffReshuffle(isSeriesTab?"series":"backup");
+  ffPage=1;drawList(true,false);
+ }}}):null;
  var fBtn=$("button",{type:"button",class:"gear-btn sm"+(ffFilter.open||hasFilter?" on":""),title:"필터",innerHTML:filterIconSvg(14),on:{click:function(){ffFilter.open=!ffFilter.open;drawPanel();drawList(true,false);}}});
- head.appendChild($("div",{class:"cnt"},$("span",{textContent:isSeriesTab?(total+"개 시리즈"):(total+"편")}),$("div",{style:"display:flex;align-items:center;gap:6px"},fBtn,sortSel)));
+ head.appendChild($("div",{class:"cnt"},$("span",{textContent:isSeriesTab?(total+"개 시리즈"):(total+"편")}),$("div",{style:"display:flex;align-items:center;gap:6px"},rBtn,fBtn,sortSel)));
 
  if(!total){
   body.appendChild($("div",{class:"empty",textContent:hasFilter?"필터에 맞는 작품이 없어요":(isSeriesTab?"등록된 시리즈가 없어요":"등록된 작품이 없어요")}));
@@ -6120,8 +6215,10 @@ function ffFormSheet(m){
   ),
   seriesFld,
   cpTok.el,
-  topTok.el,
-  bottomTok.el,
+  $("div",{class:"ff-tag-pair"},
+   topTok.el,
+   bottomTok.el
+  ),
   workTok.el,
   $("div",{class:"fld"},$("span",{textContent:"별점"}),starBox),
   $("div",{class:"fld"},$("span",{textContent:"읽은 날짜"}),readDateWrap),
