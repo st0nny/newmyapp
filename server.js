@@ -320,7 +320,26 @@ app.get("/api/tmdb/tv", async (req, res) => {
     return res.status(400).json({ error: "Invalid TV id" });
   }
   try {
-    const url = `https://api.themoviedb.org/3/tv/${id}?api_key=${encodeURIComponent(apiKey)}&language=ko-KR`;
+    const url = `https://api.themoviedb.org/3/tv/${id}?api_key=${encodeURIComponent(apiKey)}&language=ko-KR&append_to_response=credits`;
+    const upstream = await fetch(url);
+    const data = await upstream.json();
+    res.status(upstream.status).json(data);
+  } catch (err) {
+    res.status(502).json({ error: "Failed to reach TMDB API" });
+  }
+});
+
+app.get("/api/tmdb/movie", async (req, res) => {
+  const apiKey = process.env.TMDB_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ error: "TMDB_API_KEY is not configured" });
+  }
+  const id = String(req.query.id || "").trim();
+  if (!/^\d+$/.test(id)) {
+    return res.status(400).json({ error: "Invalid movie id" });
+  }
+  try {
+    const url = `https://api.themoviedb.org/3/movie/${id}?api_key=${encodeURIComponent(apiKey)}&language=ko-KR&append_to_response=credits`;
     const upstream = await fetch(url);
     const data = await upstream.json();
     res.status(upstream.status).json(data);

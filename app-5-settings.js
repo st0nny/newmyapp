@@ -775,11 +775,11 @@ function wxLocSync(){
  try{var c=JSON.parse(localStorage.getItem("wxloc")||"null");if(c&&c.lat!=null&&c.lon!=null&&c.name)return c;}catch(e){}
  return WX_PRESETS[0];
 }
-var WX_CACHE_KEY="ph_wx_cache_v3",WX_TTL=45*60*1000;
+var WX_CACHE_KEY="ph_wx_cache_v4",WX_TTL=45*60*1000;
 function wxReadCache(L){
  try{
   var c=JSON.parse(localStorage.getItem(WX_CACHE_KEY)||"null");
-  if(c&&c.h&&c.h.precipitation&&c.d&&Math.abs(c.lat-L.lat)<0.001&&Math.abs(c.lon-L.lon)<0.001)return c;
+  if(c&&c.h&&c.h.precipitation&&c.h.cloud_cover&&c.d&&Math.abs(c.lat-L.lat)<0.001&&Math.abs(c.lon-L.lon)<0.001)return c;
  }catch(e){}
  return null;
 }
@@ -838,7 +838,7 @@ function wxLoad(force,onDone){
  var ok=false;
  var ctl=typeof AbortController!=="undefined"?new AbortController():null;
  var tm=ctl?setTimeout(function(){ctl.abort();},8000):null;
- fetch("https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+"&hourly=temperature_2m,precipitation_probability,precipitation,rain,snowfall,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&past_days=1&forecast_days=9",ctl?{signal:ctl.signal}:undefined)
+ fetch("https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+"&hourly=temperature_2m,precipitation_probability,precipitation,rain,snowfall,weather_code,cloud_cover&daily=temperature_2m_max,temperature_2m_min&timezone=auto&past_days=1&forecast_days=9",ctl?{signal:ctl.signal}:undefined)
   .then(function(r){return r.json();})
   .then(function(j){if(j&&j.hourly){ok=true;wxData={L:L,h:j.hourly,d:j.daily||null,utcOffset:j.utc_offset_seconds,ts:Date.now(),fromCache:false};wxErr="";wxWriteCache(L,j.hourly,j.daily||null,j.utc_offset_seconds);}})
   .catch(function(){if(!wxData)wxErr="날씨를 불러오지 못했어요";})
@@ -870,6 +870,7 @@ function wxAnalyze24h(data){
   var rain=(h.rain&&h.rain[i])||0;
   var snow=(h.snowfall&&h.snowfall[i])||0;
   var code=(h.weather_code&&h.weather_code[i])||0;
+  var cloud=(h.cloud_cover&&h.cloud_cover[i]!=null)?Math.round(h.cloud_cover[i]):null;
   if(prob>maxProb)maxProb=prob;
   var tm=times[i]||"";
   var dPart=tm.slice(0,10),hh=tm?parseInt(tm.slice(11,13),10):((locHr+(i-startIdx))%24);
@@ -900,7 +901,7 @@ function wxAnalyze24h(data){
    sumSnow+=snow;
    sumRain+=(rain>0?rain:(isSnowCode?0:prec));
   }
-  var row={idx:i,label:label,hh:hh,dayTag:dayTag,temp:tp!=null?Math.round(tp):0,prob:prob,prec:prec,rain:rain,snow:snow,code:code,wet:wet,kind:kind,amt:amt,shortAmt:shortAmt,icon:pIcon};
+  var row={idx:i,label:label,hh:hh,dayTag:dayTag,temp:tp!=null?Math.round(tp):0,prob:prob,prec:prec,rain:rain,snow:snow,code:code,cloud:cloud,wet:wet,kind:kind,amt:amt,shortAmt:shortAmt,icon:pIcon};
   rows.push(row);
   if(wet){
    evHours.push(row);
@@ -1008,6 +1009,12 @@ function wxFooterEl(){
 function wxDetailPane(){
  var info=wxAnalyze24h(wxData);
  var allList=$("div",{class:"wx-hr-list"});
+ allList.appendChild($("div",{class:"wx-hr-hd"},
+  $("span",{textContent:"시간"}),
+  $("span",{textContent:"강수"}),
+  $("span",{textContent:"구름"}),
+  $("span",{textContent:"기온"})
+ ));
  info.rows.forEach(function(r){
   var showAmt=r.amt&&r.amt!==(r.prob+"%");
   allList.appendChild($("div",{class:"wx-hr-row"+(r.wet?" wet":"")},
@@ -1020,6 +1027,7 @@ function wxDetailPane(){
     $("span",{class:"wx-hr-pr",textContent:r.prob+"%"}),
     showAmt?$("span",{class:"wx-hr-amt",textContent:r.amt}):null
    ),
+   $("span",{class:"wx-hr-cld",textContent:r.cloud!=null?(r.cloud+"%"):"-"}),
    $("span",{class:"wx-hr-tmp",textContent:r.temp+"°"})
   ));
  });

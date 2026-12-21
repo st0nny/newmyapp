@@ -1296,7 +1296,7 @@ function wregSheet(m){
    }
    var hits=items.filter(function(x){
     if(x.kind!=="media")return false;
-    var hay=normSearch((x.title||"")+" "+(x.series||"")+" "+(x.genre||"")+" "+mediaDisplayType(x)+" "+(x.mtype||""));
+    var hay=normSearch(wSearchHay(x));
     return hay.indexOf(qq)>=0;
    }).sort(function(a,b){
     var ta=normSearch(a.title),tb=normSearch(b.title);
@@ -1360,6 +1360,8 @@ function pushSettings(v){
  v.appendChild(wrap);
 }
 function wmsg(t){wtext=t;var e=el("wmsg");if(e)e.textContent=t;}
+var wmText="";
+function wmmsg(t){wmText=t;var e=el("wmmsg");if(e)e.textContent=t;}
 var impMode="자동";
 function mediaSettings(v){
  var wrap=$("div",{class:"set-page"});
@@ -1376,6 +1378,19 @@ function mediaSettings(v){
    btn("🖼 포스터 자동 채우기",fillPosters,"gbtn"),
    btn("📋 없는 작품 확인",function(){push({t:"wnoposter"});},"gbtn")),
   wtext?$("div",{class:"s",id:"wmsg",textContent:wtext}):$("div",{class:"s",id:"wmsg"})
+ ));
+ var metaBusy=!!fillMeta._busy;
+ var metaFillBtn=btn(metaBusy?"⏹ 중지":"정보 일괄 채우기",function(){
+  if(fillMeta._busy){fillMeta._stop=true;metaFillBtn.textContent="중지 중…";metaFillBtn.disabled=true;return;}
+  fillMeta(function(){render();});
+ },"gbtn");
+ wrap.appendChild($("div",{class:"set-sec"},
+  $("h3",{textContent:"크레딧 · 장르 · 연도 · 러닝타임"}),
+  $("div",{class:"s",textContent:"빈 항목만 채워요. 조연/특별출연 및 직접 입력한 시간·연도는 그대로 유지됩니다."}),
+  $("div",{class:"row",style:"flex-wrap:nowrap"},
+   metaFillBtn,
+   btn("미입력 작품 확인",function(){push({t:"wnometa"});},"gbtn")),
+  wmText?$("div",{class:"s",id:"wmmsg",textContent:wmText}):$("div",{class:"s",id:"wmmsg"})
  ));
  backupSection(wrap,"watched",["media"]);
  v.appendChild(wrap);
@@ -1481,7 +1496,7 @@ function extractSeasonNum(s){
  }
  return null;
 }
-var _tvCache={};
+var _tvCache={},_mvCache={};
 async function tmdbTvDetail(id){
  if(_tvCache[id])return _tvCache[id];
  var r=await fetch(apiUrl("api/tmdb/tv?id="+encodeURIComponent(id)));
@@ -1489,6 +1504,298 @@ async function tmdbTvDetail(id){
  var j=await r.json();
  _tvCache[id]=j;
  return j;
+}
+async function tmdbMovieDetail(id){
+ if(_mvCache[id])return _mvCache[id];
+ var r=await fetch(apiUrl("api/tmdb/movie?id="+encodeURIComponent(id)));
+ if(!r.ok)throw new Error("HTTP "+r.status);
+ var j=await r.json();
+ _mvCache[id]=j;
+ return j;
+}
+/* watched metadata, credits & runtime helpers */
+function wCleanList(v){
+ var out=[],seen={};
+ var pushOne=function(s){
+  s=String(s||"").trim();
+  if(!s)return;
+  var k=s.toLowerCase();
+  if(seen[k])return;
+  seen[k]=1;
+  out.push(s);
+ };
+ if(Array.isArray(v)){
+  v.forEach(function(item){
+   if(typeof item==="string")item.split(/[,，\/、]/).forEach(pushOne);
+   else if(item&&item.name)pushOne(item.name);
+   else if(item!=null)pushOne(String(item));
+  });
+ }else if(typeof v==="string"){
+  v.split(/[,，\/、]/).forEach(pushOne);
+ }
+ return out;
+}
+function wMergeArr(base,add){
+ return wCleanList((base||[]).concat(add||[]));
+}
+function wGenres(x){
+ if(!x)return [];
+ return wMergeArr(Array.isArray(x.genres)?x.genres:[],x.genre||"");
+}
+function wDirectors(x){return x?wCleanList(x.directors):[];}
+function wWriters(x){return x?wCleanList(x.writers):[];}
+function wCast(x){return x?wCleanList(x.cast):[];}
+function wSubCast(x){return x?wCleanList(x.subCast):[];}
+function wGuestCast(x){return x?wCleanList(x.guestCast):[];}
+function wActors(x){return x?wMergeArr(wMergeArr(wCast(x),wSubCast(x)),wGuestCast(x)):[];}
+function wCreditLabels(mtype){
+ if(mtype==="책"||mtype==="웹툰"){
+  return {writerOnly:true,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연"};
+ }
+ if(mtype==="예능"){
+  return {writerOnly:false,director:"감독",writer:"작가",cast:"진행",castCard:"진행",sub:"출연진",guest:"게스트",subRole:"출연진",guestRole:"게스트",castRole:"진행"};
+ }
+ return {writerOnly:false,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연",castRole:"주연"};
+}
+function wSearchHay(x){
+ if(!x)return "";
+ return [
+  x.title||"",
+  x.series||"",
+  x.year||"",
+  x.review||"",
+  wGenres(x).join(" "),
+  wDirectors(x).join(" "),
+  wWriters(x).join(" "),
+  wCast(x).join(" "),
+  wSubCast(x).join(" "),
+  wGuestCast(x).join(" "),
+  x.watchTag||"",
+  x.priority||"",
+  mediaDisplayType(x),
+  x.mtype||"",
+  x.status||""
+ ].join(" ");
+}
+function wRuntimeInfo(x){
+ if(!x)return {auto:0,manual:0,eff:0,epMin:0,eps:0,isManual:false};
+ var epMin=x.episodeRunMin>0?Math.round(+x.episodeRunMin):0;
+ var eps=x.episodes>0?Math.round(+x.episodes):0;
+ var auto=x.runtimeMin>0?Math.round(+x.runtimeMin):((epMin>0&&eps>0)?Math.round(epMin*eps):0);
+ var manual=x.runtimeManual>0?Math.round(+x.runtimeManual):0;
+ var eff=manual>0?manual:auto;
+ return {auto:auto,manual:manual,eff:eff,epMin:epMin,eps:eps,isManual:manual>0};
+}
+function wWatchMinutes(x){
+ var info=wRuntimeInfo(x);
+ if(!(info.eff>0))return 0;
+ if(x.status==="보고싶어요")return 0;
+ if(x.status==="보는 중"){
+  var p=(x.pct!=null&&x.pct!=="")?+x.pct:null;
+  if(p!=null&&p>0&&p<=100)return Math.round(info.eff*(p/100));
+  return 0;
+ }
+ var rw=typeof mediaRlogs==="function"?mediaRlogs(x).length:(Array.isArray(x.rewatch)?x.rewatch.filter(Boolean).length:0);
+ return info.eff*(1+rw);
+}
+function wFmtMin(min){
+ min=Math.round(+min||0);
+ if(min<=0)return "0분";
+ var h=Math.floor(min/60),m=min%60;
+ if(h>0&&m>0)return h+"시간 "+m+"분";
+ if(h>0)return h+"시간";
+ return m+"분";
+}
+function wParseMinInput(raw){
+ var s=String(raw==null?"":raw).trim();
+ if(!s)return 0;
+ var hm=s.match(/^(\d+)\s*:\s*(\d{1,2})$/);
+ if(hm)return Math.max(0,parseInt(hm[1],10)*60+parseInt(hm[2],10));
+ var kor=s.match(/^(?:(\d+)\s*시간)?\s*(?:(\d+)\s*분?)?$/);
+ if(kor&&(kor[1]||kor[2])){
+  var hVal=kor[1]?parseInt(kor[1],10):0;
+  var mVal=kor[2]?parseInt(kor[2],10):0;
+  if(/시간/.test(s))return Math.max(0,hVal*60+mVal);
+  return Math.max(0,mVal);
+ }
+ var n=parseInt(s.replace(/[^\d]/g,""),10);
+ return isNaN(n)?0:Math.max(0,n);
+}
+function wTagPool(field){
+ var map={};
+ items.forEach(function(x){
+  if(x.kind!=="media")return;
+  var arr=field==="genres"?wGenres(x):field==="directors"?wDirectors(x):field==="writers"?wWriters(x):field==="cast"?wCast(x):field==="subCast"?wSubCast(x):field==="guestCast"?wGuestCast(x):wActors(x);
+  arr.forEach(function(t){if(t)map[t]=1;});
+ });
+ return Object.keys(map).sort(function(a,b){return a.localeCompare(b,"ko");});
+}
+function wExtractTmdbMeta(detail,mediaType){
+ if(!detail)return null;
+ var isMovie=mediaType==="movie";
+ var cr=detail.credits||{};
+ var crew=Array.isArray(cr.crew)?cr.crew:[];
+ var rawCast=Array.isArray(cr.cast)?cr.cast.slice():[];
+ rawCast.sort(function(a,b){return (a.order!=null?a.order:999)-(b.order!=null?b.order:999);});
+ var genres=wCleanList((detail.genres||[]).map(function(g){return g&&g.name;}));
+ var directors=[];
+ if(isMovie){
+  directors=wCleanList(crew.filter(function(c){return c&&c.job==="Director";}).map(function(c){return c.name;}));
+ }else{
+  directors=wCleanList(crew.filter(function(c){return c&&/Director/i.test(c.job||"");}).slice(0,6).map(function(c){return c.name;}));
+ }
+ var writerRaw=[];
+ if(!isMovie&&Array.isArray(detail.created_by)){
+  detail.created_by.forEach(function(c){if(c&&c.name)writerRaw.push(c.name);});
+ }
+ crew.forEach(function(c){
+  if(!c||!c.name)return;
+  if(c.department==="Writing"||/^(Screenplay|Writer|Story|Novel|Original Story|Author)$/i.test(c.job||"")){
+   writerRaw.push(c.name);
+  }
+ });
+ var writers=wCleanList(writerRaw).slice(0,8);
+ var cast=wCleanList(rawCast.slice(0,6).map(function(c){return c&&c.name;}));
+ var epMin=0,eps=0,runtimeMin=0;
+ if(isMovie){
+  runtimeMin=detail.runtime>0?Math.round(detail.runtime):0;
+ }else{
+  var ert=(Array.isArray(detail.episode_run_time)?detail.episode_run_time:[]).filter(function(n){return n>0;});
+  if(ert.length){
+   epMin=Math.round(ert.reduce(function(a,b){return a+b;},0)/ert.length);
+  }else if(detail.last_episode_to_air&&detail.last_episode_to_air.runtime>0){
+   epMin=Math.round(detail.last_episode_to_air.runtime);
+  }
+  eps=detail.number_of_episodes>0?Math.round(detail.number_of_episodes):0;
+  if(epMin>0&&eps>0)runtimeMin=Math.round(epMin*eps);
+ }
+ var rawDate=String(isMovie?(detail.release_date||""):(detail.first_air_date||"")).trim();
+ var ym=rawDate.match(/^(\d{4})/);
+ var year=ym?ym[1]:"";
+ return {
+  tmdbId:detail.id||0,
+  tmdbType:isMovie?"movie":"tv",
+  year:year,
+  genres:genres,
+  directors:directors,
+  writers:writers,
+  cast:cast,
+  runtimeMin:runtimeMin,
+  episodeRunMin:epMin,
+  episodes:eps,
+  posterPath:detail.poster_path||""
+ };
+}
+function wExtractKakaoMeta(doc){
+ if(!doc)return null;
+ var ym=String(doc.datetime||"").match(/^(\d{4})/);
+ return {
+  year:ym?ym[1]:"",
+  writers:wCleanList(doc.authors||[]),
+  poster:doc.thumbnail||""
+ };
+}
+function wApplyMetaToItem(x,meta){
+ if(!x||!meta)return false;
+ var changed=false;
+ if(meta.tmdbId&&x.tmdbId!==meta.tmdbId){x.tmdbId=meta.tmdbId;changed=true;}
+ if(meta.tmdbType&&x.tmdbType!==meta.tmdbType){x.tmdbType=meta.tmdbType;changed=true;}
+ if(meta.year&&!String(x.year||"").trim()){x.year=String(meta.year);changed=true;}
+ var mergeField=function(key,incoming,curList){
+  if(!incoming||!incoming.length)return;
+  var next=wMergeArr(curList,incoming);
+  if(JSON.stringify(next)!==JSON.stringify(curList)){
+   x[key]=next;
+   changed=true;
+  }
+ };
+ if(meta.genres&&meta.genres.length){
+  var gCur=wGenres(x),gNext=wMergeArr(gCur,meta.genres);
+  if(JSON.stringify(gNext)!==JSON.stringify(Array.isArray(x.genres)?x.genres:[])||!x.genre){
+   x.genres=gNext;
+   x.genre=gNext.join(", ");
+   changed=true;
+  }
+ }
+ mergeField("directors",meta.directors,wDirectors(x));
+ mergeField("writers",meta.writers,wWriters(x));
+ mergeField("cast",meta.cast,wCast(x));
+ if(meta.runtimeMin>0&&!(x.runtimeMin>0)){x.runtimeMin=meta.runtimeMin;changed=true;}
+ if(meta.episodeRunMin>0&&!(x.episodeRunMin>0)){x.episodeRunMin=meta.episodeRunMin;changed=true;}
+ if(meta.episodes>0&&!(x.episodes>0)){x.episodes=meta.episodes;changed=true;}
+ if(!x.poster&&meta.posterPath){x.poster="https://image.tmdb.org/t/p/w185"+meta.posterPath;changed=true;}
+ if(!x.poster&&meta.poster){x.poster=meta.poster;changed=true;}
+ return changed;
+}
+function wTokenInput(label,initial,getOptions,opts){
+ opts=opts||{};
+ var vals=[],matches=[],sel=-1;
+ var inp=$("input",{type:"text",class:"ff-tok-inp",placeholder:opts.placeholder||"입력 후 쉼표","aria-label":label,autocomplete:"off",enterKeyHint:"done"});
+ var box=$("div",{class:"ff-tok",on:{click:function(e){if(e.target===box)inp.focus();}}});
+ var dd=$("div",{class:"ff-dd"});
+ var norm=function(t){return normSearch(t);};
+ var ready=false;
+ var changed=function(){if(ready&&opts.onChange)opts.onChange(vals.slice());};
+ var put=function(t){t=String(t||"").trim();if(t&&vals.indexOf(t)<0){vals.push(t);changed();}};
+ var drawPills=function(){
+  [].slice.call(box.querySelectorAll(".ff-pill")).forEach(function(p){p.remove();});
+  vals.forEach(function(t){
+   box.insertBefore($("span",{class:"ff-pill cp"},t,$("button",{type:"button",textContent:"×",title:t+" 삭제",on:{click:function(e){e.preventDefault();vals.splice(vals.indexOf(t),1);changed();drawPills();suggest();}}})),inp);
+  });
+ };
+ var drawDd=function(){
+  dd.textContent="";
+  dd.style.display=matches.length?"":"none";
+  matches.forEach(function(t,i){
+   dd.appendChild($("button",{type:"button",class:"ff-dd-item"+(i===sel?" on":""),textContent:t,on:{
+    pointerdown:function(e){e.preventDefault();},
+    mousedown:function(e){e.preventDefault();},
+    click:function(e){e.preventDefault();pick(t);}
+   }}));
+  });
+  if(sel>=0&&dd.children[sel])dd.children[sel].scrollIntoView({block:"nearest"});
+ };
+ var suggest=function(){
+  var k=norm(inp.value.trim());
+  var pool=getOptions?getOptions():[];
+  matches=k?pool.filter(function(t){return vals.indexOf(t)<0&&norm(t).indexOf(k)>=0;}).slice(0,8):[];
+  sel=-1;drawDd();
+ };
+ var pick=function(t){put(t);inp.value="";drawPills();suggest();inp.focus();};
+ inp.addEventListener("input",function(){
+  if(/[,，]/.test(inp.value)){
+   var parts=inp.value.split(/[,，]/),rest=parts.pop();
+   parts.forEach(put);inp.value=rest;drawPills();
+  }
+  suggest();
+ });
+ inp.addEventListener("keydown",function(e){
+  if(e.isComposing)return;
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+   if(!matches.length)return;
+   e.preventDefault();
+   var n=matches.length;
+   sel=e.key==="ArrowDown"?(sel+1)%n:(sel<=0?n-1:sel-1);
+   drawDd();
+  }else if(e.key==="Enter"){
+   e.preventDefault();
+   var t=sel>=0?matches[sel]:inp.value;
+   if(String(t).trim())pick(t);
+  }else if(e.key==="Backspace"&&!inp.value&&vals.length){
+   e.preventDefault();vals.pop();changed();drawPills();suggest();
+  }
+ });
+ inp.addEventListener("blur",function(){matches=[];sel=-1;drawDd();});
+ box.appendChild(inp);
+ wCleanList(initial).forEach(put);
+ ready=true;
+ drawPills();drawDd();
+ return {
+  el:$("div",{class:"fld",style:"flex:none"},$("span",{textContent:label}),box,dd),
+  values:function(){var out=vals.slice();wCleanList(inp.value).forEach(function(t){if(out.indexOf(t)<0)out.push(t);});return out;},
+  add:function(arr){var before=vals.length;wCleanList(arr).forEach(put);if(vals.length!==before){drawPills();suggest();}},
+  set:function(arr){vals=wCleanList(arr);drawPills();suggest();}
+ };
 }
 async function tmdbImages(type,id,season){
  var u="api/tmdb/images?type="+encodeURIComponent(type)+"&id="+encodeURIComponent(id);
@@ -1825,6 +2132,144 @@ async function fillPosters(){
  }finally{
   fillPosters._busy=false;
  }
+}
+function wNeedsMeta(x){
+ if(!x||x.kind!=="media")return false;
+ var hasY=!!String(x.year||"").trim();
+ if(x.mtype==="책")return !wWriters(x).length||!hasY;
+ var hasG=wGenres(x).length>0;
+ var hasC=wCast(x).length>0;
+ var hasR=wRuntimeInfo(x).eff>0;
+ var hasCW=wDirectors(x).length>0||wWriters(x).length>0;
+ return !x.tmdbId||!hasY||!hasG||!hasC||!hasR||!hasCW;
+}
+async function autoMetaFor(x){
+ if(!x)return false;
+ if(x.mtype==="책"){
+  var bj=await kakaoBooks(x.title);
+  var bd=(bj.documents||[])[0];
+  if(!bd&&/\s/.test(x.title)){
+   bj=await kakaoBooks(x.title.replace(/\s+/g,""));
+   bd=(bj.documents||[])[0];
+  }
+  if(!bd)return false;
+  var km=wExtractKakaoMeta(bd);
+  var kCh=wApplyMetaToItem(x,km);
+  if(kCh&&store)writeStoreDoc("set",x.id,cleanDoc(x));
+  return kCh;
+ }
+ var tid=x.tmdbId||0,ttype=x.tmdbType||"";
+ if(!tid){
+  var list=await tmdbSearchSmart(x.title,{mtype:x.mtype,year:x.year});
+  var r=list[0];
+  if(!r)return false;
+  tid=r.id;
+  ttype=r.media_type==="movie"?"movie":"tv";
+ }
+ var detail=ttype==="movie"?await tmdbMovieDetail(tid):await tmdbTvDetail(tid);
+ var tm=wExtractTmdbMeta(detail,ttype);
+ if(!tm)return false;
+ var ch=wApplyMetaToItem(x,tm);
+ if(ch&&store)writeStoreDoc("set",x.id,cleanDoc(x));
+ return ch;
+}
+async function fillMeta(onStateChange){
+ if(fillMeta._busy)return;
+ var todo=items.filter(function(x){return wNeedsMeta(x)&&!isWebtoon(x);});
+ var skipped=items.filter(function(x){return wNeedsMeta(x)&&isWebtoon(x);}).length;
+ if(!todo.length){
+  wmmsg(skipped?"웹툰("+skipped+"개) 외에 비어 있는 작품이 없어요":"비어 있는 작품이 없어요");
+  return;
+ }
+ fillMeta._busy=true;
+ fillMeta._stop=false;
+ if(onStateChange)onStateChange();
+ var n=0,done=0;
+ try{
+  for(var i=0;i<todo.length;i++){
+   if(fillMeta._stop)break;
+   wmmsg("채우는 중… "+(i+1)+"/"+todo.length+" (반영 "+n+")");
+   try{
+    if(await autoMetaFor(todo[i]))n++;
+   }catch(e){}
+   done=i+1;
+   if(i+1<todo.length)await new Promise(function(r){setTimeout(r,260);});
+  }
+  if(fillMeta._stop)wmmsg("⏹ 중지됨 · "+done+"/"+todo.length+" 확인, "+n+"개 반영");
+  else wmmsg("✅ "+done+"개 확인 · "+n+"개 메타데이터를 채웠어요"+(skipped?" (웹툰 "+skipped+"개 제외)":""));
+ }finally{
+  fillMeta._busy=false;
+  fillMeta._stop=false;
+  render();
+ }
+}
+var nmTab="웹툰 제외";
+function noMetaSheet(){
+ var wrap=$("div");
+ var all=items.filter(wNeedsMeta);
+ var hasWebtoon=all.some(isWebtoon);
+ var draw=function(){
+  wrap.textContent="";
+  var list=all.filter(function(x){
+   if(nmTab==="웹툰 제외")return !isWebtoon(x);
+   if(nmTab==="웹툰")return isWebtoon(x);
+   return true;
+  }).sort(function(a,b){return (b.created||0)-(a.created||0);});
+  wrap.appendChild($("div",{class:"dh",style:"margin-bottom:8px"},
+   $("div",{class:"dt",textContent:"정보 미입력 작품 ("+list.length+"개)"})));
+  if(hasWebtoon){
+   var cf=$("div",{class:"chips"});
+   ["웹툰 제외","전체","웹툰"].forEach(function(c){
+    cf.appendChild($("span",{class:"chip"+(nmTab===c?" on":""),textContent:c,on:{click:function(){nmTab=c;draw();}}}));
+   });
+   wrap.appendChild(cf);
+  }
+  if(!list.length){
+   wrap.appendChild($("div",{class:"empty",style:"padding:28px 0",textContent:"해당하는 작품이 없어요"}));
+   return;
+  }
+  mountPaged(wrap,list,function(){return $("div",{class:"wsr-list",style:"padding:4px 0 8px"});},function(x){
+   var missing=[];
+   if(x.mtype==="책"){
+    if(!String(x.year||"").trim())missing.push("연도");
+    if(!wWriters(x).length)missing.push("작가");
+   }else{
+    if(!String(x.year||"").trim())missing.push("연도");
+    if(!wGenres(x).length)missing.push("장르");
+    if(!wDirectors(x).length&&!wWriters(x).length)missing.push("감독·작가");
+    if(!wCast(x).length)missing.push("주연");
+    if(!(wRuntimeInfo(x).eff>0))missing.push("시간");
+   }
+   var meta=[mediaDisplayType(x),missing.length?("없음: "+missing.join(", ")):"확인 필요"];
+   var ab=$("button",{type:"button",class:"mini-pill",style:"flex:none;white-space:nowrap",textContent:"자동 채우기",on:{click:async function(e){
+    e.stopPropagation();
+    if(ab.disabled)return;
+    ab.disabled=true;
+    ab.textContent="찾는 중…";
+    var ok=false;
+    try{ok=await autoMetaFor(x);}catch(err){}
+    if(ok){
+     toast("메타데이터를 채웠어요");
+     all=items.filter(wNeedsMeta);
+     draw();
+    }else{
+     ab.disabled=false;
+     ab.textContent="자동 채우기";
+     toast("새로 채울 정보를 찾지 못했어요");
+    }
+   }}});
+   return $("div",{class:"wsr-row",on:{click:function(){push({t:"view",id:x.id});}}},
+    x.poster?optImg({class:"wsr-p",src:x.poster,alt:""},$("div",{class:"wsr-p",textContent:mediaIcon(x)})):$("div",{class:"wsr-p",textContent:mediaIcon(x)}),
+    $("div",{class:"wsr-b"},
+     $("div",{class:"wsr-t",textContent:x.title}),
+     $("div",{class:"wsr-m",textContent:meta.join(" · ")})
+    ),
+    ab
+   );
+  },{pageSize:48});
+ };
+ draw();
+ return wrap;
 }
 
 /* v6 helpers */
