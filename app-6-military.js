@@ -1351,7 +1351,7 @@ function milVacForm(x,m){
  drawRole();
  drawDyn();
 
- return $("form",{class:"card",noValidate:true,on:{submit:function(ev){
+ var form=$("form",{class:"card",noValidate:true,on:{submit:function(ev){
   ev.preventDefault();
   if(role==="grant"){
    var dVal=r1(days.value);
@@ -1397,12 +1397,12 @@ function milVacForm(x,m){
    }));
   }
  }}},
-  $("div",{class:"sh",textContent:x?(role==="grant"?"휴가 수정":"휴가 소진 수정"):(role==="grant"?"휴가 추가":"휴가 소진")}),
+  hdr("취소",x?(role==="grant"?"휴가 수정":"휴가 소진 수정"):(role==="grant"?"휴가 추가":"휴가 소진"),"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   !x?roleRow:null,
   dynWrap,
-  fbtns(x?"저장":"추가"),
   x?$("div",{class:"fbx"},btn("삭제하기",function(){askConfirm("삭제할까요?",function(){stack.pop();del(x.id);});},"ghost red")):null
  );
+ return form;
 }
 
 function milSlotSheet(m){
@@ -1463,7 +1463,7 @@ function milSlotSheet(m){
   colRow.appendChild($("input",{type:"color",class:"cp",title:"직접 선택",style:"width:28px;height:28px;min-width:28px;border-radius:50%",value:slotColor||(dayType==="holiday"?"#10b981":"#3182f6"),on:{input:function(){slotColor=this.value;},change:function(){drawCol();}}}));
  };
  drawCol();
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   if(sl.id&&origType!==dayType){
    sc[origType]=(sc[origType]||[]).filter(function(r){return r.id!==sl.id;});
@@ -1474,7 +1474,7 @@ function milSlotSheet(m){
   if(idx>=0)list[idx]=obj;else list.push(obj);
   saveMilCfg(cfg);stack.pop();render();
  }}},
-  $("div",{class:"sh",textContent:"일과 "+(sl.id?"수정":"추가")}),
+  hdr("취소","일과 "+(sl.id?"수정":"추가"),"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   dtRow,
   fld("일과명",clr(title)),
   $("div",{class:"row",style:"flex-wrap:nowrap;gap:8px"},fld("시작",st),fld("종료",en)),
@@ -1483,17 +1483,17 @@ function milSlotSheet(m){
   colRow,
   $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"알림"}),
   alBox,
-  fbtns(sl.id?"저장":"추가"),
   sl.id?$("div",{class:"fbx"},btn("이 일과 삭제",function(){
    sc[origType]=(sc[origType]||[]).filter(function(r){return r.id!==sl.id;});
    saveMilCfg(cfg);stack.pop();render();
   },"ghost red")):null
  );
+ return form;
 }
 function milTypeSheet(m){
  var cfg=getMilCfg(),ex=m.schedId?cfg.schedules.filter(function(s){return s.id===m.schedId;})[0]:null;
  var nm=$("input",{placeholder:"일과 타입 이름 (예: 평시, 훈련, 파견, 당직)",required:true,value:ex?ex.name:""});
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   if(ex){ex.name=nm.value.trim();}
   else{
@@ -1503,28 +1503,28 @@ function milTypeSheet(m){
   }
   saveMilCfg(cfg);stack.pop();render();
  }}},
-  $("div",{class:"sh",textContent:ex?"일과 타입 이름 변경":"새 일과 타입 추가"}),
-  fld("타입 이름",clr(nm)),
-  fbtns(ex?"저장":"추가")
+  hdr("취소",ex?"일과 타입 이름 변경":"새 일과 타입 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
+  fld("타입 이름",clr(nm))
  );
+ return form;
 }
 function milDaySheet(m){
  var cfg=getMilCfg(),ex=m.item||null;
  var t=$("input",{placeholder:"디데이 이름 (예: 정기휴가, 유격훈련)",required:true,value:ex?ex.title:""});
  var d=$("input",{type:"date",required:true,value:ex?ex.date:today()});
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   var obj={id:ex?ex.id:nid(),title:t.value.trim(),date:d.value};
   var idx=cfg.milDays.findIndex(function(r){return r.id===obj.id;});
   if(idx>=0)cfg.milDays[idx]=obj;else cfg.milDays.push(obj);
   saveMilCfg(cfg);stack.pop();render();
  }}},
-  $("div",{class:"sh",textContent:ex?"군 디데이 수정":"군 디데이 추가"}),
+  hdr("취소",ex?"군 디데이 수정":"군 디데이 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fld("이름",clr(t)),fld("날짜",d),
-  fbtns(ex?"저장":"추가"),
   ex?$("div",{class:"fbx"},btn("삭제하기",function(){
    cfg.milDays=cfg.milDays.filter(function(r){return r.id!==ex.id;});
    saveMilCfg(cfg);stack.pop();render();
   },"ghost red")):null
  );
+ return form;
 }

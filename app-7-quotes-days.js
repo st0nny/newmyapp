@@ -234,19 +234,19 @@ function quoteForm(x,m){
  };
  customPick.addEventListener("input",function(){noteCol=this.value;drawSw();});
  drawSw();
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   finish(Object.assign({},e,{id:e.id||nid(),kind:"quote",bookId:selB.value,text:txt.value.trim(),page:pg.value.trim(),memo:mm.value.trim(),color:noteCol,created:e.created||Date.now()}));
  }}},
-  $("div",{class:"sh",textContent:x?"구절 수정":"책에 메모하기"}),
+  hdr("취소",x?"구절 수정":"책에 메모하기","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fld("책 선택",selB),
   fld("구절",clr(txt,true)),
   fld("페이지",clr(pg)),
   fld("메모",clr(mm,true)),
   fld("메모지 색",swWrap),
-  fbtns(x?"저장":"추가"),
   x?$("div",{class:"fbx"},btn("삭제하기",function(){askConfirm("이 구절을 삭제할까요?",function(){del(x.id);stack.pop();});},"ghost red")):null
  );
+ return form;
 }
 
 /* === V6: Days (D-Day) Service — Customizable 2-Col Widget Cards === */
@@ -591,7 +591,7 @@ function ddFolderTabs(){
 function ddFolderSheet(m){
  var oldName=m.name||"";
  var inp=$("input",{placeholder:"폴더 이름",required:true,value:oldName});
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   var nn=inp.value.trim();
   if(!nn||nn==="미분류")return;
@@ -605,10 +605,10 @@ function ddFolderSheet(m){
   stack.pop();
   saveMany(ups.concat([Object.assign({id:"dd_cfg",kind:"dd_cfg",created:cfg.created||Date.now()},cfg)]));
  }}},
-  $("div",{class:"sh",textContent:"폴더 수정"}),
-  fld("이름",clr(inp)),
-  fbtns("저장")
+  hdr("취소","폴더 수정","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
+  fld("이름",clr(inp))
  );
+ return form;
 }
 function ddPickSheet(){
  return $("div",null,$("div",{class:"sh",textContent:"추가"}),
@@ -624,16 +624,17 @@ function ddLogForm(x,m){
  var e=x||{};
  var dt=$("input",{type:"date",required:true,value:e.date||(m&&m.date)||today()});
  var tx=$("textarea",{placeholder:"한 줄 기록",required:true,value:e.text||"",style:"min-height:76px"});
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   var v=tx.value.trim();if(!v||!dt.value)return;
   finish(Object.assign({},e,{id:e.id||"dlog_"+nid(),kind:"dday_log",date:dt.value,text:v,created:e.created||Date.now()}));
  }}},
-  $("div",{class:"sh",textContent:x?"기록 수정":"기록 추가"}),
+  hdr("취소",x?"기록 수정":"기록 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fld("날짜",dt),
   fld("내용",clr(tx,true)),
-  fbtns(x?"저장":"추가",x?btn("삭제하기",function(){askConfirm("삭제할까요?",function(){del(x.id);});},"ghost red"):null)
+  x?$("div",{class:"fbx"},btn("삭제하기",function(){askConfirm("삭제할까요?",function(){del(x.id);});},"ghost red")):null
  );
+ return form;
 }
 function ddLogDaySheet(m){
  var d=m.date||today();
@@ -1034,7 +1035,7 @@ function ddayForm(x){
  var asRow=$("div",{class:"row",style:"flex-wrap:nowrap;gap:8px;align-items:center"},asRng,asVal,asRst);
  drawM();drawAl();drawBg();drawBgOpt();drawE();drawC();syncSz();drawPreview();
 
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   if(ddSaving)return;
   var maxOrd=items.filter(function(it){return it.kind==="dday"&&it.order!=null;}).reduce(function(m,it){return Math.max(m,+it.order);},-1);
@@ -1056,7 +1057,7 @@ function ddayForm(x){
    finish(out);
   }
  }}},
-  $("div",{class:"sh",textContent:x?"디데이 수정":"새 디데이"}),
+  hdr("취소",x?"디데이 수정":"새 디데이","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   imgFile,prevWrap,
   fld("제목",clr(title)),
   $("div",{class:"row",style:"justify-content:space-between;align-items:center"},
@@ -1073,7 +1074,7 @@ function ddayForm(x){
   $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"글자 크기"}),tsRow,
   $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"강조 크기"}),asRow,
   $("div",{class:"row",style:"justify-content:space-between;align-items:center"},$("span",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"아이콘"}),customEm),eRow,
-  fld("메모",clr(memo)),
-  fbtns(x?"저장":"추가")
+  fld("메모",clr(memo))
  );
+ return form;
 }

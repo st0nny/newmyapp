@@ -525,7 +525,7 @@ function todoForm(x,m){
   }
  };
  drawDate();
- return $("form",{class:"card",on:{submit:function(ev){ev.preventDefault();
+ var form=$("form",{class:"card",on:{submit:function(ev){ev.preventDefault();
   var tg=tag.value.trim();
   var dVal=box?"":due.value;
   var eVal=(!box&&isRange&&dVal&&endInp.value&&endInp.value>=dVal)?endInp.value:"";
@@ -550,7 +550,9 @@ function todoForm(x,m){
   }
   if(tg&&!tcol[tg])saveTag(tg,hashC(tg));
   finish(o);}}},
-  clr(text),clr(tag),dateBox,timeBox,fbtns(x?"저장":"추가"));
+  hdr("취소",x?"할 일 수정":"할 일 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
+  clr(text),clr(tag),dateBox,timeBox);
+ return form;
 }
 var pushLastMsg="";
 function pmsg(t){pushLastMsg=t;var e=document.getElementById("pushmsg");if(e)e.textContent=t;}
@@ -874,6 +876,7 @@ function restoreFromHistState(st){
  lastHistPage=page;
  lastBaseKey=baseHistKey();
  if(typeof ffClearSel==="function"&&page!=="fanfic")ffClearSel();
+ if(typeof wClearSel==="function"&&page!=="media")wClearSel();
 }
 function applyRoute(){
  if(location.search&&location.search.indexOf("_r=")>=0){
@@ -1549,13 +1552,16 @@ function wSubCast(x){return x?wCleanList(x.subCast):[];}
 function wGuestCast(x){return x?wCleanList(x.guestCast):[];}
 function wActors(x){return x?wMergeArr(wMergeArr(wCast(x),wSubCast(x)),wGuestCast(x)):[];}
 function wCreditLabels(mtype){
+ if(mtype==="애니"||mtype==="다큐"){
+  return {noCredits:true,writerOnly:false,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연",castRole:"주연"};
+ }
  if(mtype==="책"||mtype==="웹툰"){
-  return {writerOnly:true,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연"};
+  return {noCredits:false,writerOnly:true,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연"};
  }
  if(mtype==="예능"){
-  return {writerOnly:false,director:"감독",writer:"작가",cast:"진행",castCard:"진행",sub:"출연진",guest:"게스트",subRole:"출연진",guestRole:"게스트",castRole:"진행"};
+  return {noCredits:false,writerOnly:false,director:"감독",writer:"작가",cast:"진행",castCard:"진행",sub:"출연진",guest:"게스트",subRole:"출연진",guestRole:"게스트",castRole:"진행"};
  }
- return {writerOnly:false,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연",castRole:"주연"};
+ return {noCredits:false,writerOnly:false,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연",castRole:"주연"};
 }
 function wSearchHay(x){
  if(!x)return "";
@@ -1578,18 +1584,31 @@ function wSearchHay(x){
  ].join(" ");
 }
 function wRuntimeInfo(x){
- if(!x)return {auto:0,manual:0,eff:0,epMin:0,eps:0,isManual:false};
+ if(!x)return {mode:"auto",auto:0,manual:0,eff:0,epMin:0,eps:0,calcEpMin:0,calcEps:0,isManual:false,isPartial:false,isUnknown:false,label:"러닝타임"};
  var epMin=x.episodeRunMin>0?Math.round(+x.episodeRunMin):0;
  var eps=x.episodes>0?Math.round(+x.episodes):0;
  var auto=x.runtimeMin>0?Math.round(+x.runtimeMin):((epMin>0&&eps>0)?Math.round(epMin*eps):0);
  var manual=x.runtimeManual>0?Math.round(+x.runtimeManual):0;
- var eff=manual>0?manual:auto;
- return {auto:auto,manual:manual,eff:eff,epMin:epMin,eps:eps,isManual:manual>0};
+ var mEpMin=x.manualEpMin>0?Math.round(+x.manualEpMin):0;
+ var mEps=x.manualEps>0?Math.round(+x.manualEps):0;
+ var hasCalc=(manual>0&&mEpMin>0&&mEps>0&&mEpMin*mEps===manual);
+ var mode=x.runtimeMode||(manual>0?"done":"auto");
+ if(mode!=="auto"&&mode!=="unknown"&&mode!=="partial"&&mode!=="done")mode="auto";
+ if(mode==="unknown")return {mode:mode,auto:auto,manual:0,eff:0,epMin:epMin,eps:eps,calcEpMin:0,calcEps:0,isManual:false,isPartial:false,isUnknown:true,label:"러닝타임"};
+ if(mode==="partial")return {mode:mode,auto:auto,manual:manual,eff:manual,epMin:epMin,eps:eps,calcEpMin:hasCalc?mEpMin:0,calcEps:hasCalc?mEps:0,isManual:manual>0,isPartial:true,isUnknown:false,label:"시청시간"};
+ if(mode==="done")return {mode:mode,auto:auto,manual:manual,eff:manual>0?manual:auto,epMin:epMin,eps:eps,calcEpMin:hasCalc?mEpMin:0,calcEps:hasCalc?mEps:0,isManual:manual>0,isPartial:false,isUnknown:false,label:"러닝타임"};
+ return {mode:mode,auto:auto,manual:0,eff:auto,epMin:epMin,eps:eps,calcEpMin:0,calcEps:0,isManual:false,isPartial:false,isUnknown:false,label:"러닝타임"};
 }
 function wWatchMinutes(x){
  var info=wRuntimeInfo(x);
- if(!(info.eff>0))return 0;
+ if(info.isUnknown||!(info.eff>0))return 0;
  if(x.status==="보고싶어요")return 0;
+ if(info.isPartial)return info.eff;
+ if(info.mode==="done"){
+  if(x.status==="보는 중")return info.eff;
+  var rwDone=typeof mediaRlogs==="function"?mediaRlogs(x).length:(Array.isArray(x.rewatch)?x.rewatch.filter(Boolean).length:0);
+  return info.eff*(1+rwDone);
+ }
  if(x.status==="보는 중"){
   var p=(x.pct!=null&&x.pct!=="")?+x.pct:null;
   if(p!=null&&p>0&&p<=100)return Math.round(info.eff*(p/100));
@@ -1717,9 +1736,11 @@ function wApplyMetaToItem(x,meta){
    changed=true;
   }
  }
- mergeField("directors",meta.directors,wDirectors(x));
- mergeField("writers",meta.writers,wWriters(x));
- mergeField("cast",meta.cast,wCast(x));
+ if(!wCreditLabels(x.mtype).noCredits){
+  mergeField("directors",meta.directors,wDirectors(x));
+  mergeField("writers",meta.writers,wWriters(x));
+  mergeField("cast",meta.cast,wCast(x));
+ }
  if(meta.runtimeMin>0&&!(x.runtimeMin>0)){x.runtimeMin=meta.runtimeMin;changed=true;}
  if(meta.episodeRunMin>0&&!(x.episodeRunMin>0)){x.episodeRunMin=meta.episodeRunMin;changed=true;}
  if(meta.episodes>0&&!(x.episodes>0)){x.episodes=meta.episodes;changed=true;}
@@ -2138,8 +2159,12 @@ function wNeedsMeta(x){
  var hasY=!!String(x.year||"").trim();
  if(x.mtype==="책")return !wWriters(x).length||!hasY;
  var hasG=wGenres(x).length>0;
+ var rtInfo=wRuntimeInfo(x);
+ var hasR=rtInfo.isUnknown||rtInfo.eff>0;
+ if(wCreditLabels(x.mtype).noCredits){
+  return !x.tmdbId||!hasY||!hasG||!hasR;
+ }
  var hasC=wCast(x).length>0;
- var hasR=wRuntimeInfo(x).eff>0;
  var hasCW=wDirectors(x).length>0||wWriters(x).length>0;
  return !x.tmdbId||!hasY||!hasG||!hasC||!hasR||!hasCW;
 }
@@ -2236,9 +2261,12 @@ function noMetaSheet(){
    }else{
     if(!String(x.year||"").trim())missing.push("연도");
     if(!wGenres(x).length)missing.push("장르");
-    if(!wDirectors(x).length&&!wWriters(x).length)missing.push("감독·작가");
-    if(!wCast(x).length)missing.push("주연");
-    if(!(wRuntimeInfo(x).eff>0))missing.push("시간");
+    if(!wCreditLabels(x.mtype).noCredits){
+     if(!wDirectors(x).length&&!wWriters(x).length)missing.push("감독·작가");
+     if(!wCast(x).length)missing.push("주연");
+    }
+    var nmRt=wRuntimeInfo(x);
+    if(!nmRt.isUnknown&&!(nmRt.eff>0))missing.push("시간");
    }
    var meta=[mediaDisplayType(x),missing.length?("없음: "+missing.join(", ")):"확인 필요"];
    var ab=$("button",{type:"button",class:"mini-pill",style:"flex:none;white-space:nowrap",textContent:"자동 채우기",on:{click:async function(e){

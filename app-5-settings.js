@@ -128,10 +128,12 @@ function folderForm(x){
  var e=x||{},em=$("input",{value:e.emoji||"📁",maxLength:6,style:"width:64px;flex:none;text-align:center;font-size:22px"}),nm=$("input",{placeholder:"폴더 이름",required:true,value:e.name||""});
  var pr=$("div",{class:"chips scroll"});
  ["📁","🍽️","🍳","✈️","📚","🎮","💡","🎨","🛒","💼","🏠","⭐","🎬","🎵","💊","🏃"].forEach(function(g){pr.appendChild($("span",{class:"chip",textContent:g,on:{click:function(){em.value=g;}}}));});
- return $("form",{class:"card",on:{submit:function(ev){ev.preventDefault();
+ var form=$("form",{class:"card",on:{submit:function(ev){ev.preventDefault();
   finish(Object.assign({},e,{id:e.id||"fld_"+nid(),kind:"folder",name:nm.value.trim(),emoji:em.value.trim()||"📁",order:e.order!=null?e.order:folders().length,created:e.created||Date.now()}));}}},
-  $("div",{class:"sh",textContent:x?"폴더 수정":"폴더 추가"}),$("div",{class:"row",style:"flex-wrap:nowrap"},em,clr(nm)),pr,
-  fbtns(x?"저장":"추가",x?btn("폴더 삭제",function(){askConfirm("폴더를 삭제할까요? 안의 북마크는 미분류로 이동해요.",function(){delFolder(x.id);});},"ghost dg"):null));
+  hdr("취소",x?"폴더 수정":"폴더 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
+  $("div",{class:"row",style:"flex-wrap:nowrap"},em,clr(nm)),pr,
+  x?$("div",{class:"fbx"},btn("폴더 삭제",function(){askConfirm("폴더를 삭제할까요? 안의 북마크는 미분류로 이동해요.",function(){delFolder(x.id);});},"ghost dg")):null);
+ return form;
 }
 
 /* v11 */
@@ -224,10 +226,14 @@ function swipe(dir,inCal){
   if(tv==="할 일"&&inCal)monthMove("todo",dir);
   else tabMove(T3,function(){return tv;},function(c){tv=c;q="";},dir);
  }else if(page==="media"){
-  var setW=function(c){ms.view=c;q="";};
+  var setW=function(c){ms.view=c;q="";if(typeof wClearSel==="function")wClearSel();};
   if(ms.view==="캘린더"&&inCal)monthMove("media",dir);
   else if(ms.view==="보관함"){
-   if(!tabMove(["평가한","보고싶어요","보는중"],function(){return ms.tab;},function(c){ms.tab=c;},dir))tabMove(W3,function(){return ms.view;},setW,dir);
+   if(ms.grp==="인물"){
+    if(!tabMove(["전체","출연","작가","감독"],function(){return wpLib.role;},function(c){wpLib.role=c;if(c!=="전체"&&c!=="출연")wpLib.leadOnly=false;},dir))tabMove(W3,function(){return ms.view;},setW,dir);
+   }else{
+    if(!tabMove(["평가한","보고싶어요","보는중"],function(){return ms.tab;},function(c){ms.tab=c;if(typeof wClearSel==="function")wClearSel();},dir))tabMove(W3,function(){return ms.view;},setW,dir);
+   }
   }else tabMove(W3,function(){return ms.view;},setW,dir);
  }else if(page==="mark"){
   tabMove(["서랍","검색","설정"],function(){return bt;},function(c){bt=c;q="";bf=null;bfEnteredFromDrawer=false;},dir);

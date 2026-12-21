@@ -1807,8 +1807,7 @@ function ffCpFormSheet(x,m){
   return col;
  };
 
- var cpBtns=fbtns(x?"저장":"등록");
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   var nm=cpNameAuto.value();
   if(!nm){toast("커플링 명을 입력하세요");return;}
@@ -1861,7 +1860,7 @@ function ffCpFormSheet(x,m){
    return snapIsEdit?"수정했어요":"등록했어요";
   });
  }}},
-  $("div",{class:"sh",textContent:x?"CP 정보 수정":"새 CP 등록"}),
+  hdr("취소",x?"CP 정보 수정":"새 CP 등록","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   $("div",{class:"ff-cp-split"},
    mkPhotoCol(function(){return cpPhoto;},function(v){cpPhoto=v;},false),
    $("div",{class:"ff-cp-fields-col"},
@@ -1890,9 +1889,9 @@ function ffCpFormSheet(x,m){
     )
    ),
    $("div",{style:"margin-top:8px"},fld("생년월일",sBirth))
-  ),
-  cpBtns
+  )
  );
+ return form;
 }
 
 /* JSZip lazy loader & lossless MHT/HTML parsers */
@@ -3410,13 +3409,13 @@ function ffBulkSheet(m){
     render();
    }
   };
-  return $("form",{class:"card",onsubmit:function(e){e.preventDefault();applyTags();}},
-   $("div",{class:"sh",textContent:ids.length+"편에 태그 추가"}),
+  var tForm=$("form",{class:"card",onsubmit:function(e){e.preventDefault();applyTags();}},
+   hdr("취소",ids.length+"편에 태그 추가","추가",pop,applyTags),
    topTok.el,
    botTok.el,
-   workTok.el,
-   fbtns("추가")
+   workTok.el
   );
+  return tForm;
  }
  var sugList=ffSuggestSeriesNames(ids);
  var sList=ffAllSeriesNames();
@@ -3470,14 +3469,14 @@ function ffBulkSheet(m){
    };
   });
  };
- return $("form",{class:"card",onsubmit:function(e){e.preventDefault();applySeries(true,serAuto.value());}},
-  $("div",{class:"sh",textContent:ids.length+"편 시리즈 설정"}),
+ var sForm=$("form",{class:"card",onsubmit:function(e){e.preventDefault();applySeries(true,serAuto.value());}},
+  hdr("취소",ids.length+"편 시리즈 설정","적용",pop,function(){applySeries(true,serAuto.value());}),
   serAuto.el,
   $("div",{class:"row",style:"gap:8px;margin-top:4px"},
    btn("단편으로 변경",function(){applySeries(false,"");},"ghost")
-  ),
-  fbtns("적용")
+  )
  );
+ return sForm;
 }
 function ffSyncBulkBar(){
  var active=!!(user&&page==="fanfic"&&ffSelMode&&(ffTab==="검색"||(ffTab==="백업"&&ffBackup.sub!=="시리즈")));
@@ -3994,8 +3993,7 @@ function ffSeriesEditSheet(m){
   upEl
  );
 
- var serBtns=fbtns("저장");
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   var nextName=nameInp.value.trim()||(seriesName==="시리즈 미지정"?"시리즈 미지정":"");
   if(!nextName){toast("시리즈명을 입력하세요");return;}
@@ -4060,7 +4058,7 @@ function ffSeriesEditSheet(m){
    toast("시리즈 설정을 저장했어요");
   });
  }}},
-  $("div",{class:"sh",textContent:"시리즈 수정"}),
+  hdr("취소","시리즈 수정","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   $("div",{class:"ff-cp-split"},
    posterCol,
    $("div",{class:"ff-cp-fields-col"},
@@ -4071,9 +4069,9 @@ function ffSeriesEditSheet(m){
   cpTok.el,
   topTok.el,
   botTok.el,
-  workTok.el,
-  serBtns
+  workTok.el
  );
+ return form;
 }
 function ffSeriesManageSheet(m){
  var seriesName=(m&&m.name)||"시리즈 미지정";
@@ -4179,8 +4177,7 @@ function ffSeriesManageSheet(m){
  };
  drawEps();
 
- var mgrBtns=fbtns("저장");
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   var epOrderSnap=epIds.slice();
   var epAdultSnap=Object.assign({},epAdultMap);
@@ -4261,15 +4258,15 @@ function ffSeriesManageSheet(m){
    toast("회차 관리를 저장했어요");
   });
  }}},
-  $("div",{class:"sh",textContent:"회차 관리"}),
+  hdr("취소","회차 관리","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   $("div",{class:"s",style:"text-align:center;margin-top:-6px;margin-bottom:8px;font-weight:700",textContent:seriesName}),
   $("div",{class:"row",style:"justify-content:space-between;align-items:center;margin-bottom:6px"},
    epCntEl,
    revBtn
   ),
-  epBox,
-  mgrBtns
+  epBox
  );
+ return form;
 }
 function ffSplitSheet(m){
  var id=m.id||"";
@@ -6114,8 +6111,7 @@ function ffFormSheet(m){
   )
  );
 
- var formBtns=fbtns(id?"저장":"등록");
- return $("form",{class:"card",on:{submit:function(ev){
+ var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   var titleVal=titleInp.value.trim();
   if(!titleVal){toast("제목을 입력하세요");return;}
@@ -6204,7 +6200,7 @@ function ffFormSheet(m){
    toast((isEdit?"수정했어요":"등록했어요")+note);
   });
  }}},
-  $("div",{class:"sh",textContent:id?"작품 정보 수정":"새 작품 등록"}),
+  hdr("취소",id?"작품 정보 수정":"새 작품 등록","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fileInp,
   $("div",{style:"margin-bottom:8px"},btn("파일에서 본문 불러오기",function(){fileInp.click();},"ghost")),
   fld("제목",clr(titleInp)),
@@ -6225,9 +6221,9 @@ function ffFormSheet(m){
   fld("포스타입 링크",clr(posInp)),
   fld("티스토리 링크",clr(tisInp)),
   fld("감상평",clr(revInp)),
-  bodySection,
-  formBtns
+  bodySection
  );
+ return form;
 }
 
 function ffBatchSheet(m){
