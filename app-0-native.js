@@ -832,7 +832,7 @@
    else{bf=null;render();}
    return true;
   }
-  if(typeof page!=="undefined"&&page==="quotes"&&typeof qtTab!=="undefined"&&qtTab==="책장"){
+  if(typeof page!=="undefined"&&page==="media"&&typeof ms!=="undefined"&&ms.view==="기록"&&typeof qtTab!=="undefined"&&(qtTab==="책장"||qtTab==="명대사")){
    if(typeof qBook!=="undefined"&&qBook){
     if(typeof leaveQuoteBook==="function")leaveQuoteBook();
     else{qBook=null;render();}

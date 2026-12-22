@@ -4610,56 +4610,56 @@ function ffSplitSheet(m){
  return w;
 }
 
+function fanficSettings(v){
+ var wrap=$("div",{class:"set-page"});
+ wrap.appendChild($("div",{class:"set-sec"},
+  $("h3",{textContent:"백업 업로드"}),
+  $("div",{class:"s",style:"margin-bottom:10px",textContent:"zip, html, mht 파일을 한 번에 업로드할 수 있어요."}),
+  $("div",{class:"row",style:"gap:8px;flex-wrap:wrap"},
+   btn("백업 일괄 업로드",function(){push({t:"ffbatch"});},"btn"),
+   btn("이미지 점검",function(){push({t:"ffimgcheck"});},"ghost")
+  )
+ ));
+ var thRow=$("div",{class:"chips"});
+ [["light","라이트"],["sepia","세피아"],["dark","다크"]].forEach(function(p){
+  thRow.appendChild($("span",{class:"chip"+(ffReaderCfg.theme===p[0]?" on":""),textContent:p[1],on:{click:function(){ffReaderCfg.theme=p[0];ffSaveReaderCfg();render();}}}));
+ });
+ var curFont=ffNormReaderFont(ffReaderCfg.font);
+ var fnRow=$("div",{class:"chips"});
+ FF_READER_FONTS.forEach(function(f){
+  fnRow.appendChild($("span",{class:"chip"+(curFont===f.id?" on":""),textContent:f.label,on:{click:function(){ffReaderCfg.font=f.id;ffSaveReaderCfg();render();}}}));
+ });
+ var fsVal=$("span",{class:"s",textContent:ffReaderCfg.fontSize+"px"});
+ var lhVal=$("span",{class:"s",textContent:ffReaderCfg.lineHeight.toFixed(2)});
+ wrap.appendChild($("div",{class:"set-sec"},
+  $("h3",{textContent:"리더기 기본 설정"}),
+  $("div",{class:"s",style:"margin-bottom:6px",textContent:"배경 테마"}),
+  thRow,
+  $("div",{class:"s",style:"margin:10px 0 6px",textContent:"글꼴"}),
+  fnRow,
+  $("div",{class:"row",style:"justify-content:space-between;align-items:center;margin-top:8px"},$("span",{class:"s",textContent:"글자 크기"}),fsVal),
+  $("input",{type:"range",min:"13",max:"28",step:"1",value:String(ffReaderCfg.fontSize),style:"width:100%;accent-color:var(--ac);padding:0;border:0;background:none",oninput:function(){ffReaderCfg.fontSize=+this.value;fsVal.textContent=ffReaderCfg.fontSize+"px";ffSaveReaderCfg();}}),
+  $("div",{class:"row",style:"justify-content:space-between;align-items:center;margin-top:10px"},$("span",{class:"s",textContent:"줄 간격"}),lhVal),
+  $("input",{type:"range",min:"1.4",max:"2.5",step:"0.05",value:String(ffReaderCfg.lineHeight),style:"width:100%;accent-color:var(--ac);padding:0;border:0;background:none",oninput:function(){ffReaderCfg.lineHeight=+this.value;lhVal.textContent=ffReaderCfg.lineHeight.toFixed(2);ffSaveReaderCfg();}})
+ ));
+ var totalChars=ffIndexItems.reduce(function(s,x){return s+(Number(x.c)||0);},0);
+ var cpList=ffAllCpCards();
+ wrap.appendChild($("div",{class:"set-sec"},
+  $("h3",{textContent:"아카이브 현황"}),
+  $("div",{class:"s",style:"margin-bottom:10px",textContent:"작품 "+ffIndexItems.length+"편 · 총 "+ffFormatChars(totalChars)+" · CP "+cpList.length+"개"}),
+  $("div",{class:"row",style:"gap:8px;flex-wrap:wrap"},
+   btn("목록 다시 불러오기",function(){ffLoadIndex(true).then(function(){toast("목록을 새로고침했어요");});},"ghost"),
+   btn("중복 정리",function(){push({t:"ffdupcheck"});},"ghost")
+  )
+ ));
+ v.appendChild(wrap);
+}
 function fanficView(v){
  if(user&&!user._cached&&ffIndexLoadedUid!==user.uid&&!ffIndexLoading&&!ffIndexError){
   ffLoadIndex(false);
  }
 
- if(ffTab==="설정"){
-  var wrap=$("div",{class:"set-page"});
-  wrap.appendChild($("div",{class:"set-sec"},
-   $("h3",{textContent:"백업 업로드"}),
-   $("div",{class:"s",style:"margin-bottom:10px",textContent:"zip, html, mht 파일을 한 번에 업로드할 수 있어요."}),
-   $("div",{class:"row",style:"gap:8px;flex-wrap:wrap"},
-    btn("백업 일괄 업로드",function(){push({t:"ffbatch"});},"btn"),
-    btn("이미지 점검",function(){push({t:"ffimgcheck"});},"ghost")
-   )
-  ));
-  var thRow=$("div",{class:"chips"});
-  [["light","라이트"],["sepia","세피아"],["dark","다크"]].forEach(function(p){
-   thRow.appendChild($("span",{class:"chip"+(ffReaderCfg.theme===p[0]?" on":""),textContent:p[1],on:{click:function(){ffReaderCfg.theme=p[0];ffSaveReaderCfg();render();}}}));
-  });
-  var curFont=ffNormReaderFont(ffReaderCfg.font);
-  var fnRow=$("div",{class:"chips"});
-  FF_READER_FONTS.forEach(function(f){
-   fnRow.appendChild($("span",{class:"chip"+(curFont===f.id?" on":""),textContent:f.label,on:{click:function(){ffReaderCfg.font=f.id;ffSaveReaderCfg();render();}}}));
-  });
-  var fsVal=$("span",{class:"s",textContent:ffReaderCfg.fontSize+"px"});
-  var lhVal=$("span",{class:"s",textContent:ffReaderCfg.lineHeight.toFixed(2)});
-  wrap.appendChild($("div",{class:"set-sec"},
-   $("h3",{textContent:"리더기 기본 설정"}),
-   $("div",{class:"s",style:"margin-bottom:6px",textContent:"배경 테마"}),
-   thRow,
-   $("div",{class:"s",style:"margin:10px 0 6px",textContent:"글꼴"}),
-   fnRow,
-   $("div",{class:"row",style:"justify-content:space-between;align-items:center;margin-top:8px"},$("span",{class:"s",textContent:"글자 크기"}),fsVal),
-   $("input",{type:"range",min:"13",max:"28",step:"1",value:String(ffReaderCfg.fontSize),style:"width:100%;accent-color:var(--ac);padding:0;border:0;background:none",oninput:function(){ffReaderCfg.fontSize=+this.value;fsVal.textContent=ffReaderCfg.fontSize+"px";ffSaveReaderCfg();}}),
-   $("div",{class:"row",style:"justify-content:space-between;align-items:center;margin-top:10px"},$("span",{class:"s",textContent:"줄 간격"}),lhVal),
-   $("input",{type:"range",min:"1.4",max:"2.5",step:"0.05",value:String(ffReaderCfg.lineHeight),style:"width:100%;accent-color:var(--ac);padding:0;border:0;background:none",oninput:function(){ffReaderCfg.lineHeight=+this.value;lhVal.textContent=ffReaderCfg.lineHeight.toFixed(2);ffSaveReaderCfg();}})
-  ));
-  var totalChars=ffIndexItems.reduce(function(s,x){return s+(Number(x.c)||0);},0);
-  var cpList=ffAllCpCards();
-  wrap.appendChild($("div",{class:"set-sec"},
-   $("h3",{textContent:"아카이브 현황"}),
-   $("div",{class:"s",style:"margin-bottom:10px",textContent:"작품 "+ffIndexItems.length+"편 · 총 "+ffFormatChars(totalChars)+" · CP "+cpList.length+"개"}),
-   $("div",{class:"row",style:"gap:8px;flex-wrap:wrap"},
-    btn("목록 다시 불러오기",function(){ffLoadIndex(true).then(function(){toast("목록을 새로고침했어요");});},"ghost"),
-    btn("중복 정리",function(){push({t:"ffdupcheck"});},"ghost")
-   )
-  ));
-  v.appendChild(wrap);
-  return;
- }
+ if(ffTab==="설정")ffTab="백업";
 
  if(ffTab==="검색"){
   ffSearchView(v);

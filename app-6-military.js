@@ -534,7 +534,7 @@ function homeMilitaryWidget(){
   }
  };
  upd();
- milTimer=setInterval(function(){if((page==="home"||page==="military")&&!stack.length)upd();},1000);
+ milTimer=setInterval(function(){if(!document.hidden&&(page==="home"||page==="military")&&!stack.length)upd();},1000);
 
  return $("div",{class:"mil-home-card"},
   $("div",{class:"mil-home-hd"},
@@ -558,15 +558,16 @@ function homeMilitaryWidget(){
 
 function militaryView(v){
  var cfg=getMilCfg();
- if(milTab==="설정"){milSettingsView(v,cfg);return;}
+ if(milTab==="설정")milTab="홈";
  if(milTab==="휴가"){milVacView(v);return;}
  if(milTab==="일과"){milSchedView(v,cfg);return;}
+ if(milTab==="계획"){milPlanView(v,cfg);return;}
  var met=milMetrics(cfg);
  if(!met){
   v.appendChild($("div",{class:"mil-hero"},
    $("div",{style:"font-size:16px;font-weight:800;margin-bottom:6px",textContent:"군 복무 정보를 설정해 주세요"}),
    $("div",{class:"s",style:"margin-bottom:12px",textContent:"입대일과 전역일을 입력하면 실시간 복무율(%)과 진급·전역 디데이가 자동으로 계산돼요."}),
-   btn("복무 정보 입력하기",function(){milTab="설정";render();},"btn")
+   btn("복무 정보 입력하기",function(){if(typeof openServiceSettings==="function")openServiceSettings();},"btn")
   ));
  }else{
   var pctEl=$("div",{class:"mil-pct",textContent:met.pct.toFixed(6)+"%"});
@@ -584,7 +585,7 @@ function militaryView(v){
    )
   ));
   milTimer=setInterval(function(){
-   if(page==="military"&&milTab==="홈"&&!stack.length){
+   if(!document.hidden&&page==="military"&&milTab==="홈"&&!stack.length){
     var m2=milMetrics(cfg);
     if(m2){pctEl.textContent=m2.pct.toFixed(6)+"%";barIn.style.width=m2.pct.toFixed(3)+"%";}
    }
@@ -592,7 +593,7 @@ function militaryView(v){
   var vst=calcMilVacStats();
   var nextD=met.nextRank?diffDaysStr(today(),met.nextRank.d):null;
   v.appendChild($("div",{class:"mil-grid2"},
-   $("div",{class:"mil-stat",style:"cursor:pointer",on:{click:function(){milTab="설정";render();}}},
+   $("div",{class:"mil-stat",style:"cursor:pointer",on:{click:function(){if(typeof openServiceSettings==="function")openServiceSettings();}}},
     $("div",{class:"ms-l",textContent:met.nextRank?"다음 진급 ("+met.nextRank.n+")":"복무 상태"}),
     $("div",{class:"ms-v",style:"color:#10b981",textContent:nextD!=null?(nextD===0?"D-Day":"D-"+nextD):"만기 전역"}),
     $("div",{class:"ms-s",textContent:met.nextRank?fmt(met.nextRank.d):fmt(cfg.discharge)})
@@ -691,7 +692,7 @@ function milVacView(v){
   ));
   if(!pace){
    paceCard.appendChild($("div",{class:"mil-pace-sub",textContent:"전역일을 먼저 설정해 주세요."}));
-   paceCard.appendChild($("div",{style:"margin-top:7px"},btn("전역일 설정",function(){milTab="설정";render();},"ghost")));
+   paceCard.appendChild($("div",{style:"margin-top:7px"},btn("전역일 설정",function(){if(typeof openServiceSettings==="function")openServiceSettings();},"ghost")));
   }else if(st.unplannedDays<=0){
    paceCard.appendChild($("div",{class:"mil-pace-sub",textContent:"남은 미계획 휴가가 없어요 · 잔여 "+pace.allMonthsCount+"개월"}));
   }else{
@@ -1012,7 +1013,7 @@ function milSchedView(v,cfg){
  v.appendChild($("div",{class:"mil-tl-card"},tlTh,$("div",{class:"mil-tl-grid"},axis,canvas)));
 
  milTimer=setInterval(function(){
-  if(page==="military"&&milTab==="일과"&&!stack.length){
+  if(!document.hidden&&page==="military"&&milTab==="일과"&&!stack.length){
    var s2=currentSchedState(curS,"auto");
    clkEl.textContent=s2.clock;
    titleEl.textContent=s2.cur?s2.cur.title:"현재 진행 중인 일과 없음";
@@ -1027,6 +1028,7 @@ function milSchedView(v,cfg){
 function attachListDragReorder(box,rowSel,onDone){
  var dragEl=null,timer=null,sx=0,sy=0,active=false,changed=false,sheetEl0=null,prevOv="";
  var lockScroll=function(on){
+  if(typeof _todoDragging!=="undefined")_todoDragging=!!on;
   if(on){
    sheetEl0=box.closest?box.closest(".sheet"):null;
    if(sheetEl0){prevOv=sheetEl0.style.overflow;sheetEl0.style.overflow="hidden";}
@@ -1166,7 +1168,7 @@ function milSettingsView(v,cfg){
   ev.preventDefault();
   cfg.branch=br.value;cfg.enlist=en.value;cfg.discharge=ds.value;
   cfg.ranks={pfc:r1.value,cpl:r2.value,sgt:r3.value};
-  saveMilCfg(cfg);toast("복무 정보를 저장했어요");milTab="홈";render();
+  saveMilCfg(cfg);toast("복무 정보를 저장했어요");cfgOpen=false;milTab="홈";render();
  }}},
   $("h3",{textContent:"군 복무 기본 설정"}),
   fld("군별",br),
@@ -1524,6 +1526,760 @@ function milDaySheet(m){
   ex?$("div",{class:"fbx"},btn("삭제하기",function(){
    cfg.milDays=cfg.milDays.filter(function(r){return r.id!==ex.id;});
    saveMilCfg(cfg);stack.pop();render();
+  },"ghost red")):null
+ );
+ return form;
+}
+
+/* === Military Plan Tab (휴가 계획 / 군 적금 / 전역 계획) === */
+var milPlanTab="휴가 계획",milPlanOpenVac={},milPlanShowUsedVac=false;
+var MIL_SAVINGS_PRESETS=[
+ {
+  bank:"우체국",
+  name:"우체국 장병내일준비적금",
+  baseRate:5.0,
+  monthly:300000,
+  months:18,
+  paidMonths:0,
+  autoDay:"",
+  note:"15~24개월 만기 기준 기본 연 5.0% · 비과세",
+  conditions:[
+   {title:"적금 첫 거래 고객",rate:1.1,note:"가입 전 6개월 내 우체국 적립식 예금 이력 없음",done:false,target:0,count:0,unit:"회"},
+   {title:"자동이체 실적",rate:1.0,note:"우체국 통장 월 1만원↑ 자동이체 · 계약월수 50%↑",done:false,target:9,count:0,unit:"회"},
+   {title:"체크카드 이용실적",rate:0.6,note:"가입월~3개월 말일 월평균 5만원↑",done:false,target:4,count:0,unit:"개월"},
+   {title:"기초생활수급자 특별우대",rate:3.3,note:"만기 전 영업일까지 증빙 서류 제출",done:false,target:0,count:0,unit:"회"}
+  ]
+ },
+ {
+  bank:"하나은행",
+  name:"하나 장병내일준비적금",
+  baseRate:5.0,
+  monthly:250000,
+  months:18,
+  paidMonths:0,
+  autoDay:"",
+  note:"15~24개월 만기 기준 기본 연 5.0% · 비과세",
+  conditions:[
+   {title:"군급여 이체",rate:1.8,note:"만기 전전월 말일 기준 군 급여 12회↑ 입금",done:false,target:12,count:0,unit:"회"},
+   {title:"주택청약종합저축 보유",rate:0.5,note:"가입 3개월 말일 기준 하나은행 주택청약 보유",done:false,target:0,count:0,unit:"회"},
+   {title:"군인공제회 병 회원",rate:0.2,note:"만기 전전월 말일 기준 초회납 완료 회원 자격",done:false,target:0,count:0,unit:"회"},
+   {title:"하나카드 결제실적",rate:0.2,note:"체크·신용카드 결제실적 3회↑ · 월 1회 인정",done:false,target:3,count:0,unit:"회"},
+   {title:"기초생활수급자 특별우대",rate:3.0,note:"만기 전 영업일까지 영업점 증빙 제출",done:false,target:0,count:0,unit:"회"}
+  ]
+ }
+];
+function cloneSavingsPreset(pr){
+ return {
+  id:nid(),
+  bank:pr.bank,
+  name:pr.name,
+  baseRate:Number(pr.baseRate)||0,
+  monthly:Number(pr.monthly)||0,
+  months:Number(pr.months)||18,
+  paidMonths:Number(pr.paidMonths)||0,
+  autoDay:pr.autoDay||"",
+  note:pr.note||"",
+  conditions:(pr.conditions||[]).map(function(c){
+   var tgt=Math.max(0,parseInt(c.target,10)||0);
+   var cnt=Math.max(0,parseInt(c.count,10)||0);
+   return {id:nid(),title:c.title,rate:Number(c.rate)||0,note:c.note||"",target:tgt,count:cnt,unit:c.unit||"회",done:tgt>0?(cnt>=tgt):!!c.done};
+  }),
+  created:Date.now()
+ };
+}
+function milCondTarget(c){
+ return Math.max(0,parseInt(c&&c.target,10)||0);
+}
+function milCondCount(c){
+ return Math.max(0,parseInt(c&&c.count,10)||0);
+}
+function milCondDone(c){
+ var tgt=milCondTarget(c);
+ if(tgt>0)return milCondCount(c)>=tgt;
+ return !!(c&&c.done);
+}
+function milReorderByIds(arr,ids){
+ var map={},next=[],seen={};
+ (arr||[]).forEach(function(r){map[r.id]=r;});
+ (ids||[]).forEach(function(id){if(map[id]&&!seen[id]){seen[id]=1;next.push(map[id]);}});
+ (arr||[]).forEach(function(r){if(!seen[r.id])next.push(r);});
+ return next;
+}
+function defaultMilPlan(){
+ return {id:"mil_plan",kind:"mil_plan",welfare:[],savings:[],vacPlans:{},preTasks:[],postList:[],created:Date.now()};
+}
+function getMilPlan(){
+ var p=items.filter(function(x){return x.id==="mil_plan"||x.kind==="mil_plan";})[0];
+ if(!p)return defaultMilPlan();
+ if(!Array.isArray(p.welfare))p.welfare=[];
+ if(!Array.isArray(p.savings))p.savings=[];
+ if(!p.vacPlans||typeof p.vacPlans!=="object")p.vacPlans={};
+ if(!Array.isArray(p.preTasks))p.preTasks=[];
+ if(!Array.isArray(p.postList))p.postList=[];
+ return p;
+}
+function saveMilPlan(p){
+ var obj={
+  id:"mil_plan",
+  kind:"mil_plan",
+  welfare:Array.isArray(p.welfare)?p.welfare:[],
+  savings:Array.isArray(p.savings)?p.savings:[],
+  vacPlans:(p.vacPlans&&typeof p.vacPlans==="object")?p.vacPlans:{},
+  preTasks:Array.isArray(p.preTasks)?p.preTasks:[],
+  postList:Array.isArray(p.postList)?p.postList:[],
+  created:p.created||Date.now()
+ };
+ save(obj);
+}
+function milFmtRate(n){
+ return (Math.round((Number(n)||0)*100)/100).toFixed(2).replace(/\.?0+$/,"");
+}
+function milFmtWon(n){
+ var v=Math.round(Number(n)||0);
+ if(v>=10000&&v%10000===0)return (v/10000).toLocaleString("ko-KR")+"만원";
+ return v.toLocaleString("ko-KR")+"원";
+}
+function milCalcSavings(s){
+ var base=Number(s.baseRate)||0;
+ var conds=Array.isArray(s.conditions)?s.conditions:[];
+ var maxPref=0,gotPref=0,doneCnt=0;
+ conds.forEach(function(c){
+  var r=Number(c.rate)||0;
+  maxPref+=r;
+  if(milCondDone(c)){gotPref+=r;doneCnt++;}
+ });
+ var curRate=base+gotPref;
+ var maxRate=base+maxPref;
+ var pct=maxPref>0?Math.min(100,(gotPref/maxPref)*100):0;
+ var monthly=Number(s.monthly)||0,months=Number(s.months)||0,paid=Number(s.paidMonths)||0;
+ var curPrincipal=monthly*paid,goalPrincipal=monthly*months;
+ return {base:base,maxPref:maxPref,gotPref:gotPref,curRate:curRate,maxRate:maxRate,doneCnt:doneCnt,totalCnt:conds.length,pct:pct,curPrincipal:curPrincipal,goalPrincipal:goalPrincipal};
+}
+function milFmtPlanDue(d){
+ var s=String(d||"").trim();
+ if(!s)return "";
+ if(/^\d{4}-\d{2}-\d{2}$/.test(s))return fmt(s);
+ return s;
+}
+function milBuildCheckList(arr,opt){
+ var list=Array.isArray(arr)?arr:[];
+ var undone=list.filter(function(r){return !r.done;});
+ var done=list.filter(function(r){return !!r.done;});
+ var frag=document.createDocumentFragment();
+ var makeGroup=function(sub,isDoneGrp){
+  if(!sub.length)return null;
+  var box=$("div",{class:"mp-item-list"+(isDoneGrp&&undone.length?" mp-done-grp":"")});
+  sub.forEach(function(it){
+   var dueLabel=milFmtPlanDue(it.due);
+   var row=$("div",{class:"mp-item-row mp-drag-row"+(it.done?" is-done":""),"data-id":it.id},
+    $("button",{type:"button",class:"mil-vchk sm"+(it.done?" on":""),textContent:it.done?"✓":"",on:{click:function(ev){
+     ev.stopPropagation();opt.onToggle(it);
+    }}}),
+    $("div",{class:"mp-item-body",on:{click:function(){opt.onEdit(it);}}},
+     $("div",{class:"mp-item-tx"},
+      $("span",{textContent:it.text}),
+      dueLabel?$("span",{class:"mp-tag",textContent:dueLabel}):null
+     ),
+     it.note?$("div",{class:"mp-sub",textContent:it.note}):null
+    ),
+    $("button",{type:"button",class:"mp-x",title:"삭제",textContent:"×",on:{click:function(ev){
+     ev.stopPropagation();opt.onDelete(it);
+    }}})
+   );
+   box.appendChild(row);
+  });
+  if(sub.length>1){
+   attachListDragReorder(box,".mp-drag-row",function(ids){
+    var next=isDoneGrp?undone.concat(milReorderByIds(done,ids)):milReorderByIds(undone,ids).concat(done);
+    opt.onReorder(next);
+   });
+  }
+  return box;
+ };
+ var uEl=makeGroup(undone,false);
+ var dEl=makeGroup(done,true);
+ if(uEl)frag.appendChild(uEl);
+ if(dEl)frag.appendChild(dEl);
+ return frag;
+}
+function milPlanView(v,cfg){
+ var plan=getMilPlan();
+ if(milPlanTab==="복무 중")milPlanTab="휴가 계획";
+ if(milPlanTab==="전역 후")milPlanTab="전역 계획";
+ if(["휴가 계획","군 적금","전역 계획"].indexOf(milPlanTab)<0)milPlanTab="휴가 계획";
+ v.appendChild(tabs(["휴가 계획","군 적금","전역 계획"],function(){return milPlanTab;},function(c){milPlanTab=c;}));
+
+ if(milPlanTab==="휴가 계획"){
+  var vst=calcMilVacStats();
+  var activeUses=vst.uses.filter(function(u){
+   if(milPlanShowUsedVac)return true;
+   return u.useState!=="used";
+  }).sort(function(a,b){
+   var da=a.date||"9999-99-99",db=b.date||"9999-99-99";
+   return da.localeCompare(db)||(a.created||0)-(b.created||0);
+  });
+  var usedCnt=vst.uses.filter(function(u){return u.useState==="used";}).length;
+  var vacWrap=$("div",{class:"mp-sec"});
+  vacWrap.appendChild($("div",{class:"mp-hd"},
+   $("div",{class:"mp-hd-l"},
+    $("span",{class:"mp-hd-t",textContent:"휴가별 계획"}),
+    $("span",{class:"mp-hd-c",textContent:activeUses.length+"건"})
+   ),
+   $("div",{style:"display:flex;align-items:center;gap:6px"},
+    usedCnt>0?btn(milPlanShowUsedVac?"지난 휴가 숨기기":"지난 휴가 "+usedCnt,function(){milPlanShowUsedVac=!milPlanShowUsedVac;render();},"ghost sm"):null,
+    btn("휴가 탭 ›",function(){milTab="휴가";milVacTopTab="사용계획";render();},"ghost sm")
+   )
+  ));
+  if(!activeUses.length){
+   vacWrap.appendChild($("div",{class:"mp-empty"},
+    $("div",{class:"s",textContent:"계획된 휴가가 아직 없어요. 휴가 탭에서 사용계획을 등록하면 여기에 자동으로 불러와요."}),
+    btn("+ 휴가 계획 등록",function(){push({t:"form",k:"milvac",id:null,vacRole:"use"});},"btn sm")
+   ));
+  }else{
+   activeUses.forEach(function(u){
+    var vp=plan.vacPlans[u.id]||{note:"",items:[]};
+    if(!Array.isArray(vp.items))vp.items=[];
+    var isOpen=!!milPlanOpenVac[u.id];
+    var doneCnt=vp.items.filter(function(it){return it.done;}).length;
+    var retD=calcMilReturnDate(u.date,u.days);
+    var dateRange=!u.date?"날짜 미정":(retD&&retD!==u.date?(fmt(u.date)+" ~ "+fmt(retD)):fmt(u.date));
+    var stt=u.useState||"planned";
+    var stTxt=stt==="used"?"사용한":stt==="scheduled"?"예정된":"계획중인";
+    var tagCls=stt==="used"?"use":stt==="scheduled"?"sch":"pln";
+    var dLeft=u.date?diffDaysStr(today(),u.date):null;
+    var ddTxt=(dLeft!==null&&stt!=="used")?(dLeft===0?"D-Day":dLeft>0?("D-"+dLeft):("D+"+Math.abs(dLeft))):"";
+
+    var card=$("div",{class:"mp-card mp-vac-card"+(isOpen?" is-open":"")});
+    card.appendChild($("div",{class:"mp-vac-hd",on:{click:function(){
+     milPlanOpenVac[u.id]=!isOpen;render();
+    }}},
+     $("div",{style:"flex:1;min-width:0"},
+      $("div",{class:"mp-w-title"},
+       $("span",{class:"mp-w-nm",textContent:u.title||"휴가 계획"}),
+       $("span",{class:"mil-plan-tag "+tagCls,textContent:stTxt}),
+       ddTxt?$("span",{class:"mp-dd",textContent:ddTxt}):null
+      ),
+      $("div",{class:"mp-sub",textContent:dateRange+" · "+u.days+"일"+(vp.items.length?(" · 할 일 "+doneCnt+"/"+vp.items.length):vp.note?" · 메모 있음":"")})
+     ),
+     $("span",{class:"mp-chev-btn"+(isOpen?" open":""),"aria-label":isOpen?"접기":"펼치기",innerHTML:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'})
+    ));
+
+    if(isOpen){
+     var body=$("div",{class:"mp-vac-body"});
+     var memoTa=$("textarea",{class:"mp-memo",placeholder:"휴가 메모",value:vp.note||""});
+     var saveNote=function(){
+      var pl=getMilPlan();
+      var cur=pl.vacPlans[u.id]||{note:"",items:[]};
+      if((cur.note||"")===memoTa.value)return;
+      cur.note=memoTa.value;
+      pl.vacPlans[u.id]=cur;
+      saveMilPlan(pl);
+     };
+     memoTa.addEventListener("blur",saveNote);
+
+     /* 1. 할일 입력창 */
+     var addInp=$("input",{class:"mp-add-inp",placeholder:"할 일 입력"});
+     var addDueInp=$("input",{class:"mp-due-inp",placeholder:"시기"});
+     var doAdd=function(){
+      var txt=addInp.value.trim();if(!txt)return;
+      var pl=getMilPlan();
+      var cur=pl.vacPlans[u.id]||{note:memoTa.value,items:[]};
+      cur.note=memoTa.value;
+      if(!Array.isArray(cur.items))cur.items=[];
+      cur.items.unshift({id:nid(),text:txt,due:addDueInp.value.trim(),note:"",done:false,created:Date.now()});
+      pl.vacPlans[u.id]=cur;
+      saveMilPlan(pl);
+      milPlanOpenVac[u.id]=true;
+      render();
+     };
+     addInp.addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();doAdd();}});
+     addDueInp.addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();doAdd();}});
+     body.appendChild($("div",{class:"mp-add-row top"},addInp,addDueInp,btn("추가",doAdd,"btn sm")));
+
+     /* 2. 할일 목록 */
+     if(!vp.items.length){
+      body.appendChild($("div",{class:"mp-list-empty",textContent:"이 휴가에 할 일을 추가해 보세요."}));
+     }else{
+      body.appendChild(milBuildCheckList(vp.items,{
+       onToggle:function(it){
+        var pl=getMilPlan();
+        var cur=pl.vacPlans[u.id]||{note:memoTa.value,items:[]};
+        cur.note=memoTa.value;
+        var t=(cur.items||[]).filter(function(r){return r.id===it.id;})[0];
+        if(t){t.done=!t.done;pl.vacPlans[u.id]=cur;saveMilPlan(pl);render();}
+       },
+       onEdit:function(it){
+        saveNote();
+        push({t:"milplanitem",vacId:u.id,id:it.id});
+       },
+       onDelete:function(it){
+        var pl=getMilPlan();
+        var cur=pl.vacPlans[u.id]||{note:memoTa.value,items:[]};
+        cur.note=memoTa.value;
+        cur.items=(cur.items||[]).filter(function(r){return r.id!==it.id;});
+        pl.vacPlans[u.id]=cur;saveMilPlan(pl);render();
+       },
+       onReorder:function(nextArr){
+        var pl=getMilPlan();
+        var cur=pl.vacPlans[u.id]||{note:memoTa.value,items:[]};
+        cur.note=memoTa.value;
+        cur.items=nextArr;
+        pl.vacPlans[u.id]=cur;saveMilPlan(pl);render();
+       }
+      }));
+     }
+
+     /* 3. 메모란 */
+     body.appendChild($("div",{class:"mp-vac-memo-sec"},
+      $("div",{class:"mp-fld-lbl"},
+       $("span",{textContent:"휴가 메모"}),
+       btn("휴가 상세 수정",function(){saveNote();push({t:"form",k:"milvac",id:u.id});},"ghost sm")
+      ),
+      memoTa
+     ));
+     card.appendChild(body);
+    }
+    vacWrap.appendChild(card);
+   });
+  }
+  v.appendChild(vacWrap);
+  return;
+ }
+
+ if(milPlanTab==="군 적금"){
+  var sWrap=$("div",{class:"mp-sec"});
+  sWrap.appendChild($("div",{class:"mp-hd"},
+   $("div",{class:"mp-hd-l"},
+    $("span",{class:"mp-hd-t",textContent:"군적금 관리"}),
+    $("span",{class:"mp-hd-c",textContent:plan.savings.length+"계좌"})
+   ),
+   btn("+ 적금 추가",function(){push({t:"milwelfare",id:null});},"btn sm")
+  ));
+  if(!plan.savings.length){
+   var pRow=$("div",{class:"mp-presets"});
+   MIL_SAVINGS_PRESETS.forEach(function(pr){
+    pRow.appendChild($("button",{type:"button",class:"chip",textContent:"+ "+pr.bank+" 군적금",on:{click:function(){
+     var pl=getMilPlan();
+     pl.savings.push(cloneSavingsPreset(pr));
+     saveMilPlan(pl);render();
+     toast(pr.bank+" 군적금을 추가했어요");
+    }}}));
+   });
+   pRow.appendChild($("button",{type:"button",class:"chip on",textContent:"+ 우체국·하나 둘 다 추가",on:{click:function(){
+    var pl=getMilPlan();
+    MIL_SAVINGS_PRESETS.forEach(function(pr){pl.savings.push(cloneSavingsPreset(pr));});
+    saveMilPlan(pl);render();
+    toast("우체국·하나은행 군적금을 추가했어요");
+   }}}));
+   sWrap.appendChild($("div",{class:"mp-empty"},
+    $("div",{class:"s",textContent:"가입한 군적금을 추가해 우대금리 조건 충족 여부를 체크해 보세요."}),
+    pRow
+   ));
+  }else{
+   if(plan.savings.length>=2){
+    var totMonthly=0,totCur=0,totDone=0,totAll=0;
+    plan.savings.forEach(function(s){
+     var st=milCalcSavings(s);
+     totMonthly+=(Number(s.monthly)||0);
+     totCur+=st.curPrincipal;
+     totDone+=st.doneCnt;
+     totAll+=st.totalCnt;
+    });
+    sWrap.appendChild($("div",{class:"mp-sav-sum"},
+     $("div",{class:"mp-sum-cell"},
+      $("span",{class:"mp-sum-l",textContent:"합산 월 납입"}),
+      $("strong",{class:"mp-sum-v",textContent:milFmtWon(totMonthly)})
+     ),
+     $("div",{class:"mp-sum-cell"},
+      $("span",{class:"mp-sum-l",textContent:"현재 누적 원금"}),
+      $("strong",{class:"mp-sum-v",textContent:milFmtWon(totCur)})
+     ),
+     $("div",{class:"mp-sum-cell"},
+      $("span",{class:"mp-sum-l",textContent:"우대조건 충족"}),
+      $("strong",{class:"mp-sum-v ac",textContent:totDone+"/"+totAll})
+     )
+    ));
+   }
+
+   plan.savings.forEach(function(s){
+    var st=milCalcSavings(s);
+    var card=$("div",{class:"mp-card mp-sav-card"});
+    card.appendChild($("div",{class:"mp-sav-hd"},
+     $("div",{class:"mp-sav-hl",on:{click:function(){push({t:"milwelfare",id:s.id});}}},
+      $("div",{class:"mp-w-title"},
+       s.bank?$("span",{class:"mp-bank-badge",textContent:s.bank}):null,
+       $("span",{class:"mp-w-nm",textContent:s.name||"군적금"})
+      ),
+      $("div",{class:"mp-rate-sub",textContent:"기본 "+milFmtRate(st.base)+"% + 우대 "+milFmtRate(st.gotPref)+"%p / 최대 "+milFmtRate(st.maxRate)+"%"})
+     ),
+     $("div",{class:"mp-sav-hr"},
+      $("div",{class:"mp-rate-big",textContent:"연 "+milFmtRate(st.curRate)+"%"}),
+      $("button",{type:"button",class:"ghost sm",textContent:"수정",on:{click:function(ev){ev.stopPropagation();push({t:"milwelfare",id:s.id});}}})
+     )
+    ));
+
+    if(st.totalCnt>0){
+     card.appendChild($("div",{class:"mp-bar-wrap"},
+      $("div",{class:"mp-bar"},$("i",{style:"width:"+st.pct.toFixed(1)+"%"})),
+      $("div",{class:"mp-bar-meta"},
+       $("span",{textContent:"우대금리 "+st.doneCnt+"/"+st.totalCnt+"개 충족"}),
+       $("span",{textContent:Math.round(st.pct)+"%"})
+      )
+     ));
+    }
+
+    if(s.monthly>0||s.months>0){
+     card.appendChild($("div",{class:"mp-sav-pay"},
+      $("div",{class:"mp-pay-info"},
+       $("span",{textContent:(s.monthly>0?("월 "+milFmtWon(s.monthly)):"")+(s.autoDay?(" · 매월 "+s.autoDay+"일"):"")}),
+       $("span",{class:"mp-pay-sub",textContent:"누적 "+milFmtWon(st.curPrincipal)+(st.goalPrincipal>0?(" / 만기 "+milFmtWon(st.goalPrincipal)):"")})
+      ),
+      $("div",{class:"mp-stepper"},
+       $("button",{type:"button",class:"mp-step-btn",textContent:"−",title:"납입 1회 감소",on:{click:function(){
+        var pl=getMilPlan();
+        var t=pl.savings.filter(function(r){return r.id===s.id;})[0];
+        if(t){t.paidMonths=Math.max(0,(Number(t.paidMonths)||0)-1);saveMilPlan(pl);render();}
+       }}}),
+       $("span",{class:"mp-step-v",textContent:(Number(s.paidMonths)||0)+"/"+(Number(s.months)||0)+"회"}),
+       $("button",{type:"button",class:"mp-step-btn",textContent:"+",title:"납입 1회 증가",on:{click:function(){
+        var pl=getMilPlan();
+        var t=pl.savings.filter(function(r){return r.id===s.id;})[0];
+        if(t){t.paidMonths=(Number(t.paidMonths)||0)+1;saveMilPlan(pl);render();}
+       }}})
+      )
+     ));
+    }
+
+    var conds=Array.isArray(s.conditions)?s.conditions:[];
+    if(conds.length){
+     var cl=$("div",{class:"mp-cond-list"});
+     conds.forEach(function(c){
+      var tgt=milCondTarget(c);
+      var cnt=milCondCount(c);
+      var unit=c.unit||"회";
+      var isDone=milCondDone(c);
+      var updateCond=function(fn){
+       var pl=getMilPlan();
+       var sv=pl.savings.filter(function(r){return r.id===s.id;})[0];
+       if(!sv||!Array.isArray(sv.conditions))return;
+       var cc=sv.conditions.filter(function(r){return r.id===c.id;})[0];
+       if(!cc)return;
+       fn(cc);
+       saveMilPlan(pl);render();
+      };
+      var progEl=null;
+      if(tgt>0){
+       var cpct=Math.min(100,Math.round((cnt/tgt)*100));
+       progEl=$("div",{class:"mp-cond-prog",on:{click:function(ev){ev.stopPropagation();}}},
+        $("div",{class:"mp-cond-bar"},$("i",{style:"width:"+cpct+"%"})),
+        $("div",{class:"mp-stepper xs"},
+         $("button",{type:"button",class:"mp-step-btn xs",textContent:"−",title:"1 감소",on:{click:function(ev){
+          ev.stopPropagation();
+          updateCond(function(cc){var next=Math.max(0,milCondCount(cc)-1);cc.count=next;cc.done=next>=tgt;});
+         }}}),
+         $("span",{class:"mp-step-v xs",textContent:cnt+"/"+tgt+unit}),
+         $("button",{type:"button",class:"mp-step-btn xs",textContent:"+",title:"1 증가",on:{click:function(ev){
+          ev.stopPropagation();
+          updateCond(function(cc){var next=Math.min(tgt,milCondCount(cc)+1);cc.count=next;cc.done=next>=tgt;});
+         }}})
+        )
+       );
+      }
+      cl.appendChild($("div",{class:"mp-cond-row"+(isDone?" is-done":"")+(tgt>0?" is-counted":""),on:{click:function(){
+       if(tgt>0)return;
+       updateCond(function(cc){cc.done=!cc.done;});
+      }}},
+       $("button",{type:"button",class:"mil-vchk sm"+(isDone?" on":""),textContent:isDone?"✓":"",on:{click:function(ev){
+        ev.stopPropagation();
+        if(tgt>0){
+         updateCond(function(cc){var next=milCondDone(cc)?0:tgt;cc.count=next;cc.done=next>=tgt;});
+        }else{
+         updateCond(function(cc){cc.done=!cc.done;});
+        }
+       }}}),
+       $("div",{class:"mp-cond-b"},
+        $("div",{class:"mp-cond-t",textContent:c.title||"우대 조건"}),
+        c.note?$("div",{class:"mp-cond-n",textContent:c.note}):null,
+        progEl
+       ),
+       $("span",{class:"mp-cond-r"+(isDone?" on":""),textContent:"+"+milFmtRate(c.rate)+"%p"})
+      ));
+     });
+     card.appendChild(cl);
+    }
+
+    if(s.note){
+     card.appendChild($("div",{class:"mp-sav-note",textContent:s.note}));
+    }
+    sWrap.appendChild(card);
+   });
+  }
+  v.appendChild(sWrap);
+  return;
+ }
+
+ /* Tab 3: 전역 계획 */
+ var met=milMetrics(cfg);
+ if(met){
+  v.appendChild($("div",{class:"mp-dis-banner"},
+   $("div",null,
+    $("div",{class:"mp-dis-l",textContent:"전역까지"}),
+    $("div",{class:"mp-dis-v",textContent:met.leftDays===0?"전역일 🎉":("D-"+met.leftDays)})
+   ),
+   $("div",{class:"mp-dis-d",textContent:cfg.discharge?fmt(cfg.discharge):""})
+  ));
+ }
+
+ var renderPlanList=function(title,hint,listKey){
+  var arr=plan[listKey]||[];
+  var doneCnt=arr.filter(function(r){return r.done;}).length;
+  var sec=$("div",{class:"mp-sec"});
+  sec.appendChild($("div",{class:"mp-hd"},
+   $("div",{class:"mp-hd-l"},
+    $("span",{class:"mp-hd-t",textContent:title}),
+    $("span",{class:"mp-hd-c",textContent:doneCnt+"/"+arr.length})
+   )
+  ));
+
+  var box=$("div",{class:"mp-card mp-list-card"});
+  var addInp=$("input",{class:"mp-add-inp",placeholder:listKey==="preTasks"?"할 일 입력":"하고 싶은 일 입력"});
+  var dueInp=$("input",{class:"mp-due-inp",placeholder:"시기"});
+  var doAdd=function(){
+   var txt=addInp.value.trim();if(!txt)return;
+   var pl=getMilPlan();
+   if(!Array.isArray(pl[listKey]))pl[listKey]=[];
+   pl[listKey].unshift({id:nid(),text:txt,due:dueInp.value.trim(),done:false,note:"",created:Date.now()});
+   saveMilPlan(pl);render();
+  };
+  addInp.addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();doAdd();}});
+  dueInp.addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();doAdd();}});
+  box.appendChild($("div",{class:"mp-add-row top"},addInp,dueInp,btn("추가",doAdd,"btn sm")));
+
+  if(!arr.length){
+   box.appendChild($("div",{class:"mp-list-empty",textContent:hint}));
+  }else{
+   box.appendChild(milBuildCheckList(arr,{
+    onToggle:function(it){
+     var pl=getMilPlan();
+     var t=(pl[listKey]||[]).filter(function(r){return r.id===it.id;})[0];
+     if(t){t.done=!t.done;saveMilPlan(pl);render();}
+    },
+    onEdit:function(it){
+     push({t:"milplanitem",listKey:listKey,id:it.id});
+    },
+    onDelete:function(it){
+     var pl=getMilPlan();
+     pl[listKey]=(pl[listKey]||[]).filter(function(r){return r.id!==it.id;});
+     saveMilPlan(pl);render();
+    },
+    onReorder:function(nextArr){
+     var pl=getMilPlan();
+     pl[listKey]=nextArr;
+     saveMilPlan(pl);render();
+    }
+   }));
+  }
+  sec.appendChild(box);
+  v.appendChild(sec);
+ };
+
+ renderPlanList("전역 대비 할 일","전역 전에 준비하거나 정리해야 할 일을 적어보세요.","preTasks");
+ renderPlanList("전역 후 하고 싶은 일","전역하고 꼭 해보고 싶은 위시리스트를 모아보세요.","postList");
+}
+
+function milWelfareSheet(m){
+ var pl=getMilPlan();
+ var ex=m&&m.id?pl.savings.filter(function(r){return r.id===m.id;})[0]:null;
+ var e=ex||{bank:"",name:"",baseRate:5.0,monthly:0,months:18,paidMonths:0,autoDay:"",note:"",conditions:[]};
+ var condDraft=(e.conditions||[]).map(function(c){
+  var tgt=milCondTarget(c);
+  return {
+   id:c.id||nid(),
+   title:c.title||"",
+   rate:String(c.rate!=null?c.rate:""),
+   note:c.note||"",
+   target:tgt?String(tgt):"",
+   count:String(milCondCount(c)),
+   unit:c.unit||"회",
+   done:milCondDone(c)
+  };
+ });
+
+ var bank=$("input",{placeholder:"은행명",value:e.bank||""});
+ var nm=$("input",{placeholder:"상품명",required:true,value:e.name||""});
+ var baseR=$("input",{type:"number",min:"0",step:"0.01",inputMode:"decimal",placeholder:"기본금리",value:e.baseRate!=null?String(e.baseRate):""});
+ var monthly=$("input",{type:"number",min:"0",step:"1000",inputMode:"numeric",placeholder:"월 납입금",value:e.monthly?String(e.monthly):""});
+ var months=$("input",{type:"number",min:"1",step:"1",inputMode:"numeric",placeholder:"목표 개월",value:e.months?String(e.months):""});
+ var paid=$("input",{type:"number",min:"0",step:"1",inputMode:"numeric",placeholder:"납입 회차",value:e.paidMonths!=null?String(e.paidMonths):"0"});
+ var autoDay=$("input",{placeholder:"자동이체일",value:e.autoDay||""});
+ var note=$("textarea",{placeholder:"메모",style:"min-height:64px",value:e.note||""});
+
+ var condWrap=$("div",{class:"mp-cond-edit-list"});
+ var drawConds=function(){
+  condWrap.textContent="";
+  if(!condDraft.length){
+   condWrap.appendChild($("div",{class:"s",style:"padding:6px 0",textContent:"등록된 우대금리 조건이 없어요. 아래 버튼으로 추가해 보세요."}));
+  }
+  condDraft.forEach(function(cd,idx){
+   var tInp=$("input",{placeholder:"조건명",value:cd.title});
+   var rInp=$("input",{type:"number",step:"0.01",min:"0",inputMode:"decimal",placeholder:"%p",value:cd.rate,style:"width:74px;flex:none"});
+   var tgtInp=$("input",{type:"number",step:"1",min:"0",inputMode:"numeric",placeholder:"목표 횟수",value:cd.target});
+   var cntInp=$("input",{type:"number",step:"1",min:"0",inputMode:"numeric",placeholder:"현재",value:cd.count});
+   var unitInp=$("input",{placeholder:"단위",value:cd.unit||"회"});
+   var nInp=$("input",{placeholder:"세부 조건 메모",value:cd.note});
+   tInp.addEventListener("input",function(){cd.title=this.value;});
+   rInp.addEventListener("input",function(){cd.rate=this.value;});
+   tgtInp.addEventListener("input",function(){cd.target=this.value;var t=parseInt(this.value,10)||0;if(t>0)cd.done=(parseInt(cd.count,10)||0)>=t;});
+   cntInp.addEventListener("input",function(){cd.count=this.value;var t=parseInt(cd.target,10)||0;if(t>0)cd.done=(parseInt(this.value,10)||0)>=t;});
+   unitInp.addEventListener("input",function(){cd.unit=this.value;});
+   nInp.addEventListener("input",function(){cd.note=this.value;});
+   condWrap.appendChild($("div",{class:"mp-cond-edit"},
+    $("div",{class:"row",style:"flex-wrap:nowrap;gap:6px;align-items:center"},
+     $("button",{type:"button",class:"mil-vchk sm"+(cd.done?" on":""),textContent:cd.done?"✓":"",on:{click:function(){
+      var t=parseInt(cd.target,10)||0;
+      if(t>0){var next=cd.done?0:t;cd.count=String(next);cd.done=next>=t;}
+      else cd.done=!cd.done;
+      drawConds();
+     }}}),
+     tInp,
+     rInp,
+     $("button",{type:"button",class:"mp-x",title:"삭제",textContent:"×",on:{click:function(){condDraft.splice(idx,1);drawConds();}}})
+    ),
+    $("div",{class:"mp-cond-edit-meta"},
+     $("label",{class:"mp-cm-fld"},$("span",{textContent:"목표"}),tgtInp),
+     $("label",{class:"mp-cm-fld"},$("span",{textContent:"현재"}),cntInp),
+     $("label",{class:"mp-cm-fld unit"},$("span",{textContent:"단위"}),unitInp)
+    ),
+    nInp
+   ));
+  });
+ };
+ drawConds();
+
+ var presetRow=null;
+ if(!ex){
+  presetRow=$("div",{class:"mp-presets",style:"margin-bottom:2px"});
+  MIL_SAVINGS_PRESETS.forEach(function(pr){
+   presetRow.appendChild($("button",{type:"button",class:"chip",textContent:pr.bank+" 프리셋",on:{click:function(){
+    bank.value=pr.bank;nm.value=pr.name;baseR.value=String(pr.baseRate);monthly.value=String(pr.monthly);months.value=String(pr.months);note.value=pr.note||"";
+    condDraft=pr.conditions.map(function(c){
+     var tgt=milCondTarget(c);
+     return {id:nid(),title:c.title,rate:String(c.rate),note:c.note||"",target:tgt?String(tgt):"",count:"0",unit:c.unit||"회",done:false};
+    });
+    drawConds();
+   }}}));
+  });
+ }
+
+ var form=$("form",{class:"card",on:{submit:function(ev){
+  ev.preventDefault();
+  var nextPlan=getMilPlan();
+  var cleanConds=condDraft.filter(function(c){return c.title.trim();}).map(function(c){
+   var tgt=Math.max(0,parseInt(c.target,10)||0);
+   var cnt=Math.max(0,parseInt(c.count,10)||0);
+   return {
+    id:c.id||nid(),
+    title:c.title.trim(),
+    rate:Math.max(0,Number(c.rate)||0),
+    note:c.note.trim(),
+    target:tgt,
+    count:tgt>0?Math.min(tgt,cnt):0,
+    unit:(c.unit||"").trim()||"회",
+    done:tgt>0?(cnt>=tgt):!!c.done
+   };
+  });
+  var obj={
+   id:ex?ex.id:nid(),
+   bank:bank.value.trim(),
+   name:nm.value.trim(),
+   baseRate:Math.max(0,Number(baseR.value)||0),
+   monthly:Math.max(0,Number(monthly.value)||0),
+   months:Math.max(1,Number(months.value)||18),
+   paidMonths:Math.max(0,Number(paid.value)||0),
+   autoDay:autoDay.value.trim(),
+   note:note.value.trim(),
+   conditions:cleanConds,
+   created:e.created||Date.now()
+  };
+  var idx=nextPlan.savings.findIndex(function(r){return r.id===obj.id;});
+  if(idx>=0)nextPlan.savings[idx]=obj;else nextPlan.savings.push(obj);
+  saveMilPlan(nextPlan);stack.pop();render();
+ }}},
+  hdr("취소",ex?"군적금 수정":"군적금 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
+  presetRow,
+  $("div",{class:"row",style:"flex-wrap:nowrap;gap:8px"},fld("은행",bank),fld("기본금리 (%)",baseR)),
+  fld("상품명",clr(nm)),
+  $("div",{class:"row",style:"flex-wrap:nowrap;gap:8px"},fld("월 납입금 (원)",monthly),fld("목표 개월",months)),
+  $("div",{class:"row",style:"flex-wrap:nowrap;gap:8px"},fld("납입 회차",paid),fld("자동이체일",autoDay)),
+  $("div",{class:"mp-cond-edit-hd"},
+   $("span",{style:"font-size:12px;font-weight:800;color:var(--tx)",textContent:"우대금리 조건"}),
+   btn("+ 조건 추가",function(){condDraft.push({id:nid(),title:"",rate:"",note:"",target:"",count:"0",unit:"회",done:false});drawConds();},"ghost sm")
+  ),
+  condWrap,
+  fld("메모",clr(note,true)),
+  ex?$("div",{class:"fbx"},btn("삭제하기",function(){
+   askConfirm("이 군적금 항목을 삭제할까요?",function(){
+    var nextPlan=getMilPlan();
+    nextPlan.savings=nextPlan.savings.filter(function(r){return r.id!==ex.id;});
+    saveMilPlan(nextPlan);stack.pop();render();
+   });
+  },"ghost red")):null
+ );
+ return form;
+}
+
+function milPlanItemSheet(m){
+ var vacId=m&&m.vacId?m.vacId:null;
+ var listKey=(m&&m.listKey)==="postList"?"postList":"preTasks";
+ var isPre=listKey==="preTasks";
+ var pl=getMilPlan();
+ var arr=vacId?((pl.vacPlans[vacId]&&Array.isArray(pl.vacPlans[vacId].items))?pl.vacPlans[vacId].items:[]):(pl[listKey]||[]);
+ var ex=m&&m.id?arr.filter(function(r){return r.id===m.id;})[0]:null;
+ var e=ex||{text:"",due:"",note:"",done:false};
+ var tx=$("input",{placeholder:"내용 입력",required:true,value:e.text||""});
+ var due=$("input",{type:"text",placeholder:"시기",value:e.due||""});
+ var note=$("textarea",{placeholder:"메모",style:"min-height:74px",value:e.note||""});
+ var title=(vacId?"휴가 할 일 ":(isPre?"전역 대비 할 일 ":"하고 싶은 일 "))+(ex?"수정":"추가");
+ var form=$("form",{class:"card",on:{submit:function(ev){
+  ev.preventDefault();
+  var nextPlan=getMilPlan();
+  var obj={
+   id:ex?ex.id:nid(),
+   text:tx.value.trim(),
+   due:due.value.trim(),
+   note:note.value.trim(),
+   done:!!e.done,
+   created:e.created||Date.now()
+  };
+  if(vacId){
+   var vp=nextPlan.vacPlans[vacId]||{note:"",items:[]};
+   if(!Array.isArray(vp.items))vp.items=[];
+   var vi=vp.items.findIndex(function(r){return r.id===obj.id;});
+   if(vi>=0)vp.items[vi]=obj;else vp.items.unshift(obj);
+   nextPlan.vacPlans[vacId]=vp;
+  }else{
+   if(!Array.isArray(nextPlan[listKey]))nextPlan[listKey]=[];
+   var idx=nextPlan[listKey].findIndex(function(r){return r.id===obj.id;});
+   if(idx>=0)nextPlan[listKey][idx]=obj;else nextPlan[listKey].unshift(obj);
+  }
+  saveMilPlan(nextPlan);stack.pop();render();
+ }}},
+  hdr("취소",title,"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
+  fld("내용",clr(tx)),
+  fld("시기",clr(due)),
+  fld("메모",clr(note,true)),
+  ex?$("div",{class:"fbx"},btn("삭제하기",function(){
+   askConfirm("이 항목을 삭제할까요?",function(){
+    var nextPlan=getMilPlan();
+    if(vacId){
+     var vp=nextPlan.vacPlans[vacId]||{note:"",items:[]};
+     vp.items=(vp.items||[]).filter(function(r){return r.id!==ex.id;});
+     nextPlan.vacPlans[vacId]=vp;
+    }else{
+     nextPlan[listKey]=(nextPlan[listKey]||[]).filter(function(r){return r.id!==ex.id;});
+    }
+    saveMilPlan(nextPlan);stack.pop();render();
+   });
   },"ghost red")):null
  );
  return form;

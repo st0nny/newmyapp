@@ -1,4 +1,4 @@
-const APP_CACHE = "powerhome-app-v54";
+const APP_CACHE = "powerhome-app-v60";
 const CDN_CACHE = "powerhome-cdn-v4";
 const IMG_CACHE = "powerhome-img-v4";
 const KEEP_CACHES = new Set([APP_CACHE, CDN_CACHE, IMG_CACHE]);
@@ -11,16 +11,16 @@ const PRECACHE_URLS = [
   "icon-192.png",
   "icon-512.png",
   "fanfic-icon.svg",
-  "style.css?v=38",
-  "app-0-native.js?v=8",
+  "style.css?v=44",
+  "app-0-native.js?v=9",
   "app-1-core.js?v=14",
-  "app-2-ui.js?v=29",
-  "app-3-records.js?v=16",
-  "app-4-todo.js?v=16",
-  "app-5-settings.js?v=12",
-  "app-6-military.js?v=6",
-  "app-7-quotes-days.js?v=8",
-  "app-8-fanfic.js?v=33",
+  "app-2-ui.js?v=34",
+  "app-3-records.js?v=18",
+  "app-4-todo.js?v=19",
+  "app-5-settings.js?v=16",
+  "app-6-military.js?v=10",
+  "app-7-quotes-days.js?v=12",
+  "app-8-fanfic.js?v=34",
   "app-9-boot.js?v=2",
 ];
 

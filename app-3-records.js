@@ -912,7 +912,8 @@ function wStatsSheet(){
  return wrap;
 }
 function mediaView(v){
- if(ms.view==="설정"){mediaSettings(v);return;}
+ if(ms.view==="설정")ms.view="캘린더";
+ if(ms.view==="기록"){quotesView(v);return;}
  if(ms.view==="검색"){mediaSearch(v);return;}
  if(ms.view==="캘린더"&&ms.grp==="인물")ms.grp="전체";
  var grpList=ms.view==="보관함"?["전체","인물"].concat(MTYPE):["전체"].concat(MTYPE);
@@ -1057,7 +1058,7 @@ function mediaCard(x){
  /* Credits / Genres / Year / Runtime Section */
  var mYear=String(x.year||"").trim();
  var mCL=wCreditLabels(x.mtype);
- var mGenres=wGenres(x),mDirs=mCL.noCredits?[]:wDirectors(x),mWrs=mCL.noCredits?[]:wWriters(x),mLead=mCL.noCredits?[]:wCast(x),mSub=mCL.noCredits?[]:wSubCast(x),mGuest=mCL.noCredits?[]:wGuestCast(x),mRt=wRuntimeInfo(x);
+ var mGenres=wGenres(x),mDirs=mCL.noCredits?[]:wDirectors(x),mWrs=mCL.noCredits?[]:wWriters(x),mLead=mCL.noCredits?[]:wCast(x),mSub=mCL.noCredits?[]:wSubCast(x),mGuest=mCL.noCredits?[]:wGuestCast(x),mRt=mCL.writerOnly?{eff:0}:wRuntimeInfo(x);
  if(mYear||mGenres.length||mDirs.length||mWrs.length||mLead.length||mSub.length||mGuest.length||mRt.eff>0){
   var mSec=$("div",{class:"wd-sec"},$("div",{class:"wd-sec-t",textContent:"정보"}));
   var mGrid=$("div",{class:"wd-meta-grid"});
@@ -1547,9 +1548,9 @@ function mediaForm(x,m){
    castTok.el.style.display="";
    castSubPair.style.display="flex";
   }
+  if(typeof rtSec!=="undefined"&&rtSec)rtSec.style.display=cl.writerOnly?"none":"";
  };
  type.addEventListener("change",syncCreditFields);
- syncCreditFields();
 
  /* Year Input (placed in 3-row header beside poster) */
  var yearInp=$("input",{type:"text",inputMode:"numeric",maxLength:4,placeholder:"연도 (예: 2024)",value:e.year||""});
@@ -1647,6 +1648,7 @@ function mediaForm(x,m){
   rtAutoLbl
  );
  drawRtInfo();
+ syncCreditFields();
 
  var tagSec=$("div",{class:"wf-sec"});
  var drawTagSec=function(){
@@ -1872,7 +1874,7 @@ function markCard(x){
   $("button",{type:"button",class:"dots",innerHTML:'<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',on:{click:function(){push({t:"mmenu",id:x.id});}}}));
 }
 function markView(v){
- if(bt==="설정"){markSettings(v);return;}
+ if(bt==="설정")bt="서랍";
  if(bt==="검색"){searchView(v);return;}
  if(bf)folderDetail(v);else drawerView(v);
 }

@@ -608,7 +608,7 @@ async function testPush(){
 }
 function todoView(v){
  if(tv==="검색"){todoSearch(v);return;}
- if(tv==="설정"){pushSettings(v);return;}
+ if(tv==="설정")tv="할 일";
  if(tv==="할 일"){
   var ev={},rng=[];
   items.forEach(function(x){
@@ -711,7 +711,7 @@ function ffFanficBaseUrl(){
   ]);
   return NAMES.fanfic+"/search"+sq;
  }
- if(ffTab==="설정")return NAMES.fanfic+"/settings";
+ if(ffTab==="설정")ffTab="백업";
  var bsub=(typeof ffBackup!=="undefined"&&ffBackup)?(ffBackup.sub==="단편"?"short":ffBackup.sub==="시리즈"?"series":""):"";
  var flt=(typeof ffFilter!=="undefined"&&ffFilter)||{};
  var rKeys=flt.ratings?Object.keys(flt.ratings).filter(function(k){return flt.ratings[k];}):[];
@@ -762,12 +762,18 @@ function ffStackUrl(){
 function curPath(){
  if(page==="home")return "";
  var sub="";
- if(page==="todo")sub=tv==="보관함"?"box":tv==="검색"?"search":tv==="설정"?"settings":"";
- if(page==="media")sub=ms.view==="보관함"?"library":ms.view==="검색"?"search":ms.view==="설정"?"settings":"";
- if(page==="mark")sub=bt==="검색"?"search":bt==="설정"?"settings":(bf?"f-"+encodeURIComponent(bf):"");
- if(page==="military")sub=milTab==="휴가"?"vacation":milTab==="일과"?"schedule":milTab==="설정"?"settings":"";
- if(page==="quotes")sub=qtTab==="검색"?"search":qtTab==="설정"?"settings":(qArchive?(qBook?"archive/b-"+encodeURIComponent(qBook):"archive"):(qBook?"b-"+encodeURIComponent(qBook):""));
- if(page==="days")sub=ddTab==="기록"?"log":ddTab==="설정"?"settings":"";
+ if(page==="todo")sub=tv==="보관함"?"box":tv==="검색"?"search":"";
+ if(page==="media"){
+  if(ms.view==="보관함")sub="library";
+  else if(ms.view==="검색")sub="search";
+  else if(ms.view==="기록"){
+   var qsub=qtTab==="검색"?"search":qtTab==="명대사"?(qBook?"lines/b-"+encodeURIComponent(qBook):"lines"):(qArchive?(qBook?"archive/b-"+encodeURIComponent(qBook):"archive"):(qBook?"b-"+encodeURIComponent(qBook):""));
+   sub="quotes"+(qsub?"/"+qsub:"");
+  }
+ }
+ if(page==="mark")sub=bt==="검색"?"search":(bf?"f-"+encodeURIComponent(bf):"");
+ if(page==="military")sub=milTab==="휴가"?"vacation":milTab==="일과"?"schedule":milTab==="계획"?"plan":"";
+ if(page==="days")sub=ddTab==="기록"?"log":"";
  if(page==="fanfic"){
   var sUrl=ffStackUrl();
   return sUrl||ffFanficBaseUrl();
@@ -777,10 +783,10 @@ function curPath(){
 function histKey(){
  if(page==="home")return "home";
  if(page==="mark"&&bt==="서랍"&&bf)return "mark/f:"+bf;
- if(page==="quotes"&&qtTab==="책장"){
-  if(qArchive&&qBook)return "quotes/archive/b:"+qBook;
-  if(qArchive)return "quotes/archive";
-  if(qBook)return "quotes/b:"+qBook;
+ if(page==="media"&&ms.view==="기록"&&(qtTab==="책장"||qtTab==="명대사")){
+  if(qArchive&&qBook)return "media/quotes/archive/b:"+qBook;
+  if(qArchive)return "media/quotes/archive";
+  if(qBook)return "media/quotes/b:"+qBook;
  }
  return page;
 }
@@ -802,6 +808,7 @@ function buildHistState(depth,urlNorm){
   bf:bf,
   bfFrom:!!bfEnteredFromDrawer,
   milTab:milTab,
+  milPlanTab:(typeof milPlanTab!=="undefined"?milPlanTab:"휴가 계획"),
   qtTab:qtTab,
   qBook:qBook,
   qArchive:!!qArchive,
@@ -836,6 +843,7 @@ function restoreFromHistState(st){
  bf=st.bf!==undefined?st.bf:null;
  bfEnteredFromDrawer=!!st.bfFrom;
  milTab=st.milTab||"홈";
+ if(typeof milPlanTab!=="undefined"&&st.milPlanTab)milPlanTab=st.milPlanTab;
  qtTab=st.qtTab||"책장";
  qBook=st.qBook!==undefined?st.qBook:null;
  qArchive=!!st.qArchive;
@@ -900,22 +908,42 @@ function applyRoute(){
  if(!seg[0]){
   try{var tb=sp.get("tab");if(tb==="todo"){page="todo";tv="할 일";}}catch(e){}
  }
- if(seg[0]==="todo"){page="todo";tv=sub==="box"?"보관함":sub==="search"?"검색":sub==="settings"?"설정":"할 일";}
- else if(seg[0]==="watched"){page="media";ms.view=sub==="library"?"보관함":sub==="search"?"검색":sub==="settings"?"설정":"캘린더";}
+ if(seg[0]==="todo"){page="todo";tv=sub==="box"?"보관함":sub==="search"?"검색":"할 일";if(sub==="settings"){cfgOpen=true;cfgTab="service";cfgLastPage="todo";}}
+ else if(seg[0]==="watched"){
+  page="media";
+  if(sub==="library")ms.view="보관함";
+  else if(sub==="search")ms.view="검색";
+  else if(sub==="settings"){ms.view="캘린더";cfgOpen=true;cfgTab="service";cfgLastPage="media";}
+  else if(sub==="quotes"){
+   ms.view="기록";
+   var qSub2=seg[2]||"",qSub3=seg[3]||"";
+   if(qSub2==="search"){qtTab="검색";qArchive=false;qBook=null;}
+   else if(qSub2==="lines"){
+    qtTab="명대사";qArchive=false;qBook=null;
+    if(qSub3.indexOf("b-")===0){try{qBook=decodeURIComponent(qSub3.slice(2));}catch(e){qBook=qSub3.slice(2);}}
+   }else if(qSub2==="archive"){
+    qtTab="책장";qArchive=true;qBook=null;
+    if(qSub3.indexOf("b-")===0){try{qBook=decodeURIComponent(qSub3.slice(2));}catch(e){qBook=qSub3.slice(2);}}
+   }else{
+    qtTab="책장";qArchive=false;qBook=null;
+    if(qSub2.indexOf("b-")===0){try{qBook=decodeURIComponent(qSub2.slice(2));}catch(e){qBook=qSub2.slice(2);}}
+   }
+  }else ms.view="캘린더";
+ }
  else if(seg[0]==="bookmark"){
   page="mark";bfEnteredFromDrawer=false;
   if(sub==="search"){bt="검색";bf=null;}
-  else if(sub==="settings"){bt="설정";bf=null;}
+  else if(sub==="settings"){bt="서랍";bf=null;cfgOpen=true;cfgTab="service";cfgLastPage="mark";}
   else{bt="서랍";bf=null;if(sub.indexOf("f-")===0){try{bf=decodeURIComponent(sub.slice(2));}catch(e){bf=sub.slice(2);}}}
  }
- else if(seg[0]==="military"){page="military";milTab=sub==="vacation"?"휴가":sub==="schedule"?"일과":sub==="settings"?"설정":"홈";}
+ else if(seg[0]==="military"){page="military";milTab=sub==="vacation"?"휴가":sub==="schedule"?"일과":sub==="plan"?"계획":"홈";if(sub==="settings"){cfgOpen=true;cfgTab="service";cfgLastPage="military";}}
  else if(seg[0]==="quotes"){
-  page="quotes";
+  page="media";ms.view="기록";
   var prevHK=lastHistKey||"";
   qBookEnteredFromShelf=false;
-  qArchiveEnteredFromShelf=(sub==="archive"&&!sub2&&prevHK.indexOf("quotes/archive/b:")===0);
+  qArchiveEnteredFromShelf=(sub==="archive"&&!sub2&&prevHK.indexOf("media/quotes/archive/b:")===0);
   if(sub==="search"){qtTab="검색";qArchive=false;qBook=null;}
-  else if(sub==="settings"){qtTab="설정";qArchive=false;qBook=null;}
+  else if(sub==="settings"){qtTab="책장";qArchive=false;qBook=null;cfgOpen=true;cfgTab="service";cfgLastPage="media";}
   else if(sub==="archive"){
    qtTab="책장";qArchive=true;qBook=null;
    if(sub2.indexOf("b-")===0){try{qBook=decodeURIComponent(sub2.slice(2));}catch(e){qBook=sub2.slice(2);}}
@@ -924,7 +952,7 @@ function applyRoute(){
    if(sub.indexOf("b-")===0){try{qBook=decodeURIComponent(sub.slice(2));}catch(e){qBook=sub.slice(2);}}
   }
  }
- else if(seg[0]==="days"){page="days";ddTab=sub==="log"?"기록":sub==="settings"?"설정":"디데이";}
+ else if(seg[0]==="days"){page="days";ddTab=sub==="log"?"기록":"디데이";if(sub==="settings"){cfgOpen=true;cfgTab="service";cfgLastPage="days";}}
  else if(seg[0]==="fanfic"){
   page="fanfic";
   if(typeof ffTab!=="undefined"){
@@ -954,7 +982,7 @@ function applyRoute(){
      cps:cpList,top:topList,bottom:botList,work:workList
     });
    }else if(sub==="settings"){
-    ffTab="설정";
+    ffTab="백업";cfgOpen=true;cfgTab="service";cfgLastPage="fanfic";
    }else if(sub==="cp"){
     ffTab="태그";ffTagSub="CP";
     var cid=sp.get("id")||"",cname=sp.get("name")||"";
@@ -991,10 +1019,10 @@ function applyRoute(){
     ffTab="백업";
     stack.push({t:"ffsplit",id:sp.get("id")||""});
    }else if(sub==="batch"){
-    ffTab="설정";
+    ffTab="백업";
     stack.push({t:"ffbatch"});
    }else if(sub==="imgcheck"){
-    ffTab="설정";
+    ffTab="백업";
     stack.push({t:"ffimgcheck"});
    }else{
     ffTab="백업";
@@ -1051,7 +1079,7 @@ function syncUrl(explicitPush){
   return false;
  }
 
- var isDrillIn=(nextPage==="mark"&&bt==="서랍"&&bf&&nextKey!==lastHistKey)||(nextPage==="quotes"&&qtTab==="책장"&&(qArchive||qBook)&&nextKey!==lastHistKey)||(nextPage==="fanfic"&&nextBaseKey!==lastBaseKey&&stack.length===0);
+ var isDrillIn=(nextPage==="mark"&&bt==="서랍"&&bf&&nextKey!==lastHistKey)||(nextPage==="media"&&ms.view==="기록"&&(qtTab==="책장"||qtTab==="명대사")&&(qArchive||qBook)&&nextKey!==lastHistKey)||(nextPage==="fanfic"&&nextBaseKey!==lastBaseKey&&stack.length===0);
  var baseJump=!!(explicitPush===true||_forceNextPush||(nextPage!==lastHistPage&&stack.length===0)||isDrillIn);
  _forceNextPush=false;
  var pushed=false;
@@ -1553,15 +1581,15 @@ function wGuestCast(x){return x?wCleanList(x.guestCast):[];}
 function wActors(x){return x?wMergeArr(wMergeArr(wCast(x),wSubCast(x)),wGuestCast(x)):[];}
 function wCreditLabels(mtype){
  if(mtype==="애니"||mtype==="다큐"){
-  return {noCredits:true,writerOnly:false,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연",castRole:"주연"};
+  return {noCredits:true,writerOnly:false,director:"감독",writer:"작가",cast:"주연",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연",castRole:"주연"};
  }
  if(mtype==="책"||mtype==="웹툰"){
-  return {noCredits:false,writerOnly:true,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연"};
+  return {noCredits:false,writerOnly:true,director:"감독",writer:"작가",cast:"주연",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연"};
  }
  if(mtype==="예능"){
   return {noCredits:false,writerOnly:false,director:"감독",writer:"작가",cast:"진행",castCard:"진행",sub:"출연진",guest:"게스트",subRole:"출연진",guestRole:"게스트",castRole:"진행"};
  }
- return {noCredits:false,writerOnly:false,director:"감독",writer:"작가",cast:"주연배우",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연",castRole:"주연"};
+ return {noCredits:false,writerOnly:false,director:"감독",writer:"작가",cast:"주연",castCard:"주연",sub:"조연",guest:"특별출연",subRole:"조연",guestRole:"특별출연",castRole:"주연"};
 }
 function wSearchHay(x){
  if(!x)return "";
@@ -1600,6 +1628,7 @@ function wRuntimeInfo(x){
  return {mode:mode,auto:auto,manual:0,eff:auto,epMin:epMin,eps:eps,calcEpMin:0,calcEps:0,isManual:false,isPartial:false,isUnknown:false,label:"러닝타임"};
 }
 function wWatchMinutes(x){
+ if(!x||wCreditLabels(x.mtype).writerOnly)return 0;
  var info=wRuntimeInfo(x);
  if(info.isUnknown||!(info.eff>0))return 0;
  if(x.status==="보고싶어요")return 0;
@@ -2157,7 +2186,7 @@ async function fillPosters(){
 function wNeedsMeta(x){
  if(!x||x.kind!=="media")return false;
  var hasY=!!String(x.year||"").trim();
- if(x.mtype==="책")return !wWriters(x).length||!hasY;
+ if(wCreditLabels(x.mtype).writerOnly)return !wWriters(x).length||!hasY;
  var hasG=wGenres(x).length>0;
  var rtInfo=wRuntimeInfo(x);
  var hasR=rtInfo.isUnknown||rtInfo.eff>0;
@@ -2255,13 +2284,14 @@ function noMetaSheet(){
   }
   mountPaged(wrap,list,function(){return $("div",{class:"wsr-list",style:"padding:4px 0 8px"});},function(x){
    var missing=[];
-   if(x.mtype==="책"){
+   var nmCL=wCreditLabels(x.mtype);
+   if(nmCL.writerOnly){
     if(!String(x.year||"").trim())missing.push("연도");
     if(!wWriters(x).length)missing.push("작가");
    }else{
     if(!String(x.year||"").trim())missing.push("연도");
     if(!wGenres(x).length)missing.push("장르");
-    if(!wCreditLabels(x.mtype).noCredits){
+    if(!nmCL.noCredits){
      if(!wDirectors(x).length&&!wWriters(x).length)missing.push("감독·작가");
      if(!wCast(x).length)missing.push("주연");
     }
