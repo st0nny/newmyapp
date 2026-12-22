@@ -1546,6 +1546,7 @@ function rangeCalendarGrid(calKey,evSingle,rngList,onDay,optsArg){
  var clEl=$("button",{type:"button",class:"cl cl-btn",on:{click:function(){push({t:"ym",key:calKey});}}},$("span",{textContent:y+"년 "+(m+1)+"월"}),$("span",{style:"display:inline-flex",innerHTML:dnSvg}));
  f.appendChild($("div",{class:"cn"},clEl,
   $("div",{class:"row",style:"gap:6px;flex-wrap:nowrap"},
+   optsArg.leftBtn||null,
    $("button",{class:"cb tdy",textContent:"오늘",on:{click:function(){var n=new Date();c.y=n.getFullYear();c.m=n.getMonth();sel[calKey]=today();render();}}}),
    $("button",{class:"cb",textContent:"‹",on:{click:function(){go(-1);}}}),$("button",{class:"cb",textContent:"›",on:{click:function(){go(1);}}}))));
  var renderPill=optsArg.renderPill||pillOf;
@@ -1616,7 +1617,14 @@ function rangeCalendarGrid(calKey,evSingle,rngList,onDay,optsArg){
    if(!k){bgRow.appendChild($("div"));numRow.appendChild($("div"));return;}
    bgRow.appendChild($("div",{class:"day-bg"+(sel[calKey]===k?" sel":""),on:{click:function(){sel[calKey]=k;onDay(k);}}}));
    var dNum=+k.slice(8),holNm=holidayName(k);
-   numRow.appendChild($("div",{class:"cal-wk-num"+(k===t?" td":"")+(holNm?" hol":"")+(col2===0?" su":col2===6?" sa":"")},$("span",{class:"n",textContent:String(dNum)})));
+   var hasDiary=!!(optsArg.diaryDates&&optsArg.diaryDates[k]);
+   var nNode=$("span",{class:"n",textContent:String(dNum)});
+   if(hasDiary){
+    var dChk=$("span",{class:"cal-diary-mk",innerHTML:'<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 8.5 6.5 12 13 4.5"/></svg>'});
+    numRow.appendChild($("div",{class:"cal-wk-num diary-on"+(k===t?" td":"")+(holNm?" hol":"")+(col2===0?" su":col2===6?" sa":"")},$("span",{class:"cal-n-wrap"},nNode,dChk)));
+   }else{
+    numRow.appendChild($("div",{class:"cal-wk-num"+(k===t?" td":"")+(holNm?" hol":"")+(col2===0?" su":col2===6?" sa":"")},nNode));
+   }
    var l=evSingle[k]||[],nextRow=0,shownSingle=0;
    for(var si=0;si<l.length;si++){
     while(nextRow<MAX_ROWS&&occ[col2][nextRow])nextRow++;
@@ -1752,7 +1760,7 @@ function sheetEl(m,i,top){
   case "milwelfare":body=milWelfareSheet(m);break;case "milplanitem":body=milPlanItemSheet(m);break;
   case "qpick":body=qPickSheet(m);break;case "qmediapick":body=qMediaPickSheet(m);break;
   case "ddpick":body=ddPickSheet(m);break;case "ddlogday":body=ddLogDaySheet(m);break;
-  case "ddview":body=ddayViewSheet(it);break;case "ddfolder":body=ddFolderSheet(m);break;
+  case "ddview":body=ddayViewSheet(it);break;case "ddfolder":body=ddFolderSheet(m);break;case "calfolder":body=calFolderSheet(m);break;
   case "calday":body=calDaySheet(m);break;case "calitem":body=calItemSheet(m);break;
   case "ffview":body=ffViewSheet(m);break;case "ffform":body=ffFormSheet(m);break;case "ffbatch":body=ffBatchSheet(m);break;
   case "ffseries":body=ffSeriesSheet(m);break;case "ffseriesedit":body=ffSeriesEditSheet(m);break;case "ffseriesmanage":body=ffSeriesManageSheet(m);break;
@@ -1916,12 +1924,12 @@ function render(){
 /* home & weather */
 function homeResults(v){
  var td=itemsOf("todo").filter(function(x){return hit(x.text+" "+tagOf(x)+" "+(x.memo||""));}).sort(TSORT["날짜 최신순"]).slice(0,10);
- var evs=itemsOf("cal_event").filter(function(x){return hit(x.text+" "+tagOf(x)+" "+(x.memo||""));}).sort(TSORT["날짜 최신순"]).slice(0,8);
+ var evs=itemsOf("cal_event").filter(function(x){return hit(x.text+" "+(calFolderOf(x)||"기본")+" "+(x.memo||""));}).sort(TSORT["날짜 최신순"]).slice(0,8);
  var md=itemsOf("media").filter(function(x){return hit(x.title+" "+(x.review||""));}).slice(0,9);
  var mk=itemsOf("mark").filter(function(x){return hit(x.title+" "+x.url+" "+(x.note||"")+" "+(x.tags||[]).join(" "));}).slice(0,8);
  if(!td.length&&!evs.length&&!md.length&&!mk.length){v.appendChild($("div",{class:"empty",textContent:"검색 결과가 없어요"}));return;}
  if(td.length){v.appendChild($("h3",{textContent:"할 일"}));td.forEach(function(x){v.appendChild($("div",{class:"sr"},$("div",{class:"tm2",textContent:(x.due?fmt(x.due):"보관함")+" · "+tagOf(x)}),todoRow(x,null)));});}
- if(evs.length){v.appendChild($("h3",{textContent:"일정"}));evs.forEach(function(x){v.appendChild($("div",{class:"sr",on:{click:function(){push({t:"calitem",id:x.id});}}},$("div",{class:"tm2",textContent:fmt(x.due)+(x.end&&x.end>x.due?" ~ "+fmt(x.end):"")+(x.time?" "+x.time:"")+" · "+tagOf(x)}),$("div",{style:"font-weight:700;padding:4px 0",textContent:x.text})));});}
+ if(evs.length){v.appendChild($("h3",{textContent:"일정"}));evs.forEach(function(x){v.appendChild($("div",{class:"sr",on:{click:function(){push({t:"calitem",id:x.id});}}},$("div",{class:"tm2",textContent:fmt(x.due)+(x.end&&x.end>x.due?" ~ "+fmt(x.end):"")+(x.time?" "+x.time:"")+" · "+(calFolderOf(x)||"기본")}),$("div",{style:"font-weight:700;padding:4px 0",textContent:x.text})));});}
  if(md.length){v.appendChild($("h3",{textContent:"시청기록"}));v.appendChild($("div",{class:"grid"},...md.map(function(x){return gridItem(x);})));}
  if(mk.length){v.appendChild($("h3",{textContent:"북마크"}));mk.forEach(function(x){v.appendChild(markCard(x));});}
 }

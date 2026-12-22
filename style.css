@@ -2796,24 +2796,41 @@ button:focus-visible,a:focus-visible,select:focus-visible,
 /* Unified Calendar Service */
 .cal-days-scope,.cal-day-sheet{--fc:var(--fc2,10px);--fl:var(--fl2,14px)}
 body.cal-lock .cal-days-scope{flex:1;min-height:0;display:flex;flex-direction:column}
-.cal-layer-bar{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;flex:none;align-items:center}
+.cal-filter-panel{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;flex:none}
+.cal-layer-bar{display:flex;gap:5px;flex-wrap:wrap;flex:none;align-items:center}
+.cal-fld-bar{padding-top:6px;border-top:1px solid var(--bd)}
+.cal-filter-btn{
+  position:relative;display:inline-flex;align-items:center;gap:4px;
+  font-size:11.5px;font-weight:700;color:var(--sub);
+}
+.cal-filter-btn.on{color:var(--ac);border-color:var(--ac);background:var(--ac2)}
+.cal-filter-dot{
+  position:absolute;top:4px;right:4px;width:5px;height:5px;
+  border-radius:50%;background:var(--ac);pointer-events:none;
+}
 .cal-layer-chip{
   padding:4px 10px;border-radius:99px;border:1px solid var(--bd);
   background:var(--card);color:var(--sub);font-size:12px;font-weight:700;cursor:pointer;
 }
 .cal-layer-chip.on{background:var(--tx);color:var(--bg);border-color:transparent}
-.cal-wk-items .pill.diary-mk{
-  background:rgba(236,72,153,.14);color:#db2777;font-weight:800;
+.cal-fld-chip,.cal-f-chip{display:inline-flex;align-items:center;gap:5px}
+.cal-fld-dot{width:7px;height:7px;border-radius:50%;flex:none}
+.cal-n-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center}
+.cal-diary-mk{
+  position:absolute;left:calc(100% + 1px);top:50%;transform:translateY(-50%);
+  display:inline-flex;align-items:center;justify-content:center;
+  color:#ec4899;line-height:1;pointer-events:none;
 }
-:root[data-theme="dark"] .cal-wk-items .pill.diary-mk{
-  background:rgba(244,114,182,.18);color:#f9a8d4;
-}
+:root[data-theme="dark"] .cal-diary-mk{color:#f472b6}
 @media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]) .cal-wk-items .pill.diary-mk{
-    background:rgba(244,114,182,.18);color:#f9a8d4;
-  }
+  :root:not([data-theme="light"]) .cal-diary-mk{color:#f472b6}
 }
+.cal-pill-prev{display:flex;align-items:center;min-height:26px;margin-bottom:2px}
+.cal-ev-sw{width:24px;height:24px;min-width:24px}
 .cal-sec-hd{font-size:12px;font-weight:800;color:var(--sub);margin:14px 2px 6px;display:flex;align-items:center;justify-content:space-between}
+.cal-sec-hd.cal-fold-hd{cursor:pointer;user-select:none;-webkit-user-select:none;padding:2px 0;background:none;border:0}
+.cal-sec-lbl{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.cal-sec-dot{width:8px;height:8px;border-radius:50%;flex:none}
 .cal-ev-row{
   display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--bd);cursor:pointer;
 }

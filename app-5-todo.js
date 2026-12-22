@@ -201,7 +201,6 @@ function attachTodoDrag(wrap,date){
   var known={};
   itemsOf("tag").forEach(function(x){if(x.name)known[x.name]=1;});
   itemsOf("todo").forEach(function(x){known[tagOf(x)]=1;});
-  itemsOf("cal_event").forEach(function(x){known[tagOf(x)]=1;});
   vis.forEach(function(n){known[n]=1;});
   var all=Object.keys(known).sort(cmpTag);
   var vSet={};vis.forEach(function(n){vSet[n]=1;});
@@ -384,7 +383,7 @@ function tagBlocks(list,m,date){
 }
 function tagSheet(m){
  var old=m.name;
- var ex=itemsOf("todo").filter(function(x){return tagOf(x)===old;})[0]||itemsOf("cal_event").filter(function(x){return tagOf(x)===old;})[0];
+ var ex=itemsOf("todo").filter(function(x){return tagOf(x)===old;})[0];
  var color=ex?colorOf(ex):(tcol[old]||hashC(old));
  var nm=$("input",{value:old,placeholder:"태그 이름"}),cp=$("input",{type:"color",class:"cp",value:color}),hex=$("input",{value:color,maxLength:7,placeholder:"#c8304a",style:"flex:1"}),pv=$("div",{class:"tagp",style:"color:"+color,textContent:old});
  var upd=function(){pv.style.color=color;pv.textContent=nm.value.trim()||old;};
@@ -393,7 +392,7 @@ function tagSheet(m){
  nm.addEventListener("input",upd);
  var done=function(){
   var nn=nm.value.trim()||old;
-  var ups=itemsOf("todo").concat(itemsOf("cal_event")).filter(function(x){return tagOf(x)===old;}).map(function(x){return Object.assign({},x,{tag:nn==="기본"?"":nn});});
+  var ups=itemsOf("todo").filter(function(x){return tagOf(x)===old;}).map(function(x){return Object.assign({},x,{tag:nn==="기본"?"":nn});});
   var tDoc={id:tagId(nn),kind:"tag",name:nn,color:color,created:Date.now()};
   if(typeof tord[old]==="number")tDoc.order=tord[old];
   else if(typeof tord[nn]==="number")tDoc.order=tord[nn];

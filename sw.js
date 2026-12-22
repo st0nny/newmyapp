@@ -1,4 +1,4 @@
-const APP_CACHE = "powerhome-app-v62";
+const APP_CACHE = "powerhome-app-v66";
 const CDN_CACHE = "powerhome-cdn-v4";
 const IMG_CACHE = "powerhome-img-v4";
 const KEEP_CACHES = new Set([APP_CACHE, CDN_CACHE, IMG_CACHE]);
@@ -11,14 +11,14 @@ const PRECACHE_URLS = [
   "icon-192.png",
   "icon-512.png",
   "fanfic-icon.svg",
-  "style.css?v=45",
-  "app-0-native.js?v=10",
+  "style.css?v=47",
+  "app-0-native.js?v=12",
   "app-1-core.js?v=15",
-  "app-2-ui.js?v=36",
+  "app-2-ui.js?v=38",
   "app-3-watched.js?v=1",
   "app-4-bookmark.js?v=1",
-  "app-5-todo.js?v=1",
-  "app-6-calendar.js?v=1",
+  "app-5-todo.js?v=2",
+  "app-6-calendar.js?v=5",
   "app-7-military.js?v=1",
   "app-8-fanfic.js?v=34",
   "app-9-boot.js?v=3",
@@ -98,6 +98,20 @@ function cacheFirst(e, cacheName, maxEntries) {
   })());
 }
 
+function networkFirst(e, cacheName) {
+  const req = e.request;
+  e.respondWith((async () => {
+    const cache = await caches.open(cacheName);
+    try {
+      const res = await fetch(req, { cache: "no-cache" });
+      if (isCacheableRes(res)) cache.put(req, res.clone()).catch(() => {});
+      return res;
+    } catch (_err) {
+      return (await cache.match(req)) || (await cache.match("index.html")) || (await cache.match("./")) || Response.error();
+    }
+  })());
+}
+
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   let u;
@@ -111,7 +125,8 @@ self.addEventListener("fetch", (e) => {
   if (u.origin === location.origin) {
     if (u.pathname.indexOf("/api/") >= 0) return;
     const isNav = e.request.mode === "navigate";
-    swr(e, APP_CACHE, isNav);
+    if (isNav) networkFirst(e, APP_CACHE);
+    else swr(e, APP_CACHE, false);
     return;
   }
 

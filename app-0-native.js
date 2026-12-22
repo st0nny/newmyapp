@@ -238,8 +238,8 @@
       end:String(x.end||""),
       status:"cal",
       done:false,
-      tag:typeof tagOf==="function"?tagOf(x):(x.tag||"기본"),
-      color:typeof colorOf==="function"?colorOf(x):"#3182f6",
+      tag:typeof calFolderOf==="function"?(calFolderOf(x)||"기본"):"기본",
+      color:typeof calEventColorOf==="function"?calEventColorOf(x):"#3182f6",
       order:typeof todoOrd==="function"?todoOrd(x,x.due):(typeof x.order==="number"?x.order:999999),
       time:String(x.time||""),
       layer:"cal"
