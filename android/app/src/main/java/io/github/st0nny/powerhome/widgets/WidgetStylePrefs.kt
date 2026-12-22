@@ -24,7 +24,11 @@ data class WidgetStyle(
     val opacity: Int = 90,
     val fontScale: Int = 100,
     val ddayTitleScale: Int = 100,
-    val ddayValueScale: Int = 100
+    val ddayValueScale: Int = 100,
+    val showCalTodo: Boolean = true,
+    val showCalMil: Boolean = true,
+    val showCalDays: Boolean = true,
+    val showCalDiary: Boolean = true
 ) {
     val isDark: Boolean
         get() = bgColor == "black"
@@ -107,6 +111,10 @@ object WidgetStylePrefs {
     private const val KEY_FONT_SCALE_PREFIX = "font_scale_"
     private const val KEY_DDAY_TITLE_SCALE_PREFIX = "dday_tscale_"
     private const val KEY_DDAY_VALUE_SCALE_PREFIX = "dday_vscale_"
+    private const val KEY_CAL_TODO_PREFIX = "cal_todo_"
+    private const val KEY_CAL_MIL_PREFIX = "cal_mil_"
+    private const val KEY_CAL_DAYS_PREFIX = "cal_days_"
+    private const val KEY_CAL_DIARY_PREFIX = "cal_diary_"
 
     const val DEFAULT_BG_COLOR = "white"
     const val DEFAULT_OPACITY = 100
@@ -129,6 +137,10 @@ object WidgetStylePrefs {
             .putInt("$KEY_FONT_SCALE_PREFIX$appWidgetId", style.safeFontScale)
             .putInt("$KEY_DDAY_TITLE_SCALE_PREFIX$appWidgetId", style.safeDdayTitleScale)
             .putInt("$KEY_DDAY_VALUE_SCALE_PREFIX$appWidgetId", style.safeDdayValueScale)
+            .putBoolean("$KEY_CAL_TODO_PREFIX$appWidgetId", style.showCalTodo)
+            .putBoolean("$KEY_CAL_MIL_PREFIX$appWidgetId", style.showCalMil)
+            .putBoolean("$KEY_CAL_DAYS_PREFIX$appWidgetId", style.showCalDays)
+            .putBoolean("$KEY_CAL_DIARY_PREFIX$appWidgetId", style.showCalDiary)
             .apply()
     }
 
@@ -146,7 +158,11 @@ object WidgetStylePrefs {
             opacity = opacity.coerceIn(0, 100),
             fontScale = fontScale.coerceIn(70, 140),
             ddayTitleScale = dTitleScale.coerceIn(70, 150),
-            ddayValueScale = dValueScale.coerceIn(70, 150)
+            ddayValueScale = dValueScale.coerceIn(70, 150),
+            showCalTodo = prefs.getBoolean("$KEY_CAL_TODO_PREFIX$appWidgetId", true),
+            showCalMil = prefs.getBoolean("$KEY_CAL_MIL_PREFIX$appWidgetId", true),
+            showCalDays = prefs.getBoolean("$KEY_CAL_DAYS_PREFIX$appWidgetId", true),
+            showCalDiary = prefs.getBoolean("$KEY_CAL_DIARY_PREFIX$appWidgetId", true)
         )
     }
 
@@ -167,6 +183,10 @@ object WidgetStylePrefs {
             .remove("$KEY_FONT_SCALE_PREFIX$appWidgetId")
             .remove("$KEY_DDAY_TITLE_SCALE_PREFIX$appWidgetId")
             .remove("$KEY_DDAY_VALUE_SCALE_PREFIX$appWidgetId")
+            .remove("$KEY_CAL_TODO_PREFIX$appWidgetId")
+            .remove("$KEY_CAL_MIL_PREFIX$appWidgetId")
+            .remove("$KEY_CAL_DAYS_PREFIX$appWidgetId")
+            .remove("$KEY_CAL_DIARY_PREFIX$appWidgetId")
             .apply()
     }
 

@@ -1,4 +1,4 @@
-const APP_CACHE = "powerhome-app-v60";
+const APP_CACHE = "powerhome-app-v62";
 const CDN_CACHE = "powerhome-cdn-v4";
 const IMG_CACHE = "powerhome-img-v4";
 const KEEP_CACHES = new Set([APP_CACHE, CDN_CACHE, IMG_CACHE]);
@@ -11,17 +11,17 @@ const PRECACHE_URLS = [
   "icon-192.png",
   "icon-512.png",
   "fanfic-icon.svg",
-  "style.css?v=44",
-  "app-0-native.js?v=9",
-  "app-1-core.js?v=14",
-  "app-2-ui.js?v=34",
-  "app-3-records.js?v=18",
-  "app-4-todo.js?v=19",
-  "app-5-settings.js?v=16",
-  "app-6-military.js?v=10",
-  "app-7-quotes-days.js?v=12",
+  "style.css?v=45",
+  "app-0-native.js?v=10",
+  "app-1-core.js?v=15",
+  "app-2-ui.js?v=36",
+  "app-3-watched.js?v=1",
+  "app-4-bookmark.js?v=1",
+  "app-5-todo.js?v=1",
+  "app-6-calendar.js?v=1",
+  "app-7-military.js?v=1",
   "app-8-fanfic.js?v=34",
-  "app-9-boot.js?v=2",
+  "app-9-boot.js?v=3",
 ];
 
 self.addEventListener("install", (e) => {
@@ -60,7 +60,9 @@ function swr(e, cacheName, fallbackShell) {
     const cache = await caches.open(cacheName);
     const cached = await cache.match(req);
     const netPromise = fetch(req).then((res) => {
-      if (isCacheableRes(res)) cache.put(req, res.clone()).catch(() => {});
+      const ct = (res && res.headers && res.headers.get("content-type")) || "";
+      const badScript = req.destination === "script" && ct && !/javascript/i.test(ct);
+      if (isCacheableRes(res) && !badScript) cache.put(req, res.clone()).catch(() => {});
       return res;
     }).catch(() => null);
 

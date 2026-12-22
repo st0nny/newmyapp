@@ -1,4 +1,4 @@
-var TABS=[["media","🎬 시청기록"],["mark","🔖 북마크"],["todo","✅ 할일"]];
+/* core: constants, font scale, dates, icons, network/quota, cloudinary, store & index, holidays */
 var MTYPE=["영화","드라마","애니","예능","다큐","웹툰","책","기타"],MSTAT=["봤어요","보는 중","보고싶어요"];
 function isWebtoon(x){return !!(x&&(x.mtype==="웹툰"||x.subType==="웹툰"));}
 function mediaDisplayType(x){return isWebtoon(x)?"웹툰":((x&&x.mtype)||"기타");}
@@ -18,18 +18,85 @@ function mediaIcon(x){
  if(tp==="책")return "📖";
  return "🎬";
 }
-var items=[],tab="media",flt={media:"전체",mark:"전체",todo:"전체"},mode={media:"cal",todo:"cal"},q="";
-var cm={y:new Date().getFullYear(),m:new Date().getMonth()},sel={media:null,todo:null};
-var store=null,uid=null,LS="mySpaceV1";
 
-function $(t,a){var e=document.createElement(t);a=a||{};for(var k in a){if(k==="class")e.className=a[k];else if(k==="on")for(var ev in a.on)e.addEventListener(ev,a.on[ev]);else if(k.indexOf("data-")===0||k.indexOf("aria-")===0)e.setAttribute(k,a[k]);else e[k]=a[k];}
+var items=[],_itemsById={},_itemsByKind={},_itemsVersion=0,_emptyItems=[];
+var store=null,uid=null,LS="mySpaceV1",q="";
+function itemsOf(kind){return _itemsByKind[kind]||_emptyItems;}
+function itemById(id){var x=id?_itemsById[id]:null;return (x&&!x._deleted)?x:null;}
+function rebuildItemsFromMap(){
+ var nextItems=[],byKind={};
+ Object.keys(_itemsById).forEach(function(k){
+  var x=_itemsById[k];
+  if(x&&!x._deleted)nextItems.push(x);
+ });
+ nextItems.sort(function(a,b){return (b.created||0)-(a.created||0);});
+ for(var i=0;i<nextItems.length;i++){
+  var it=nextItems[i],kd=it.kind||"";
+  if(!byKind[kd])byKind[kd]=[it];
+  else byKind[kd].push(it);
+ }
+ items=nextItems;
+ _itemsByKind=byKind;
+ _itemsVersion++;
+}
+
+var FS={cal:10,list:14,cal2:10,list2:14,bm:16,qt:15};
+try{var _tFs=JSON.parse(localStorage.getItem("fs")||"null");if(_tFs){FS.cal=_tFs.cal||10;FS.list=_tFs.list||14;FS.cal2=_tFs.cal2||10;FS.list2=_tFs.list2||14;FS.bm=_tFs.bm||16;FS.qt=_tFs.qt||15;}}catch(e){}
+function applyFS(){var r=document.documentElement.style;r.setProperty("--fc",FS.cal+"px");r.setProperty("--fl",FS.list+"px");r.setProperty("--fc2",FS.cal2+"px");r.setProperty("--fl2",FS.list2+"px");r.setProperty("--fb",FS.bm+"px");r.setProperty("--fq",FS.qt+"px");}
+function saveFS(){try{localStorage.setItem("fs",JSON.stringify(FS));}catch(e){}}
+applyFS();
+
+function $(t,a){
+ var e=document.createElement(t);a=a||{};
+ for(var k in a){
+  if(k==="class")e.className=a[k];
+  else if(k==="on")for(var ev in a.on)e.addEventListener(ev,a.on[ev]);
+  else if(k.indexOf("data-")===0||k.indexOf("aria-")===0)e.setAttribute(k,a[k]);
+  else e[k]=a[k];
+ }
  if(t==="img"){if(!("loading" in a))e.loading="lazy";if(!("decoding" in a))e.decoding="async";}
- for(var i=2;i<arguments.length;i++){var c=arguments[i];if(c==null)continue;e.appendChild(typeof c==="string"?document.createTextNode(c):c);}return e;}
+ for(var i=2;i<arguments.length;i++){var c=arguments[i];if(c==null)continue;e.appendChild(typeof c==="string"?document.createTextNode(c):c);}
+ return e;
+}
 function pad(n){return String(n).padStart(2,"0");}
 function ymd(y,m,d){return y+"-"+pad(m+1)+"-"+pad(d);}
 function today(){var d=new Date();return ymd(d.getFullYear(),d.getMonth(),d.getDate());}
 function tomorrow(){var d=new Date();d.setDate(d.getDate()+1);return ymd(d.getFullYear(),d.getMonth(),d.getDate());}
+function addDaysStr(ds,n){var p=ds.split("-"),dt=new Date(+p[0],+p[1]-1,+p[2]+n);return ymd(dt.getFullYear(),dt.getMonth(),dt.getDate());}
+function diffDaysStr(a,b){var pa=a.split("-"),pb=b.split("-");return Math.round((new Date(+pb[0],+pb[1]-1,+pb[2])-new Date(+pa[0],+pa[1]-1,+pa[2]))/86400000);}
+function rangeDates(s,e){var out=[];if(!s||!e||e<s)return out;for(var i=0;i<400;i++){var dk=addDaysStr(s,i);out.push(dk);if(dk>=e)break;}return out;}
+function dlabel(d){var t=new Date(d+"T00:00:00");return (t.getMonth()+1)+"월 "+t.getDate()+"일 "+"일월화수목금토".charAt(t.getDay())+"요일";}
+function fmt(d){return d?d.replace(/-/g,"."):"";}
+function fmtDow(d){if(!d)return "";var t=new Date(d+"T00:00:00");return fmt(d)+"("+"일월화수목금토".charAt(t.getDay())+")";}
 function nid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+function fg(c){var n=parseInt(String(c).slice(1),16),r=n>>16,g=(n>>8)&255,b=n&255;return (r*299+g*587+b*114)/1000>150?"#1d1d1f":"#fff";}
+
+var ICO={
+ down:'<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>',
+ right:'<line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',
+ corner:'<polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+ repeat:'<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+ list:'<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
+ note:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+ copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+ x:'<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+ edit:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+ trash:'<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+ plus:'<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+ menu:'<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="14" y2="18"/>',
+ star:'<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+ play:'<polygon points="6 3 20 12 6 21 6 3"/>',
+ bookmark:'<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
+ image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
+ bell:'<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>'
+};
+function svg(n,z){return '<svg viewBox="0 0 24 24" width="'+z+'" height="'+z+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+ICO[n]+'</svg>';}
+function icon(n,bg){return $("span",{class:"ic",style:"background:"+bg,innerHTML:svg(n,18)});}
+function ib(n,t,fn,c){return $("button",{type:"button",class:c||"ghost",on:{click:fn}},$("span",{class:"ii",innerHTML:svg(n,15)}),t);}
+function gb(n,t,fn,c){return $("button",{type:"button",class:"gbtn"+(c?" "+c:""),on:{click:fn}},$("span",{class:"ii",innerHTML:svg(n,16)}),t);}
+function filterIconSvg(sz){return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>';}
+function hourglassIconSvg(sz){return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>';}
+
 var stText="",isOffline=(typeof navigator!=="undefined"&&navigator.onLine===false),_netFromCache=false;
 var _fsQuotaExceeded=false,_fsQuotaNotified=false,_storeUnsub=null;
 function isFirestoreQuotaError(err){
@@ -155,7 +222,7 @@ if(navigator.connection&&navigator.connection.addEventListener){
  try{navigator.connection.addEventListener("change",function(){if(dataSaverMode==="auto")render();});}catch(e){}
 }
 
-/* config: server.js가 환경 변수에서 /config.js로 주입 */
+/* config & Cloudinary */
 var APP_CFG=window.__APP_CONFIG__||{};
 var FIREBASE_CONFIG=APP_CFG.firebase||{};
 var VAPID_KEY=APP_CFG.vapidKey||"";
@@ -369,14 +436,13 @@ async function deleteUnusedCloudinaryUrls(candidateUrls){
  }catch(e){}
  return totalDeleted;
 }
+
+/* storage, boot cache & Firestore sync */
 var user=null,auth=null,fdb=null,swr=null;
 var BOOT_USER_KEY="ph_boot_user",BOOT_DB_NAME="powerhome_boot_db",BOOT_STORE="snapshots";
 var bootResolved=false,bootRendered=false,pendingWrites=[],_bootSaveTimer=null;
-var _itemsSyncTs=0,_itemsById={};
+var _itemsSyncTs=0;
 function bootSyncKey(uidVal){return "sync_v2_"+uidVal;}
-function rebuildItemsFromMap(){
- items=Object.keys(_itemsById).map(function(k){return _itemsById[k];}).filter(function(x){return x&&!x._deleted;}).sort(function(a,b){return (b.created||0)-(a.created||0);});
-}
 
 function openBootDb(){
  return new Promise(function(resolve){
@@ -453,7 +519,6 @@ function flushPendingWrites(){
  });
 }
 
-/* storage (Firestore: users/{uid}/items/{id}) */
 function cleanDoc(o){
  if(Array.isArray(o))return o.map(cleanDoc);
  if(o&&typeof o==="object"){
@@ -497,7 +562,7 @@ function writeStoreDoc(op,id,docVal){
 }
 function saveQuiet(it){
  var clean=cleanDoc(Object.assign({},it,{updatedAt:Date.now()}));
- var prev=_itemsById[clean.id]||items.find(function(x){return x.id===clean.id;})||null;
+ var prev=_itemsById[clean.id]||null;
  var prevUrls=prev?collectCloudinaryUrlsFromObj(prev):[];
  _itemsById[clean.id]=clean;
  rebuildItemsFromMap();
@@ -517,7 +582,7 @@ function save(it){
  render();
 }
 function delQuiet(id){
- var prev=_itemsById[id]||items.filter(function(x){return x.id===id;})[0];
+ var prev=_itemsById[id]||null;
  var prevUrls=prev?collectCloudinaryUrlsFromObj(prev):[];
  delete _itemsById[id];
  rebuildItemsFromMap();
@@ -533,6 +598,111 @@ function del(id){
  delQuiet(id);
  render();
 }
+function saveMany(arr){
+ var nowTs=Date.now();
+ var cleaned=arr.map(function(x){
+  var c=cleanDoc(x);
+  c.updatedAt=nowTs;
+  return c;
+ });
+ cleaned.forEach(function(it){_itemsById[it.id]=it;});
+ rebuildItemsFromMap();
+ if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
+ if(store&&typeof store.setMany==="function"){
+  store.setMany(cleaned).catch(function(){setStatus("저장 실패");});
+ }else if(store){
+  if(isRemoteCloud()&&_fsQuotaExceeded){
+   setStatus("일일 할당량 초과 · 캐시 사용 중");
+  }else if(isRemoteCloud()&&fdb&&cleaned.length>1){
+   var p="users/"+(user&&user.uid||"")+"/items";
+   for(var bi=0;bi<cleaned.length;bi+=400){
+    var sl=cleaned.slice(bi,bi+400),b=fdb.batch();
+    sl.forEach(function(it){b.set(store.doc(it.id),it);});
+    b.commit().catch(function(err){
+     handleFirestoreError(err,"write",p);
+     if(!isFirestoreQuotaError(err))setStatus("저장 실패");
+    });
+   }
+  }else{
+   cleaned.forEach(function(it){writeStoreDoc("set",it.id,it);});
+  }
+ }else if(user&&user._cached){
+  cleaned.forEach(function(it){queueWrite("set",it);});
+ }
+ if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
+ scheduleBootCache();
+ render();
+}
+async function saveManyChunked(arr,onProg){
+ var chunk=isRemoteCloud()?300:50;
+ var nowTs=Date.now();
+ for(var i=0;i<arr.length;i+=chunk){
+  if(isRemoteCloud()&&_fsQuotaExceeded)throw fsQuotaAbortError();
+  var part=arr.slice(i,i+chunk),ps=[];
+  var cleanedPart=part.map(function(x){
+   var c=cleanDoc(x);
+   c.updatedAt=nowTs;
+   return c;
+  });
+  cleanedPart.forEach(function(it){_itemsById[it.id]=it;});
+  rebuildItemsFromMap();
+  if(store&&isRemoteCloud()&&fdb){
+   var b=fdb.batch();
+   cleanedPart.forEach(function(it){b.set(store.doc(it.id),it);});
+   try{await b.commit();}
+   catch(err){
+    handleFirestoreError(err,"write","users/"+(user&&user.uid||"")+"/items");
+    if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
+    setStatus("저장 실패");
+   }
+  }else if(store&&typeof store.setMany==="function"){
+   await store.setMany(cleanedPart).catch(function(){setStatus("저장 실패");});
+  }else{
+   cleanedPart.forEach(function(it){
+    if(store)ps.push(writeStoreDoc("set",it.id,it));
+    else if(user&&user._cached){queueWrite("set",it);}
+   });
+   if(ps.length)await Promise.all(ps);
+  }
+  if(onProg)onProg(Math.min(i+part.length,arr.length),arr.length);
+  if(i+chunk<arr.length)await new Promise(function(r){setTimeout(r,30);});
+ }
+ scheduleBootCache();
+ render();
+}
+function delMany(ids){
+ var prevItems=[];
+ ids.forEach(function(id){
+  var p=_itemsById[id];
+  if(p&&!p._deleted)prevItems.push(p);
+  delete _itemsById[id];
+ });
+ var prevUrls=collectCloudinaryUrlsFromObj(prevItems);
+ rebuildItemsFromMap();
+ if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
+ if(store){
+  if(isRemoteCloud()&&_fsQuotaExceeded){
+   setStatus("일일 할당량 초과 · 캐시 사용 중");
+  }else if(isRemoteCloud()&&fdb&&ids.length>1){
+   var p="users/"+(user&&user.uid||"")+"/items";
+   var delTs=Date.now();
+   for(var bi=0;bi<ids.length;bi+=400){
+    var sl=ids.slice(bi,bi+400),b=fdb.batch();
+    sl.forEach(function(id){b.set(store.doc(id),{id:id,_deleted:true,updatedAt:delTs});});
+    b.commit().catch(function(err){handleFirestoreError(err,"delete",p);});
+   }
+  }else{
+   ids.forEach(function(id){writeStoreDoc("del",id);});
+  }
+ }else if(user&&user._cached){
+  ids.forEach(function(id){queueWrite("del",id);});
+ }
+ if(prevUrls.length)deleteUnusedCloudinaryUrls(prevUrls);
+ if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync();
+ scheduleBootCache();
+ render();
+}
+
 function createLocalStore(){
  var KEY="powerhome_local_items";
  function readAll(){try{return JSON.parse(localStorage.getItem(KEY)||"{}");}catch(e){return {};}}
@@ -552,7 +722,7 @@ function startLocalMode(){
  var ls=createLocalStore();
  store=ls;
  user={uid:"local",email:"로컬 모드"};
- _itemsById={};
+ _itemsById={};_itemsByKind={};
  ls.load().forEach(function(x){if(x&&x.id)_itemsById[x.id]=x;});
  rebuildItemsFromMap();
  if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
@@ -580,7 +750,7 @@ function bootFromCache(){
   var v2=res[0],legacy=res[1];
   var list=(v2&&v2.v===2&&Array.isArray(v2.items))?v2.items:(Array.isArray(legacy)?legacy:null);
   if(list&&list.length){
-   _itemsById={};
+   _itemsById={};_itemsByKind={};
    list.forEach(function(x){if(x&&x.id&&!x._deleted)_itemsById[x.id]=x;});
    rebuildItemsFromMap();
    if(v2&&v2.v===2&&v2.lastSyncTs)_itemsSyncTs=Number(v2.lastSyncTs)||0;
@@ -624,13 +794,13 @@ function init(){
   });
  }catch(e){}
  if(navigator.onLine===false){try{fdb.disableNetwork().catch(function(){});}catch(e){}}
-  auth.onAuthStateChanged(function(u){
+ auth.onAuthStateChanged(function(u){
   bootResolved=true;bootRendered=true;
   user=u;
   if(!u){
    if(_storeUnsub){try{_storeUnsub();}catch(e){}_storeUnsub=null;}
    _storeListeningUid=null;_storeBootingUid=null;_ffPreloadedUid=null;_netFromCache=false;
-   _itemsSyncTs=0;_itemsById={};
+   _itemsSyncTs=0;_itemsById={};_itemsByKind={};_itemsVersion++;
    ffResetCache();
    try{localStorage.removeItem(BOOT_USER_KEY);}catch(e){}
    pendingWrites=[];store=null;items=[];
@@ -646,7 +816,7 @@ function init(){
   var listenUid=u.uid;
   _storeListeningUid=listenUid;
   _storeBootingUid=listenUid;
-  _itemsSyncTs=0;_itemsById={};
+  _itemsSyncTs=0;_itemsById={};_itemsByKind={};
   if(ffIndexLoadedUid!==listenUid){
    if(typeof ffPrepareUid==="function")ffPrepareUid(listenUid);
    else ffResetCache();
@@ -692,7 +862,7 @@ function init(){
    }
   };
 
-  var backfillLegacyUpdatedAt=function(list,baseTs){
+  var backfillLegacyUpdatedAt=function(list){
    if(!list||!list.length||_fsQuotaExceeded||isOffline)return;
    (async function(){
     for(var i=0;i<list.length;i+=300){
@@ -716,7 +886,7 @@ function init(){
     var d=chg.doc&&chg.doc.data?chg.doc.data():null;
     var docId=chg.doc.id;
     if(chg.type==="removed"||!d||d._deleted){
-     if(_itemsById.hasOwnProperty(docId)){
+     if(Object.prototype.hasOwnProperty.call(_itemsById,docId)){
       delete _itemsById[docId];
       changed=true;
      }
@@ -744,7 +914,7 @@ function init(){
   bootCacheRead(bootSyncKey(listenUid)).then(function(v2){
    if(_storeListeningUid!==listenUid)return;
    if(v2&&v2.v===2&&Number(v2.lastSyncTs)>0&&Array.isArray(v2.items)){
-    _itemsById={};
+    _itemsById={};_itemsByKind={};
     v2.items.forEach(function(x){if(x&&x.id&&!x._deleted)_itemsById[x.id]=x;});
     rebuildItemsFromMap();
     _itemsSyncTs=Number(v2.lastSyncTs)||0;
@@ -779,7 +949,7 @@ function init(){
     if(!fromCache&&!_fsQuotaExceeded){
      _itemsSyncTs=Math.max(syncStart,maxDocTs);
      persistItemsV2Cache(listenUid);
-     if(needBackfill.length)backfillLegacyUpdatedAt(needBackfill,syncStart);
+     if(needBackfill.length)backfillLegacyUpdatedAt(needBackfill);
      renderAfterItemsSync(false);
      var deltaSince=Math.max(1,_itemsSyncTs-15000);
      _storeUnsub=store.where("updatedAt",">",deltaSince).onSnapshot(onDeltaSnap,onSnapErr);
@@ -807,7 +977,7 @@ function init(){
       if(!fc&&!_fsQuotaExceeded){
        _itemsSyncTs=mTs;
        persistItemsV2Cache(listenUid);
-       if(nb2.length)backfillLegacyUpdatedAt(nb2,mTs);
+       if(nb2.length)backfillLegacyUpdatedAt(nb2);
        renderAfterItemsSync(false);
        if(_storeUnsub){try{_storeUnsub();}catch(e){}}
        _storeUnsub=store.where("updatedAt",">",Math.max(1,_itemsSyncTs-15000)).onSnapshot(onDeltaSnap,onSnapErr);
@@ -899,3 +1069,161 @@ function runQuickTask(title,workerFn){
  });
 }
 
+/* Korean lunar & public holidays */
+var _lFmt=null,_s2lCache={},_l2sCache={},HCACHE={};
+function solarToLunar(dStr){
+ if(!dStr)return null;
+ if(_s2lCache[dStr])return _s2lCache[dStr];
+ try{
+  if(!_lFmt)_lFmt=new Intl.DateTimeFormat("en-u-ca-chinese",{timeZone:"Asia/Seoul",year:"numeric",month:"numeric",day:"numeric"});
+  var parts=_lFmt.formatToParts(new Date(dStr+"T12:00:00+09:00"));
+  var y=0,mRaw="",d=0;
+  parts.forEach(function(p){
+   if(p.type==="relatedYear"||p.type==="year")y=parseInt(p.value,10)||y;
+   else if(p.type==="month")mRaw=p.value;
+   else if(p.type==="day")d=parseInt(p.value,10)||d;
+  });
+  var leap=/bis|윤/i.test(mRaw);
+  var m=parseInt(mRaw,10)||1;
+  var r={y:y,m:m,d:d,leap:leap};
+  _s2lCache[dStr]=r;
+  return r;
+ }catch(e){return null;}
+}
+function lunarToSolar(ly,lm,ld,isLeap){
+ var key=ly+"-"+lm+"-"+ld+"-"+(isLeap?1:0);
+ if(_l2sCache[key]!==undefined)return _l2sCache[key];
+ var bestExact=null,bestLast=null,bestNonLeap=null,bestNonLeapLast=null;
+ var start=new Date(Date.UTC(ly,Math.max(0,lm-1),1));
+ for(var off=-15;off<=90;off++){
+  var dt=new Date(start.getTime()+off*86400000);
+  var ds=dt.getUTCFullYear()+"-"+pad(dt.getUTCMonth()+1)+"-"+pad(dt.getUTCDate());
+  var l=solarToLunar(ds);
+  if(!l||l.y!==ly||l.m!==lm)continue;
+  if(l.leap===!!isLeap){
+   if(l.d===ld){bestExact=ds;break;}
+   bestLast=ds;
+  }else if(isLeap&&!l.leap){
+   if(l.d===ld)bestNonLeap=ds;
+   bestNonLeapLast=ds;
+  }
+ }
+ var res=bestExact||bestLast||bestNonLeap||bestNonLeapLast||null;
+ if(!res){
+  var s2=new Date(Date.UTC(ly,0,15));
+  for(var o2=0;o2<=400;o2++){
+   var dt2=new Date(s2.getTime()+o2*86400000);
+   var ds2=dt2.getUTCFullYear()+"-"+pad(dt2.getUTCMonth()+1)+"-"+pad(dt2.getUTCDate());
+   var l2=solarToLunar(ds2);
+   if(!l2||l2.y!==ly||l2.m!==lm)continue;
+   if(l2.leap===!!isLeap){if(l2.d===ld){res=ds2;break;}res=ds2;}
+  }
+ }
+ _l2sCache[key]=res;
+ return res;
+}
+function nextLunarMonth(ly,lm,isLeap){
+ var curL=lunarToSolar(ly,lm,28,isLeap);
+ if(!curL)return {y:lm===12?ly+1:ly,m:(lm%12)+1,leap:false};
+ for(var i=1;i<=4;i++){
+  var nd=addDaysStr(curL,i),l=solarToLunar(nd);
+  if(l&&(l.m!==lm||l.leap!==!!isLeap||l.y!==ly))return {y:l.y,m:l.m,leap:l.leap};
+ }
+ return {y:lm===12?ly+1:ly,m:(lm%12)+1,leap:false};
+}
+function computeKrHolidaysForSolarYear(y){
+ if(HCACHE[y])return HCACHE[y];
+ var map={};
+ var add=function(ds,name){if(ds&&!map[ds])map[ds]=name;};
+ var dowOf=function(ds){return new Date(ds+"T00:00:00").getDay();};
+ var nextSubDay=function(startDs){
+  var c=addDaysStr(startDs,1);
+  for(var i=0;i<14;i++){
+   var dw=dowOf(c);
+   if(dw!==0&&dw!==6&&!map[c])return c;
+   c=addDaysStr(c,1);
+  }
+  return "";
+ };
+ add(y+"-01-01","신정");
+ add(y+"-03-01","삼일절");
+ add(y+"-05-05","어린이날");
+ add(y+"-06-06","현충일");
+ add(y+"-08-15","광복절");
+ add(y+"-10-03","개천절");
+ add(y+"-10-09","한글날");
+ add(y+"-12-25","크리스마스");
+
+ if(typeof lunarToSolar==="function"){
+  var seolList=[];
+  [y-1,y,y+1].forEach(function(ly){
+   var s=lunarToSolar(ly,1,1,false);
+   if(s){
+    var s0=addDaysStr(s,-1),s2=addDaysStr(s,1);
+    if(s0.slice(0,4)===String(y)){add(s0,"설날 연휴");seolList.push(s0);}
+    if(s.slice(0,4)===String(y)){add(s,"설날");seolList.push(s);}
+    if(s2.slice(0,4)===String(y)){add(s2,"설날 연휴");seolList.push(s2);}
+   }
+  });
+  var bday=lunarToSolar(y,4,8,false);
+  var bdayConflict=false;
+  if(bday&&bday.slice(0,4)===String(y)){
+   if(map[bday])bdayConflict=true;
+   else add(bday,"부처님오신날");
+  }
+  var chuList=[];
+  var chu=lunarToSolar(y,8,15,false);
+  if(chu){
+   var c0=addDaysStr(chu,-1),c2=addDaysStr(chu,1);
+   if(c0.slice(0,4)===String(y)){add(c0,"추석 연휴");chuList.push(c0);}
+   if(chu.slice(0,4)===String(y)){add(chu,"추석");chuList.push(chu);}
+   if(c2.slice(0,4)===String(y)){add(c2,"추석 연휴");chuList.push(c2);}
+  }
+  if(seolList.some(function(ds){return dowOf(ds)===0;})){
+   var sd=nextSubDay(seolList[seolList.length-1]);
+   if(sd)add(sd,"대체공휴일(설날)");
+  }
+  if(y>=2021&&(dowOf(y+"-03-01")===0||dowOf(y+"-03-01")===6)){
+   var s31=nextSubDay(y+"-03-01");if(s31)add(s31,"대체공휴일(삼일절)");
+  }
+  if(bday&&y>=2023&&(dowOf(bday)===0||dowOf(bday)===6||bdayConflict)){
+   var sbd=nextSubDay(bday);if(sbd)add(sbd,"대체공휴일(부처님오신날)");
+  }
+  var kid=y+"-05-05";
+  if(dowOf(kid)===0||dowOf(kid)===6){
+   var skd=nextSubDay(kid);if(skd)add(skd,"대체공휴일(어린이날)");
+  }
+  if(y>=2021&&(dowOf(y+"-08-15")===0||dowOf(y+"-08-15")===6)){
+   var s815=nextSubDay(y+"-08-15");if(s815)add(s815,"대체공휴일(광복절)");
+  }
+  if(chuList.some(function(ds){return dowOf(ds)===0||(ds===y+"-10-03"&&map[ds]!=="추석")||(ds===y+"-10-09");})){
+   var sck=nextSubDay(chuList[chuList.length-1]);
+   if(sck)add(sck,"대체공휴일(추석)");
+  }
+  if(y>=2021&&(dowOf(y+"-10-03")===0||dowOf(y+"-10-03")===6)){
+   var s103=nextSubDay(y+"-10-03");if(s103)add(s103,"대체공휴일(개천절)");
+  }
+  if(y>=2021&&(dowOf(y+"-10-09")===0||dowOf(y+"-10-09")===6)){
+   var s109=nextSubDay(y+"-10-09");if(s109)add(s109,"대체공휴일(한글날)");
+  }
+  if(y>=2023&&(dowOf(y+"-12-25")===0||dowOf(y+"-12-25")===6)){
+   var s1225=nextSubDay(y+"-12-25");if(s1225)add(s1225,"대체공휴일(크리스마스)");
+  }
+ }
+ HCACHE[y]=map;
+ return map;
+}
+function holidayName(ds){
+ if(!ds||ds.length<4)return "";
+ var y=parseInt(ds.slice(0,4),10);
+ if(!y)return "";
+ return computeKrHolidaysForSolarYear(y)[ds]||"";
+}
+function holidaysFor(y1,y2){
+ var set={};
+ for(var y=y1;y<=y2;y++){
+  var m=computeKrHolidaysForSolarYear(y);
+  Object.keys(m).forEach(function(k){set[k]=1;});
+ }
+ return Promise.resolve({set:set,fallback:false});
+}

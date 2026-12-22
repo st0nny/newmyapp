@@ -99,6 +99,18 @@ class AppPrefs(context: Context) {
 
             val finalStatus = newStatus
             if (finalStatus != null) {
+                val uCal = root.optJSONObject("calendar")
+                val uCalArr = uCal?.optJSONArray("calendarItems")
+                if (uCalArr != null) {
+                    for (i in 0 until uCalArr.length()) {
+                        val c = uCalArr.optJSONObject(i) ?: continue
+                        if (c.optString("layer", "todo") == "todo" && c.optString("id") == todoId) {
+                            c.put("status", finalStatus)
+                            c.put("done", finalStatus == "done")
+                        }
+                    }
+                    root.put("calendar", uCal)
+                }
                 root.put("todo", tObj)
                 saveSnapshotsRaw(root.toString())
                 enqueuePendingTodoToggle(todoId, finalStatus)
@@ -244,6 +256,17 @@ class AppPrefs(context: Context) {
             }
 
             if (movedIds.isNotEmpty()) {
+                val uCal = root.optJSONObject("calendar")
+                val uCalArr = uCal?.optJSONArray("calendarItems")
+                if (uCalArr != null) {
+                    for (i in 0 until uCalArr.length()) {
+                        val c = uCalArr.optJSONObject(i) ?: continue
+                        if (c.optString("layer", "todo") == "todo" && c.optString("id", "") in movedIdSet) {
+                            c.put("due", toDate)
+                        }
+                    }
+                    root.put("calendar", uCal)
+                }
                 root.put("todo", tObj)
                 saveSnapshotsRaw(root.toString())
                 enqueuePendingRollover(fromDate, toDate, movedIds)

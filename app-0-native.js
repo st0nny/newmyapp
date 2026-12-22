@@ -135,84 +135,192 @@
   return x.date;
  }
 
- function buildTodoSnapshots(t){
-  var yest=typeof addDaysStr==="function"?addDaysStr(t,-1):t;
-  var tomo=typeof addDaysStr==="function"?addDaysStr(t,1):t;
-  var allTodos=(typeof items!=="undefined"&&Array.isArray(items))?items.filter(function(x){return x&&x.kind==="todo";}):[];
-  var mapTodoRow=function(x,dateKey){
-   var st=typeof tst==="function"?tst(x):(x.done?"done":"todo");
-   var col=typeof colorOf==="function"?colorOf(x):"#3182f6";
-   var tag=typeof tagOf==="function"?tagOf(x):(x.tag||"기본");
-   return {
-    id:String(x.id||""),
-    text:String(x.text||""),
-    status:st,
-    done:st==="done",
-    tag:tag,
-    color:col,
-    time:String(x.time||""),
-    endTime:String(x.endTime||""),
-    due:String(x.due||""),
-    end:String(x.end||""),
-    isRange:!!(x.due&&x.end&&x.end>x.due),
-    order:typeof todoOrdExplicit==="function"?todoOrdExplicit(x,dateKey):null
-   };
-  };
-  var dates=[{date:yest,label:"어제"},{date:t,label:"오늘"},{date:tomo,label:"내일"}];
-  var groups=dates.map(function(dObj){
-   var dayList=allTodos.filter(function(x){
-    return typeof todoOnDate==="function"?todoOnDate(x,dObj.date):(x.due===dObj.date);
-   });
-   dayList.sort(function(a,b){
-    if(typeof cmpTodoCal==="function")return cmpTodoCal(a,b,dObj.date);
-    return String(a.text||"").localeCompare(String(b.text||""),"ko");
-   });
-   return {
-    date:dObj.date,
-    label:dObj.label,
-    items:dayList.map(function(x){return mapTodoRow(x,dObj.date);})
-   };
-  });
-  var curMonth=(typeof cur!=="undefined"&&cur&&cur.todo)?cur.todo:{y:new Date().getFullYear(),m:new Date().getMonth()};
-  var calTodos=allTodos.filter(function(x){return !!x.due;}).map(function(x){
-   var st=typeof tst==="function"?tst(x):(x.done?"done":"todo");
-   var col=typeof colorOf==="function"?colorOf(x):"#3182f6";
-   var tag=typeof tagOf==="function"?tagOf(x):(x.tag||"기본");
-   return {
-    id:String(x.id||""),
-    text:String(x.text||""),
-    due:String(x.due||""),
-    end:String(x.end||""),
-    status:st,
-    done:st==="done",
-    tag:tag,
-    color:col,
-    order:typeof x.order==="number"?x.order:999999,
-    time:String(x.time||"")
-   };
-  });
-  var holMap={};
-  if(typeof computeKrHolidaysForSolarYear==="function"){
-   var baseY=t&&t.length>=4?parseInt(t.slice(0,4),10):new Date().getFullYear();
-   var calY=(curMonth&&curMonth.y)||baseY;
-   var yrs={};
-   [baseY-1,baseY,baseY+1,calY-1,calY,calY+1].forEach(function(yy){if(yy&&!isNaN(yy))yrs[yy]=1;});
-   Object.keys(yrs).forEach(function(yy){
-    var m=computeKrHolidaysForSolarYear(+yy);
-    if(m)Object.keys(m).forEach(function(dk){holMap[dk]=m[dk];});
-   });
+  function buildHolidayMap(t,calY){
+   var holMap={};
+   if(typeof computeKrHolidaysForSolarYear==="function"){
+    var baseY=t&&t.length>=4?parseInt(t.slice(0,4),10):new Date().getFullYear();
+    var cy=calY||baseY;
+    var yrs={};
+    [baseY-1,baseY,baseY+1,cy-1,cy,cy+1].forEach(function(yy){if(yy&&!isNaN(yy))yrs[yy]=1;});
+    Object.keys(yrs).forEach(function(yy){
+     var m=computeKrHolidaysForSolarYear(+yy);
+     if(m)Object.keys(m).forEach(function(dk){holMap[dk]=m[dk];});
+    });
+   }
+   return holMap;
   }
-  return {
-   yesterdayDate:yest,
-   todayDate:t,
-   tomorrowDate:tomo,
-   calYear:curMonth.y,
-   calMonth:curMonth.m+1,
-   groups:groups,
-   calendarItems:calTodos,
-   holidays:holMap
-  };
- }
+
+  function buildTodoSnapshots(t){
+   var yest=typeof addDaysStr==="function"?addDaysStr(t,-1):t;
+   var tomo=typeof addDaysStr==="function"?addDaysStr(t,1):t;
+   var allTodos=(typeof items!=="undefined"&&Array.isArray(items))?items.filter(function(x){return x&&x.kind==="todo";}):[];
+   var mapTodoRow=function(x,dateKey){
+    var st=typeof tst==="function"?tst(x):(x.done?"done":"todo");
+    var col=typeof colorOf==="function"?colorOf(x):"#3182f6";
+    var tag=typeof tagOf==="function"?tagOf(x):(x.tag||"기본");
+    return {
+     id:String(x.id||""),
+     text:String(x.text||""),
+     status:st,
+     done:st==="done",
+     tag:tag,
+     color:col,
+     time:String(x.time||""),
+     endTime:String(x.endTime||""),
+     due:String(x.due||""),
+     end:String(x.end||""),
+     isRange:!!(x.due&&x.end&&x.end>x.due),
+     order:typeof todoOrdExplicit==="function"?todoOrdExplicit(x,dateKey):null
+    };
+   };
+   var dates=[{date:yest,label:"어제"},{date:t,label:"오늘"},{date:tomo,label:"내일"}];
+   var groups=dates.map(function(dObj){
+    var dayList=allTodos.filter(function(x){
+     return typeof todoOnDate==="function"?todoOnDate(x,dObj.date):(x.due===dObj.date);
+    });
+    dayList.sort(function(a,b){
+     if(typeof cmpTodoCal==="function")return cmpTodoCal(a,b,dObj.date);
+     return String(a.text||"").localeCompare(String(b.text||""),"ko");
+    });
+    return {
+     date:dObj.date,
+     label:dObj.label,
+     items:dayList.map(function(x){return mapTodoRow(x,dObj.date);})
+    };
+   });
+   var curMonth=(typeof cur!=="undefined"&&cur&&cur.todo)?cur.todo:{y:new Date().getFullYear(),m:new Date().getMonth()};
+   var calTodos=allTodos.filter(function(x){return !!x.due;}).map(function(x){
+    var st=typeof tst==="function"?tst(x):(x.done?"done":"todo");
+    var col=typeof colorOf==="function"?colorOf(x):"#3182f6";
+    var tag=typeof tagOf==="function"?tagOf(x):(x.tag||"기본");
+    return {
+     id:String(x.id||""),
+     text:String(x.text||""),
+     due:String(x.due||""),
+     end:String(x.end||""),
+     status:st,
+     done:st==="done",
+     tag:tag,
+     color:col,
+     order:typeof x.order==="number"?x.order:999999,
+     time:String(x.time||""),
+     layer:"todo"
+    };
+   });
+   return {
+    yesterdayDate:yest,
+    todayDate:t,
+    tomorrowDate:tomo,
+    calYear:curMonth.y,
+    calMonth:curMonth.m+1,
+    groups:groups,
+    calendarItems:calTodos,
+    holidays:buildHolidayMap(t,curMonth&&curMonth.y)
+   };
+  }
+
+  function buildCalendarSnapshot(t){
+   var nowD=new Date();
+   var base=(typeof cur!=="undefined"&&cur&&cur.days)?cur.days:((typeof cur!=="undefined"&&cur&&cur.todo)?cur.todo:{y:nowD.getFullYear(),m:nowD.getMonth()});
+   var by=base.y||nowD.getFullYear(),bm=typeof base.m==="number"?base.m:nowD.getMonth();
+   var wStartD=new Date(by,bm-4,1),wEndD=new Date(by,bm+10,0);
+   var wStart=(typeof ymd==="function")?ymd(wStartD.getFullYear(),wStartD.getMonth(),wStartD.getDate()):t;
+   var wEnd=(typeof ymd==="function")?ymd(wEndD.getFullYear(),wEndD.getMonth(),wEndD.getDate()):t;
+   var all=(typeof items!=="undefined"&&Array.isArray(items))?items:[];
+   var calList=[];
+   all.forEach(function(x){
+    if(!x||!x.due)return;
+    if(x.kind==="cal_event"){
+     calList.push({
+      id:String(x.id||""),
+      text:String(x.text||""),
+      due:String(x.due||""),
+      end:String(x.end||""),
+      status:"cal",
+      done:false,
+      tag:typeof tagOf==="function"?tagOf(x):(x.tag||"기본"),
+      color:typeof colorOf==="function"?colorOf(x):"#3182f6",
+      order:typeof todoOrd==="function"?todoOrd(x,x.due):(typeof x.order==="number"?x.order:999999),
+      time:String(x.time||""),
+      layer:"cal"
+     });
+    }else if(x.kind==="todo"){
+     var st=typeof tst==="function"?tst(x):(x.done?"done":"todo");
+     calList.push({
+      id:String(x.id||""),
+      text:String(x.text||""),
+      due:String(x.due||""),
+      end:String(x.end||""),
+      status:st,
+      done:st==="done",
+      tag:typeof tagOf==="function"?tagOf(x):(x.tag||"기본"),
+      color:typeof colorOf==="function"?colorOf(x):"#3182f6",
+      order:typeof x.order==="number"?x.order:999999,
+      time:String(x.time||""),
+      layer:"todo"
+     });
+    }
+   });
+   if(typeof calendarItemsForRange==="function"){
+    var extra=calendarItemsForRange(wStart,wEnd,{todo:false,mil:true,days:true,diary:true});
+    extra.forEach(function(x){
+     if(!x||!x.due)return;
+     if(x._layer==="mil"){
+      calList.push({
+       id:String(x.id||""),
+       text:String(x.text||""),
+       due:String(x.due||""),
+       end:String(x.end||""),
+       status:"cal",
+       done:false,
+       tag:"military",
+       color:String(x.color||"#10b981"),
+       order:typeof x.order==="number"?x.order:100,
+       time:"",
+       layer:"mil"
+      });
+     }else if(x._layer==="dday"){
+      calList.push({
+       id:String(x.id||""),
+       text:(x.emoji?(String(x.emoji)+" "):"")+String(x.text||""),
+       due:String(x.due||""),
+       end:String(x.end||""),
+       status:"cal",
+       done:false,
+       tag:"days",
+       color:String(x.color||"#ec4899"),
+       order:typeof x.order==="number"?x.order:200,
+       time:"",
+       layer:"dday"
+      });
+     }else if(x._layer==="diary"){
+      calList.push({
+       id:String(x.id||""),
+       text:String(x.text||"✓ 기록"),
+       due:String(x.due||""),
+       end:"",
+       status:"cal",
+       done:false,
+       tag:"diary",
+       color:"#ec4899",
+       order:900,
+       time:"",
+       layer:"diary"
+      });
+     }
+    });
+   }
+   return {
+    yesterdayDate:typeof addDaysStr==="function"?addDaysStr(t,-1):t,
+    todayDate:t,
+    tomorrowDate:typeof addDaysStr==="function"?addDaysStr(t,1):t,
+    calYear:by,
+    calMonth:bm+1,
+    groups:[],
+    calendarItems:calList,
+    holidays:buildHolidayMap(t,by)
+   };
+  }
 
  function buildWeatherSnapshot(){
   var loc=(typeof wxLocSync==="function")?wxLocSync():{name:"서울",lat:37.5665,lon:126.978};
@@ -344,6 +452,7 @@
    uid:logged?String(user.uid||""):"",
    military:buildMilitarySnapshot(),
    todo:buildTodoSnapshots(t),
+   calendar:buildCalendarSnapshot(t),
    weather:buildWeatherSnapshot(),
    ddays:buildDdaySnapshots(t)
   };
@@ -365,7 +474,8 @@
   var stFn=typeof tst==="function"?tst:function(x){return x.status||(x.done?"done":"todo");};
 
   items.forEach(function(x){
-   if(!x||x.kind!=="todo"||stFn(x)==="done"||!x.due)return;
+   if(!x||(x.kind!=="todo"&&x.kind!=="cal_event")||(x.kind==="todo"&&stFn(x)==="done")||!x.due)return;
+   var isCal=x.kind==="cal_event",akPfx=isCal?"cal|":"todo|",akAct=isCal?"cal_day":"todo_day";
    var hasRng=!!(x.end&&x.end>x.due);
    if(x.time){
     var dueMs=new Date(x.due+"T"+x.time+":00").getTime();
@@ -373,12 +483,12 @@
      (x.alerts||[]).forEach(function(m){
       var am=Math.max(0,parseInt(m,10)||0);
       addAlarm({
-       key:"todo|s|"+x.id+"|"+x.due+"|"+x.time+"|"+am,
+       key:akPfx+"s|"+x.id+"|"+x.due+"|"+x.time+"|"+am,
        triggerAt:dueMs-am*60000,
        title:"⏰ "+x.text,
        body:(hasRng?"시작 · ":"")+lblFn(am)+" · "+x.time,
        channel:"todo",
-       action:"todo_day",
+       action:akAct,
        payload:x.due
       });
      });
@@ -390,12 +500,12 @@
      (x.endAlerts||[]).forEach(function(m){
       var am=Math.max(0,parseInt(m,10)||0);
       addAlarm({
-       key:"todo|e|"+x.id+"|"+x.end+"|"+x.endTime+"|"+am,
+       key:akPfx+"e|"+x.id+"|"+x.end+"|"+x.endTime+"|"+am,
        triggerAt:endMs-am*60000,
        title:"⏰ "+x.text,
        body:"종료 · "+lblFn(am)+" · "+x.endTime,
        channel:"todo",
-       action:"todo_day",
+       action:akAct,
        payload:x.end
       });
      });
@@ -413,12 +523,12 @@
       var atMs=new Date(dk+"T"+tm+":00").getTime();
       if(!isNaN(atMs)){
        addAlarm({
-        key:"todo|d|"+x.id+"|"+dk+"|"+tm,
+        key:akPfx+"d|"+x.id+"|"+dk+"|"+tm,
         triggerAt:atMs,
         title:"⏰ "+x.text,
         body:tm,
         channel:"todo",
-        action:"todo_day",
+        action:akAct,
         payload:dk
        });
       }
@@ -647,6 +757,25 @@
    render();
   }else if(action==="todo_new"){
    page="todo";tv="할 일";q="";stack=[{t:"form",k:"todo",id:null,date:payload||(typeof today==="function"?today():"")}];
+   render();
+  }else if(action==="cal_day"){
+   page="days";ddTab="캘린더";q="";
+   var cd=payload||(typeof today==="function"?today():"");
+   if(cd&&typeof cur!=="undefined"&&cur.days){
+    var cp2=cd.split("-");
+    if(cp2.length===3){cur.days.y=+cp2[0];cur.days.m=+cp2[1]-1;sel.days=cd;}
+   }
+   stack=[{t:"calday",date:cd}];
+   render();
+  }else if(action==="cal_calendar"){
+   page="days";ddTab="캘린더";q="";stack=[];
+   if(payload&&typeof cur!=="undefined"&&cur.days){
+    var cp3=String(payload).split("-");
+    if(cp3.length>=2){cur.days.y=+cp3[0];cur.days.m=+cp3[1]-1;}
+   }
+   render();
+  }else if(action==="cal_new"){
+   page="days";ddTab="캘린더";q="";stack=[{t:"form",k:"calevent",id:null,date:payload||(typeof today==="function"?today():"")}];
    render();
   }else if(action==="todo_item"){
    page="todo";tv="할 일";q="";

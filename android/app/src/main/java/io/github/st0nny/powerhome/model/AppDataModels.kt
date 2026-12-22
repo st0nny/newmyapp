@@ -57,7 +57,8 @@ data class TodoCalItem(
     val tag: String,
     val color: String,
     val order: Int,
-    val time: String
+    val time: String,
+    val layer: String = "todo"
 )
 
 data class TodoSnapshot(
@@ -122,10 +123,87 @@ data class SnapshotData(
     val uid: String = "",
     val military: MilitarySnapshot = MilitarySnapshot(),
     val todo: TodoSnapshot = TodoSnapshot(),
+    val calendar: TodoSnapshot = TodoSnapshot(),
     val weather: WeatherSnapshot = WeatherSnapshot(),
     val ddays: List<DdayItem> = emptyList()
 ) {
     companion object {
+        private fun parseTodoSnapshot(tObj: JSONObject?): TodoSnapshot {
+            if (tObj == null) return TodoSnapshot()
+            val groups = mutableListOf<TodoDayGroup>()
+            val gArr = tObj.optJSONArray("groups") ?: JSONArray()
+            for (i in 0 until gArr.length()) {
+                val g = gArr.optJSONObject(i) ?: continue
+                val itemsArr = g.optJSONArray("items") ?: JSONArray()
+                val rowList = mutableListOf<TodoGroupItem>()
+                for (j in 0 until itemsArr.length()) {
+                    val r = itemsArr.optJSONObject(j) ?: continue
+                    rowList.add(
+                        TodoGroupItem(
+                            id = r.optString("id", ""),
+                            text = r.optString("text", ""),
+                            status = r.optString("status", "todo"),
+                            done = r.optBoolean("done", false),
+                            tag = r.optString("tag", "기본"),
+                            color = r.optString("color", "#3182F6"),
+                            time = r.optString("time", ""),
+                            endTime = r.optString("endTime", ""),
+                            due = r.optString("due", ""),
+                            end = r.optString("end", ""),
+                            isRange = r.optBoolean("isRange", false)
+                        )
+                    )
+                }
+                groups.add(
+                    TodoDayGroup(
+                        date = g.optString("date", ""),
+                        label = g.optString("label", ""),
+                        items = rowList
+                    )
+                )
+            }
+            val calItems = mutableListOf<TodoCalItem>()
+            val cArr = tObj.optJSONArray("calendarItems") ?: JSONArray()
+            for (i in 0 until cArr.length()) {
+                val c = cArr.optJSONObject(i) ?: continue
+                calItems.add(
+                    TodoCalItem(
+                        id = c.optString("id", ""),
+                        text = c.optString("text", ""),
+                        due = c.optString("due", ""),
+                        end = c.optString("end", ""),
+                        status = c.optString("status", "todo"),
+                        done = c.optBoolean("done", false),
+                        tag = c.optString("tag", "기본"),
+                        color = c.optString("color", "#3182F6"),
+                        order = c.optInt("order", 999999),
+                        time = c.optString("time", ""),
+                        layer = c.optString("layer", "todo")
+                    )
+                )
+            }
+            val holMap = mutableMapOf<String, String>()
+            val hObj = tObj.optJSONObject("holidays")
+            if (hObj != null) {
+                val keys = hObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = hObj.optString(k, "").trim()
+                    if (k.isNotBlank() && v.isNotBlank()) holMap[k] = v
+                }
+            }
+            return TodoSnapshot(
+                yesterdayDate = tObj.optString("yesterdayDate", ""),
+                todayDate = tObj.optString("todayDate", ""),
+                tomorrowDate = tObj.optString("tomorrowDate", ""),
+                calYear = tObj.optInt("calYear", 2026),
+                calMonth = tObj.optInt("calMonth", 1),
+                groups = groups,
+                calendarItems = calItems,
+                holidays = holMap
+            )
+        }
+
         fun fromJson(raw: String?): SnapshotData {
             if (raw.isNullOrBlank()) return SnapshotData()
             return try {
@@ -169,80 +247,8 @@ data class SnapshotData(
                     )
                 } else MilitarySnapshot()
 
-                val tObj = root.optJSONObject("todo")
-                val groups = mutableListOf<TodoDayGroup>()
-                val gArr = tObj?.optJSONArray("groups") ?: JSONArray()
-                for (i in 0 until gArr.length()) {
-                    val g = gArr.optJSONObject(i) ?: continue
-                    val itemsArr = g.optJSONArray("items") ?: JSONArray()
-                    val rowList = mutableListOf<TodoGroupItem>()
-                    for (j in 0 until itemsArr.length()) {
-                        val r = itemsArr.optJSONObject(j) ?: continue
-                        rowList.add(
-                            TodoGroupItem(
-                                id = r.optString("id", ""),
-                                text = r.optString("text", ""),
-                                status = r.optString("status", "todo"),
-                                done = r.optBoolean("done", false),
-                                tag = r.optString("tag", "기본"),
-                                color = r.optString("color", "#3182F6"),
-                                time = r.optString("time", ""),
-                                endTime = r.optString("endTime", ""),
-                                due = r.optString("due", ""),
-                                end = r.optString("end", ""),
-                                isRange = r.optBoolean("isRange", false)
-                            )
-                        )
-                    }
-                    groups.add(
-                        TodoDayGroup(
-                            date = g.optString("date", ""),
-                            label = g.optString("label", ""),
-                            items = rowList
-                        )
-                    )
-                }
-                val calItems = mutableListOf<TodoCalItem>()
-                val cArr = tObj?.optJSONArray("calendarItems") ?: JSONArray()
-                for (i in 0 until cArr.length()) {
-                    val c = cArr.optJSONObject(i) ?: continue
-                    calItems.add(
-                        TodoCalItem(
-                            id = c.optString("id", ""),
-                            text = c.optString("text", ""),
-                            due = c.optString("due", ""),
-                            end = c.optString("end", ""),
-                            status = c.optString("status", "todo"),
-                            done = c.optBoolean("done", false),
-                            tag = c.optString("tag", "기본"),
-                            color = c.optString("color", "#3182F6"),
-                            order = c.optInt("order", 999999),
-                            time = c.optString("time", "")
-                        )
-                    )
-                }
-                val holMap = mutableMapOf<String, String>()
-                val hObj = tObj?.optJSONObject("holidays")
-                if (hObj != null) {
-                    val keys = hObj.keys()
-                    while (keys.hasNext()) {
-                        val k = keys.next()
-                        val v = hObj.optString(k, "").trim()
-                        if (k.isNotBlank() && v.isNotBlank()) holMap[k] = v
-                    }
-                }
-                val todo = if (tObj != null) {
-                    TodoSnapshot(
-                        yesterdayDate = tObj.optString("yesterdayDate", ""),
-                        todayDate = tObj.optString("todayDate", ""),
-                        tomorrowDate = tObj.optString("tomorrowDate", ""),
-                        calYear = tObj.optInt("calYear", 2026),
-                        calMonth = tObj.optInt("calMonth", 1),
-                        groups = groups,
-                        calendarItems = calItems,
-                        holidays = holMap
-                    )
-                } else TodoSnapshot()
+                val todo = parseTodoSnapshot(root.optJSONObject("todo"))
+                val calendar = parseTodoSnapshot(root.optJSONObject("calendar"))
 
                 val wObj = root.optJSONObject("weather")
                 val locObj = wObj?.optJSONObject("loc")
@@ -306,6 +312,7 @@ data class SnapshotData(
                     uid = root.optString("uid", ""),
                     military = mil,
                     todo = todo,
+                    calendar = calendar,
                     weather = weather,
                     ddays = dList
                 )

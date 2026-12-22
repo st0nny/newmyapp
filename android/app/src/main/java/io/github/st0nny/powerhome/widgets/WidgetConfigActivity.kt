@@ -13,6 +13,7 @@ import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.Spinner
+import android.widget.Switch
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import io.github.st0nny.powerhome.R
@@ -23,6 +24,7 @@ class WidgetConfigActivity : AppCompatActivity() {
 
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var isDday: Boolean = false
+    private var isTodoCal: Boolean = false
 
     private lateinit var tvSubtitle: TextView
     private lateinit var ivPreviewBg: ImageView
@@ -42,6 +44,11 @@ class WidgetConfigActivity : AppCompatActivity() {
     private lateinit var tvDdayTitleScaleValue: TextView
     private lateinit var sbDdayValueScale: SeekBar
     private lateinit var tvDdayValueScaleValue: TextView
+    private lateinit var calLayersBox: View
+    private lateinit var swCalTodo: Switch
+    private lateinit var swCalMil: Switch
+    private lateinit var swCalDays: Switch
+    private lateinit var swCalDiary: Switch
     private lateinit var btnCancel: Button
     private lateinit var btnSave: Button
     private var ddays: List<DdayItem> = emptyList()
@@ -64,10 +71,12 @@ class WidgetConfigActivity : AppCompatActivity() {
 
         val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)
         isDday = info?.provider?.className == DdayWidgetProvider::class.java.name
+        isTodoCal = info?.provider?.className == TodoCalendarWidgetProvider::class.java.name
 
         setContentView(R.layout.activity_widget_config)
         bindViews()
         loadInitialState()
+        setupCalLayers()
         setupDdayPicker()
         bindListeners()
         updatePreview()
@@ -92,6 +101,11 @@ class WidgetConfigActivity : AppCompatActivity() {
         tvDdayTitleScaleValue = findViewById(R.id.tv_dday_title_scale_value)
         sbDdayValueScale = findViewById(R.id.sb_dday_value_scale)
         tvDdayValueScaleValue = findViewById(R.id.tv_dday_value_scale_value)
+        calLayersBox = findViewById(R.id.cal_layers_box)
+        swCalTodo = findViewById(R.id.sw_cal_todo)
+        swCalMil = findViewById(R.id.sw_cal_mil)
+        swCalDays = findViewById(R.id.sw_cal_days)
+        swCalDiary = findViewById(R.id.sw_cal_diary)
         btnCancel = findViewById(R.id.btn_cancel)
         btnSave = findViewById(R.id.btn_save)
     }
@@ -107,6 +121,14 @@ class WidgetConfigActivity : AppCompatActivity() {
         sbFontScale.progress = (current.safeFontScale - 70).coerceIn(0, 70)
         sbDdayTitleScale.progress = (current.safeDdayTitleScale - 70).coerceIn(0, 80)
         sbDdayValueScale.progress = (current.safeDdayValueScale - 70).coerceIn(0, 80)
+        swCalTodo.isChecked = current.showCalTodo
+        swCalMil.isChecked = current.showCalMil
+        swCalDays.isChecked = current.showCalDays
+        swCalDiary.isChecked = current.showCalDiary
+    }
+
+    private fun setupCalLayers() {
+        calLayersBox.visibility = if (isTodoCal) View.VISIBLE else View.GONE
     }
 
     private fun setupDdayPicker() {
@@ -168,7 +190,11 @@ class WidgetConfigActivity : AppCompatActivity() {
             opacity = sbOpacity.progress.coerceIn(0, 100),
             fontScale = (sbFontScale.progress + 70).coerceIn(70, 140),
             ddayTitleScale = (sbDdayTitleScale.progress + 70).coerceIn(70, 150),
-            ddayValueScale = (sbDdayValueScale.progress + 70).coerceIn(70, 150)
+            ddayValueScale = (sbDdayValueScale.progress + 70).coerceIn(70, 150),
+            showCalTodo = swCalTodo.isChecked,
+            showCalMil = swCalMil.isChecked,
+            showCalDays = swCalDays.isChecked,
+            showCalDiary = swCalDiary.isChecked
         )
     }
 

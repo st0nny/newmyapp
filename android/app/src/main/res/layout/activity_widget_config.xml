@@ -223,6 +223,65 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/cal_layers_box"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="#FFFFFF"
+            android:orientation="vertical"
+            android:padding="18dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="표시할 항목"
+                android:textColor="#191F28"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <Switch
+                android:id="@+id/sw_cal_todo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:checked="true"
+                android:text="todo"
+                android:textColor="#191F28"
+                android:textSize="15sp" />
+
+            <Switch
+                android:id="@+id/sw_cal_mil"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:checked="true"
+                android:text="military"
+                android:textColor="#191F28"
+                android:textSize="15sp" />
+
+            <Switch
+                android:id="@+id/sw_cal_days"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:checked="true"
+                android:text="days"
+                android:textColor="#191F28"
+                android:textSize="15sp" />
+
+            <Switch
+                android:id="@+id/sw_cal_diary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:checked="true"
+                android:text="diary"
+                android:textColor="#191F28"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/dday_font_box"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

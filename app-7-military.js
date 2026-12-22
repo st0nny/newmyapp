@@ -1,135 +1,39 @@
-/* === V5: Todo Range Calendar === */
-function todoRangeCalendar(evSingle,rngList,onDay){
- var c=cur.todo,y=c.y,m=c.m,first=new Date(y,m,1).getDay(),dim=new Date(y,m+1,0).getDate(),t=today(),f=document.createDocumentFragment();
- var go=function(d){var n=new Date(y,m+d,1);c.y=n.getFullYear();c.m=n.getMonth();sel.todo=null;render();};
- var dnSvg='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
- var clEl=$("button",{type:"button",class:"cl cl-btn",on:{click:function(){push({t:"ym",key:"todo"});}}},$("span",{textContent:y+"년 "+(m+1)+"월"}),$("span",{style:"display:inline-flex",innerHTML:dnSvg}));
- f.appendChild($("div",{class:"cn"},clEl,
-  $("div",{class:"row",style:"gap:6px;flex-wrap:nowrap"},
-   $("button",{class:"cb tdy",textContent:"오늘",on:{click:function(){var n=new Date();c.y=n.getFullYear();c.m=n.getMonth();sel.todo=today();render();}}}),
-   $("button",{class:"cb",textContent:"‹",on:{click:function(){go(-1);}}}),$("button",{class:"cb",textContent:"›",on:{click:function(){go(1);}}}))));
- var wrap=$("div",{class:"cal-todo-wrap"});
- var dwh=$("div",{class:"cal-dwh"});
- "일월화수목금토".split("").forEach(function(d,i){dwh.appendChild($("div",{class:"dw"+(i===0?" su":i===6?" sa":""),textContent:d}));});
- wrap.appendChild(dwh);
- var wksWrap=$("div",{class:"cal-wks"});
- var MAX_ROWS=8;
- var totalCells=first+dim,numWeeks=Math.ceil(totalCells/7);
- for(var wk=0;wk<numWeeks;wk++){
-  var wkDates=[];
-  for(var col=0;col<7;col++){
-   var dn=wk*7+col-first+1;
-   wkDates.push(dn>=1&&dn<=dim?ymd(y,m,dn):null);
-  }
-  var wStart=wkDates.filter(Boolean)[0],wEnd=wkDates.filter(Boolean).slice(-1)[0];
-  var wkEl=$("div",{class:"cal-wk"});
-  var rawSpans=[];
-  if(wStart&&wEnd){
-   rngList.forEach(function(x){
-    if(x.end<wStart||x.due>wEnd)return;
-    var sCol=-1,eCol=-1;
-    for(var i=0;i<7;i++){
-     if(!wkDates[i])continue;
-     if(wkDates[i]>=x.due&&wkDates[i]<=x.end){
-      if(sCol<0)sCol=i;
-      eCol=i;
-     }
-    }
-    if(sCol<0)return;
-    rawSpans.push({x:x,sCol:sCol,eCol:eCol,isStart:wkDates[sCol]===x.due,isEnd:wkDates[eCol]===x.end});
-   });
-  }
-  rawSpans.sort(function(a,b){
-   return cmpTodoCal(a.x,b.x,wkDates[a.sCol]||wStart)||(a.sCol-b.sCol)||((b.eCol-b.sCol)-(a.eCol-a.sCol))||a.x.due.localeCompare(b.x.due);
-  });
-
-  /* Layer 1: Full-height day background & click targets */
-  var bgRow=$("div",{class:"cal-wk-bg"});
-  /* Layer 2: In-flow foreground (Band 1: dates, Band 2: unified span + single pills grid) */
-  var fgWrap=$("div",{class:"cal-wk-fg"});
-  var numRow=$("div",{class:"cal-wk-nums"});
-  var itemsGrid=$("div",{class:"cal-wk-items"});
-  var occ=[{},{},{},{},{},{},{}],hiddenSpanCnt=[0,0,0,0,0,0,0];
-
-  for(var hCol=0;hCol<7;hCol++){
-   var hk=wkDates[hCol];
-   if(!hk)continue;
-   var hNm=typeof holidayName==="function"?holidayName(hk):"";
-   if(hNm){
-    occ[hCol][0]=1;
-    var hEl=$("div",{class:"pill hol"},$("span",{textContent:hNm}));
-    hEl.style.gridColumn=String(hCol+1);
-    hEl.style.gridRow="1";
-    itemsGrid.appendChild(hEl);
-   }
-  }
-
-  rawSpans.forEach(function(sp){
-   var lane=0;
-   while(true){
-    var free=true;
-    for(var cIdx=sp.sCol;cIdx<=sp.eCol;cIdx++){
-     if(occ[cIdx][lane]){free=false;break;}
-    }
-    if(free)break;
-    lane++;
-   }
-   for(var cIdx2=sp.sCol;cIdx2<=sp.eCol;cIdx2++)occ[cIdx2][lane]=1;
-   sp.lane=lane;
-   if(lane<MAX_ROWS){
-    var p=pillOf(sp.x,"span"+(sp.isStart?" sp-l":"")+(sp.isEnd?" sp-r":""));
-    p.style.gridColumn=(sp.sCol+1)+" / span "+(sp.eCol-sp.sCol+1);
-    p.style.gridRow=String(sp.lane+1);
-    itemsGrid.appendChild(p);
-   }else{
-    for(var cIdx3=sp.sCol;cIdx3<=sp.eCol;cIdx3++)hiddenSpanCnt[cIdx3]++;
-   }
-  });
-
-  for(var col2=0;col2<7;col2++)(function(col2){
-   var k=wkDates[col2];
-   if(!k){
-    bgRow.appendChild($("div"));
-    numRow.appendChild($("div"));
-    return;
-   }
-   bgRow.appendChild($("div",{class:"day-bg"+(sel.todo===k?" sel":""),on:{click:function(){sel.todo=k;onDay(k);}}}));
-   var dNum=+k.slice(8),holNm=typeof holidayName==="function"?holidayName(k):"";
-   numRow.appendChild($("div",{class:"cal-wk-num"+(k===t?" td":"")+(holNm?" hol":"")+(col2===0?" su":col2===6?" sa":"")},
-    $("span",{class:"n",textContent:String(dNum)})));
-   var l=evSingle[k]||[],nextRow=0,shownSingle=0;
-   for(var si=0;si<l.length;si++){
-    while(nextRow<MAX_ROWS&&occ[col2][nextRow])nextRow++;
-    if(nextRow>=MAX_ROWS)break;
-    occ[col2][nextRow]=1;
-    var spEl=pillOf(l[si]);
-    spEl.style.gridColumn=String(col2+1);
-    spEl.style.gridRow=String(nextRow+1);
-    itemsGrid.appendChild(spEl);
-    shownSingle++;
-    nextRow++;
-   }
-   var extra=(l.length-shownSingle)+hiddenSpanCnt[col2];
-   if(extra>0){
-    var mEl=$("div",{class:"more",textContent:"+"+extra});
-    mEl.style.gridColumn=String(col2+1);
-    mEl.style.gridRow=String(MAX_ROWS+1);
-    itemsGrid.appendChild(mEl);
-   }
-  })(col2);
-
-  fgWrap.appendChild(numRow);
-  fgWrap.appendChild(itemsGrid);
-  wkEl.appendChild(bgRow);
-  wkEl.appendChild(fgWrap);
-  wksWrap.appendChild(wkEl);
+function milCalEventsInRange(startDs,endDs){
+ var cfg=getMilCfg(),out=[];
+ var pushPt=function(id,date,title,sub){
+  if(!date||date<startDs||date>endDs)return;
+  out.push({id:id,kind:"mil_cal",_layer:"mil",text:title,sub:sub||"",due:date,end:"",color:"#059669",order:10,created:0});
+ };
+ if(cfg.enlist)pushPt("mil_enlist",cfg.enlist,"입대",cfg.branch||"");
+ if(cfg.ranks){
+  if(cfg.ranks.pfc)pushPt("mil_pfc",cfg.ranks.pfc,"일병 진급",cfg.branch||"");
+  if(cfg.ranks.cpl)pushPt("mil_cpl",cfg.ranks.cpl,"상병 진급",cfg.branch||"");
+  if(cfg.ranks.sgt)pushPt("mil_sgt",cfg.ranks.sgt,"병장 진급",cfg.branch||"");
  }
- wrap.appendChild(wksWrap);
- f.appendChild(wrap);
- return f;
+ if(cfg.discharge)pushPt("mil_dis",cfg.discharge,"전역",cfg.branch||"");
+ itemsOf("mil_vac").map(normMilVac).forEach(function(v){
+  if(!v||v.vacRole!=="use"||!v.date)return;
+  var endD=calcMilReturnDate(v.date,v.days)||v.date;
+  if(endD<startDs||v.date>endDs)return;
+  var ttl=v.title||(v.useState==="planned"?"휴가 계획":"휴가");
+  var stTxt=v.useState==="planned"?"계획":(v.useState==="scheduled"?"예정":"사용");
+  out.push({
+   id:"milv_"+v.id,
+   vacId:v.id,
+   kind:"mil_cal",
+   _layer:"mil",
+   text:ttl,
+   sub:v.days+"일 · "+stTxt,
+   due:v.date,
+   end:endD>v.date?endD:"",
+   color:v.useState==="planned"?"#14b8a6":"#10b981",
+   order:20,
+   created:v.created||0
+  });
+ });
+ return out;
 }
 
-/* === V7: Military Service (Overnight Routine, 2-Cell Home Widget, Advanced Vacation Planner) === */
 var MIL_BRANCHES={"육군 (18개월)":18,"해병대 (18개월)":18,"해군 (20개월)":20,"공군 (21개월)":21,"사회복무 (21개월)":21,"직접입력":0};
 function defaultMilCfg(){
  return {
@@ -162,7 +66,7 @@ function defaultMilCfg(){
  };
 }
 function getMilCfg(){
- var c=items.filter(function(x){return x.id==="mil_cfg"||x.kind==="mil_cfg";})[0];
+ var c=itemById("mil_cfg")||itemsOf("mil_cfg")[0];
  if(!c)return defaultMilCfg();
  if(!Array.isArray(c.schedules)||!c.schedules.length)c.schedules=defaultMilCfg().schedules;
  if(!Array.isArray(c.milDays))c.milDays=[];
@@ -284,7 +188,6 @@ function currentSchedState(sched,forceMode){
  var list=effectiveSchedSlots(sched,isHol);
  var n=new Date(),nowSec=n.getHours()*3600+n.getMinutes()*60+n.getSeconds();
  var curSlot=null,nextSlot=null,prog=0,remMin=0;
- /* On holidays, holiday overrides take priority over weekday baseline */
  var hit=null;
  if(isHol){
   hit=matchSlotAtSec(list.filter(function(s){return s._kind==="hl";}),nowSec)
@@ -293,7 +196,6 @@ function currentSchedState(sched,forceMode){
   hit=matchSlotAtSec(list,nowSec);
  }
  if(hit){curSlot=hit.cur;prog=hit.prog;remMin=hit.remMin;}
- /* Find next upcoming slot (wrapping across midnight) */
  var bestDelta=86401;
  for(var j=0;j<list.length;j++){
   var s2=list[j];
@@ -332,14 +234,13 @@ function milNotifyCheck(now,seen){
    var at=due-am*60000;
    var k="mil|"+sched.id+"|"+sl.id+"|"+d+"|"+sl.start+"|"+am;
    if(now>=at&&now-at<=300000&&!seen[k]){
-    seen[k]=1;
+    seen[k]=now;
     fire({text:"["+sched.name+"] "+sl.title,memo:(am===0?"지금 시작해요":am+"분 전 알림")+" · "+sl.start+"~"+sl.end});
    }
   });
  });
 }
 
-/* === V8: Vacation Data Normalization, Return Date & Ledger Engine === */
 function r1(n){return Math.round((+n||0)*10)/10;}
 function calcMilReturnDate(startDate,totalDays){
  var d=r1(totalDays);
@@ -385,7 +286,7 @@ function normMilVac(x){
  });
 }
 function calcMilVacStats(excludeUseId){
- var raw=items.filter(function(x){return x.kind==="mil_vac";}).map(normMilVac);
+ var raw=itemsOf("mil_vac").map(normMilVac);
  var grants=raw.filter(function(x){return x.vacRole==="grant";}).sort(function(a,b){return (a.date||"").localeCompare(b.date||"")||(a.created||0)-(b.created||0);});
  var uses=raw.filter(function(x){return x.vacRole==="use";}).sort(function(a,b){return (a.date||"").localeCompare(b.date||"")||(b.created||0)-(a.created||0);});
  var gMap={};
@@ -449,7 +350,6 @@ function calcMilOutingPace(cfg,st,tripDays){
  if(!cfg.discharge||cfg.discharge<=t)return null;
  var leftDays=Math.max(1,diffDaysStr(t,cfg.discharge));
  var remMonths=Math.max(0.5,leftDays/30.4375);
- /* Distinct future months until discharge */
  var allMonths=[],usedMonths={};
  var sy=+t.slice(0,4),sm=+t.slice(5,7)-1,ey=+cfg.discharge.slice(0,4),em=+cfg.discharge.slice(5,7)-1;
  var cy=sy,cm=sm;
@@ -496,7 +396,6 @@ function calcMilOutingPace(cfg,st,tripDays){
  };
 }
 
-/* === V8: Home Unified '나의 군복무' Single-Card 2-Cell Widget === */
 function homeMilitaryWidget(){
  var cfg=getMilCfg(),met=milMetrics(cfg),pin=getPinnedSched();
  if(!met&&!pin)return null;
@@ -566,7 +465,7 @@ function militaryView(v){
  if(!met){
   v.appendChild($("div",{class:"mil-hero"},
    $("div",{style:"font-size:16px;font-weight:800;margin-bottom:6px",textContent:"군 복무 정보를 설정해 주세요"}),
-   $("div",{class:"s",style:"margin-bottom:12px",textContent:"입대일과 전역일을 입력하면 실시간 복무율(%)과 진급·전역 디데이가 자동으로 계산돼요."}),
+   $("div",{class:"s",style:"margin-bottom:12px",textContent:"입대일과 전역일을 입력하면 실시간 복무율과 진급·전역 디데이가 자동으로 계산돼요."}),
    btn("복무 정보 입력하기",function(){if(typeof openServiceSettings==="function")openServiceSettings();},"btn")
   ));
  }else{
@@ -594,7 +493,7 @@ function militaryView(v){
   var nextD=met.nextRank?diffDaysStr(today(),met.nextRank.d):null;
   v.appendChild($("div",{class:"mil-grid2"},
    $("div",{class:"mil-stat",style:"cursor:pointer",on:{click:function(){if(typeof openServiceSettings==="function")openServiceSettings();}}},
-    $("div",{class:"ms-l",textContent:met.nextRank?"다음 진급 ("+met.nextRank.n+")":"복무 상태"}),
+    $("div",{class:"ms-l",textContent:met.nextRank?"다음 진급 · "+met.nextRank.n:"복무 상태"}),
     $("div",{class:"ms-v",style:"color:#10b981",textContent:nextD!=null?(nextD===0?"D-Day":"D-"+nextD):"만기 전역"}),
     $("div",{class:"ms-s",textContent:met.nextRank?fmt(met.nextRank.d):fmt(cfg.discharge)})
    ),
@@ -620,12 +519,12 @@ function militaryView(v){
   var st=currentSchedState(pin,"auto");
   v.appendChild($("div",{class:"mil-now",style:"cursor:pointer",on:{click:function(){milTab="일과";milSelSched=pin.id;render();}}},
    $("div",{class:"mil-now-top"},
-    $("div",{style:"font-size:13px;font-weight:800;color:var(--sub)",textContent:"📌 고정 일과 · "+pin.name+" ("+(st.isHol?"휴일":"평일")+")"}),
+    $("div",{style:"font-size:13px;font-weight:800;color:var(--sub)",textContent:"📌 고정 일과 · "+pin.name+" · "+(st.isHol?"휴일":"평일")}),
     $("span",{class:"hcard-more",textContent:"일과 보기 ›"})
    ),
-   $("div",{class:"mil-now-t",textContent:st.cur?st.cur.title+" ("+st.cur.start+"~"+st.cur.end+")":"현재 진행 중인 일과 없음"}),
+   $("div",{class:"mil-now-t",textContent:st.cur?st.cur.title+" · "+st.cur.start+"~"+st.cur.end:"현재 진행 중인 일과 없음"}),
    $("div",{class:"mil-now-bar"},$("i",{style:"width:"+(st.cur?st.prog.toFixed(1):0)+"%"+(st.cur&&st.cur.color?";background:"+st.cur.color:"")})),
-   $("div",{class:"s",textContent:st.cur?st.remMin+"분 남음"+(st.next?" · 다음: "+st.next.title+" ("+st.next.start+")":""):(st.next?"다음 일과: "+st.next.title+" ("+st.next.start+")":"오늘 일과 종료")})
+   $("div",{class:"s",textContent:st.cur?st.remMin+"분 남음"+(st.next?" · 다음: "+st.next.title+" "+st.next.start:""):(st.next?"다음 일과: "+st.next.title+" "+st.next.start:"오늘 일과 종료")})
   ));
  }
  v.appendChild($("div",{class:"hwid-hd",style:"margin-top:6px"},
@@ -738,9 +637,9 @@ function milVacView(v){
       mainLine=base+"일씩";
      }else if(rem>mCnt/2){
       var hi=base+1,loCnt=mCnt-rem;
-      mainLine=hi+"일씩 ("+(loCnt===1?"한 번은 ":loCnt+"번은 ")+base+"일)";
+      mainLine=hi+"일씩 · "+(loCnt===1?"한 번은 ":loCnt+"번은 ")+base+"일";
      }else{
-      mainLine=base+"일씩 ("+(rem===1?"한 번은 ":rem+"번은 ")+(base+1)+"일)";
+      mainLine=base+"일씩 · "+(rem===1?"한 번은 ":rem+"번은 ")+(base+1)+"일";
      }
      if(frac>0)mainLine+=" + "+frac+"일";
     }else if(totalInt>0){
@@ -749,7 +648,7 @@ function milVacView(v){
      mainLine="총 "+st.unplannedDays+"일";
     }
     paceCard.appendChild($("div",{class:"mil-pace-hi",textContent:mainLine}));
-    paceCard.appendChild($("div",{class:"mil-pace-sub",textContent:mCnt+"개월 · 총 "+st.unplannedDays+"일 (받은 "+st.recRem+" + 받을 "+st.expRem+")"}));
+    paceCard.appendChild($("div",{class:"mil-pace-sub",textContent:mCnt+"개월 · 총 "+st.unplannedDays+"일 · 받은 "+st.recRem+" + 받을 "+st.expRem}));
    }
   }
   v.appendChild(paceCard);
@@ -789,7 +688,7 @@ function milVacView(v){
     $("button",{type:"button",class:"mil-vchk"+(isRec?" on":""),title:isRec?"받은 휴가 해제":"받은 휴가로 확정",textContent:isRec?"✓":"",on:{click:function(ev){
      ev.stopPropagation();
      var nextState=isRec?(g.origGrantState||"expected"):"received";
-     var raw=items.filter(function(r){return r.id===g.id;})[0]||g;
+     var raw=itemById(g.id)||g;
      save(Object.assign({},raw,{vacRole:"grant",grantState:nextState,origGrantState:g.origGrantState||(isPos?"possible":"expected"),mode:nextState==="received"?"earn":"plan_earn"}));
      toast(nextState==="received"?"받은 휴가로 확정했어요":(nextState==="possible"?"받을 수 있는 휴가로 변경했어요":"받을 휴가로 변경했어요"));
     }}}),
@@ -809,7 +708,6 @@ function milVacView(v){
   return;
  }
 
- /* Tab 3: 사용계획 */
  v.appendChild($("div",{class:"mil-vac-act"},
   $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"사용계획 "+st.uses.length+"건"}),
   btn("+ 휴가 소진",function(){push({t:"form",k:"milvac",id:null,vacRole:"use"});},"btn")
@@ -855,7 +753,7 @@ function milVacView(v){
    $("button",{type:"button",class:"mil-vchk"+chkCls,title:"상태 전환",textContent:chkTxt,on:{click:function(ev){
     ev.stopPropagation();
     var nextState=stt==="planned"?"scheduled":stt==="scheduled"?"used":"planned";
-    var raw=items.filter(function(r){return r.id===u.id;})[0]||u;
+    var raw=itemById(u.id)||u;
     save(Object.assign({},raw,{vacRole:"use",useState:nextState,mode:nextState==="planned"?"plan_use":"use"}));
     toast(nextState==="scheduled"?"예정된 휴가로 변경했어요":nextState==="used"?"사용한 휴가로 변경했어요":"계획중인 휴가로 변경했어요");
    }}}),
@@ -893,7 +791,7 @@ function milSchedView(v,cfg){
  var clkEl=$("div",{class:"mil-now-clk",textContent:st.clock});
  var titleEl=$("div",{class:"mil-now-t",textContent:st.cur?st.cur.title:"현재 진행 중인 일과 없음"});
  var barIn=$("i",{style:"width:"+(st.cur?st.prog.toFixed(1):0)+"%"+(st.cur&&st.cur.color?";background:"+st.cur.color:"")});
- var subEl=$("div",{class:"s",textContent:st.cur?(st.cur.start+" ~ "+st.cur.end+(isSlotOvernight(st.cur)?" (익일)":"")+" · "+st.remMin+"분 남음"+(st.next?" · 다음: "+st.next.title+" ("+st.next.start+")":"")):(st.next?"다음 일과: "+st.next.title+" ("+st.next.start+")":"오늘 일과가 모두 끝났어요")});
+ var subEl=$("div",{class:"s",textContent:st.cur?(st.cur.start+" ~ "+st.cur.end+(isSlotOvernight(st.cur)?" · 익일":"")+" · "+st.remMin+"분 남음"+(st.next?" · 다음: "+st.next.title+" "+st.next.start:"")):(st.next?"다음 일과: "+st.next.title+" "+st.next.start:"오늘 일과가 모두 끝났어요")});
  v.appendChild($("div",{class:"mil-now"},
   $("div",{class:"mil-now-top"},
    $("span",{style:"font-size:11.5px;font-weight:800;color:var(--sub)",textContent:"📌 "+(st.isHol?"주말·휴일":"평일")}),
@@ -902,13 +800,10 @@ function milSchedView(v,cfg){
   titleEl,$("div",{class:"mil-now-bar"},barIn),subEl
  ));
 
-
-
  var wkList=(curS.weekday||[]).slice().sort(function(a,b){return (a.start||"").localeCompare(b.start||"");});
  var hlList=(curS.holiday||[]).slice().sort(function(a,b){return (a.start||"").localeCompare(b.start||"");});
  var allSlots=wkList.concat(hlList);
 
- /* First block starts from earliest 00:00+ slot */
  var originH=allSlots.length?Math.floor(Math.min.apply(null,allSlots.map(function(sl){return hmToMin(sl.start);}))/60):6;
  var originMin=originH*60;
  var mapSlotRange=function(sl){
@@ -960,7 +855,7 @@ function milSchedView(v,cfg){
   var hPx=Math.max(24,(clampedEnd-rg.sMin)*(pxPerHr/60)-2);
   var isNow=!!(st.cur&&st.cur.id===sl.id&&st.cur._kind===kind);
   var als=slotAlertsOf(sl);
-  var tmTxt=sl.start+"~"+sl.end+(rg.ov?" (익일)":"")+(als.length?" · 🔔"+fmtSlotAlerts(als):"");
+  var tmTxt=sl.start+"~"+sl.end+(rg.ov?" · 익일":"")+(als.length?" · 🔔"+fmtSlotAlerts(als):"");
   var bSty="top:"+top+"px;height:"+hPx+"px";
   if(sl.color){
    var sc0=sl.color;
@@ -1019,79 +914,12 @@ function milSchedView(v,cfg){
    titleEl.textContent=s2.cur?s2.cur.title:"현재 진행 중인 일과 없음";
    barIn.style.width=(s2.cur?s2.prog.toFixed(1):0)+"%";
    barIn.style.background=(s2.cur&&s2.cur.color)?s2.cur.color:"";
-   subEl.textContent=s2.cur?(s2.cur.start+" ~ "+s2.cur.end+(isSlotOvernight(s2.cur)?" (익일)":"")+" · "+s2.remMin+"분 남음"+(s2.next?" · 다음: "+s2.next.title+" ("+s2.next.start+")":"")):(s2.next?"다음 일과: "+s2.next.title+" ("+s2.next.start+")":"오늘 일과가 모두 끝났어요");
+   subEl.textContent=s2.cur?(s2.cur.start+" ~ "+s2.cur.end+(isSlotOvernight(s2.cur)?" · 익일":"")+" · "+s2.remMin+"분 남음"+(s2.next?" · 다음: "+s2.next.title+" "+s2.next.start:"")):(s2.next?"다음 일과: "+s2.next.title+" "+s2.next.start:"오늘 일과가 모두 끝났어요");
    updateNowLine();
   }
  },1000);
 }
 
-function attachListDragReorder(box,rowSel,onDone){
- var dragEl=null,timer=null,sx=0,sy=0,active=false,changed=false,sheetEl0=null,prevOv="";
- var lockScroll=function(on){
-  if(typeof _todoDragging!=="undefined")_todoDragging=!!on;
-  if(on){
-   sheetEl0=box.closest?box.closest(".sheet"):null;
-   if(sheetEl0){prevOv=sheetEl0.style.overflow;sheetEl0.style.overflow="hidden";}
-  }else if(sheetEl0){
-   sheetEl0.style.overflow=prevOv;sheetEl0=null;prevOv="";
-  }
- };
- var finish=function(){
-  if(timer){clearTimeout(timer);timer=null;}
-  if(!active){dragEl=null;return;}
-  active=false;
-  lockScroll(false);
-  if(dragEl)dragEl.classList.remove("dragging");
-  dragEl=null;
-  _blockClickUntil=Date.now()+280;
-  if(window.__phNative&&__phNative.haptic)__phNative.haptic("drop");
-  if(changed){
-   var ids=Array.prototype.slice.call(box.querySelectorAll(rowSel)).map(function(el0){return el0.getAttribute("data-id");});
-   onDone(ids);
-  }
- };
- box.addEventListener("touchmove",function(e){if(active)e.preventDefault();},{passive:false});
- Array.prototype.slice.call(box.querySelectorAll(rowSel)).forEach(function(row){
-  row.addEventListener("pointerdown",function(e){
-   if(e.button&&e.button!==0)return;
-   if(e.target.closest&&e.target.closest("button,input,select,textarea"))return;
-   sx=e.clientX;sy=e.clientY;changed=false;dragEl=row;
-   timer=setTimeout(function(){
-    if(!dragEl)return;
-    active=true;
-    lockScroll(true);
-    dragEl.classList.add("dragging");
-    if(window.__phNative&&__phNative.haptic)__phNative.haptic("start");
-    else if(navigator.vibrate)try{navigator.vibrate(25);}catch(z){}
-    try{dragEl.setPointerCapture(e.pointerId);}catch(z){}
-   },320);
-  });
-  row.addEventListener("pointermove",function(e){
-   if(!dragEl)return;
-   if(!active){
-    if(Math.hypot(e.clientX-sx,e.clientY-sy)>10){clearTimeout(timer);timer=null;dragEl=null;}
-    return;
-   }
-   e.preventDefault();
-   var rows=Array.prototype.slice.call(box.querySelectorAll(rowSel));
-   for(var i=0;i<rows.length;i++){
-    var r=rows[i];
-    if(r===dragEl)continue;
-    var rc=r.getBoundingClientRect();
-    if(e.clientY>=rc.top&&e.clientY<=rc.bottom){
-     var iD=rows.indexOf(dragEl),iR=i;
-     if(iD<iR)box.insertBefore(dragEl,r.nextSibling);
-     else box.insertBefore(dragEl,r);
-     changed=true;
-     if(window.__phNative&&__phNative.haptic)__phNative.haptic("move");
-     break;
-    }
-   }
-  });
-  row.addEventListener("pointerup",finish);
-  row.addEventListener("pointercancel",finish);
- });
-}
 function milSchedActSheet(m){
  var cfg=getMilCfg(),sc=cfg.schedules.filter(function(s){return s.id===m.schedId;})[0];
  if(!sc)return $("div");
@@ -1102,7 +930,7 @@ function milSchedActSheet(m){
    var cloneSlots=function(arr){return (arr||[]).map(function(sl){return Object.assign({},sl,{id:nid()});});};
    var copy={id:nid(),name:sc.name+" 복사본",pinned:false,weekday:cloneSlots(sc.weekday),holiday:cloneSlots(sc.holiday)};
    cfg.schedules.push(copy);
-   saveMilCfg(cfg);stack.pop();toast("복제했어요");render();
+   stack.pop();saveMilCfg(cfg);toast("복제했어요");
   })
  ];
  if(cfg.schedules.length>1){
@@ -1110,7 +938,7 @@ function milSchedActSheet(m){
    askConfirm("'"+sc.name+"' 삭제할까요?",function(){
     cfg.schedules=cfg.schedules.filter(function(s){return s.id!==sc.id;});
     if(!cfg.schedules.some(function(s){return s.pinned;}))cfg.schedules[0].pinned=true;
-    milSelSched=cfg.schedules[0].id;saveMilCfg(cfg);stack.pop();render();
+    milSelSched=cfg.schedules[0].id;stack.pop();saveMilCfg(cfg);
    });
   }));
  }
@@ -1126,7 +954,7 @@ function milSchedMenuSheet(){
   var isOn=sc.id===pin.id;
   listBox.appendChild($("div",{class:"mil-type-row drag-row"+(isOn?" on":""),"data-id":sc.id,on:{click:function(){
    cfg.schedules.forEach(function(s){s.pinned=(s.id===sc.id);});
-   milSelSched=sc.id;saveMilCfg(cfg);stack.pop();toast("'"+sc.name+"' 적용");render();
+   milSelSched=sc.id;stack.pop();saveMilCfg(cfg);toast("'"+sc.name+"' 적용");
   }}},
    $("div",{style:"flex:1;min-width:0"},
     $("div",{style:"font-weight:800;font-size:14.5px",textContent:(isOn?"📌 ":"")+sc.name}),
@@ -1168,7 +996,7 @@ function milSettingsView(v,cfg){
   ev.preventDefault();
   cfg.branch=br.value;cfg.enlist=en.value;cfg.discharge=ds.value;
   cfg.ranks={pfc:r1.value,cpl:r2.value,sgt:r3.value};
-  saveMilCfg(cfg);toast("복무 정보를 저장했어요");cfgOpen=false;milTab="홈";render();
+  cfgOpen=false;milTab="홈";saveMilCfg(cfg);toast("복무 정보를 저장했어요");
  }}},
   $("h3",{textContent:"군 복무 기본 설정"}),
   fld("군별",br),
@@ -1193,7 +1021,6 @@ function milVacForm(x,m){
  var date=$("input",{type:"date",value:e.date||today()});
  var memo=$("input",{placeholder:"메모",value:e.memo||""});
 
- /* Monthly repeat fields (new grant only) */
  var repOn=false;
  var defEndYm=(cfg.discharge&&cfg.discharge.slice(0,7)>=today().slice(0,7))?cfg.discharge.slice(0,7):addDaysStr(today(),180).slice(0,7);
  var repStart=$("input",{type:"month",value:today().slice(0,7)});
@@ -1201,7 +1028,6 @@ function milVacForm(x,m){
  var repDay=$("input",{type:"number",min:"1",max:"28",value:"1",style:"width:68px;flex:none"});
  var repPrev=$("div",{class:"s",style:"color:var(--ac);font-weight:700"});
 
- /* Combination state for 'use' role */
  var stEx=calcMilVacStats(e.id||null);
  var allocMap={};
  (e.allocs||[]).forEach(function(a){allocMap[a.grantId]=r1(a.days);});
@@ -1282,7 +1108,6 @@ function milVacForm(x,m){
    dynWrap.appendChild(fld("계획 이름",clr(title)));
    dynWrap.appendChild(fld("출발일",date));
 
-   /* Grant Combination Picker */
    var comboSumEl=$("div",{style:"font-size:11.5px;font-weight:800;color:var(--ac);margin-top:2px"});
    var comboList=$("div",{class:"mil-combo-list"});
    var availGrants=stEx.grants.filter(function(g){return g._rem>0||(allocMap[g.id]>0);});
@@ -1417,7 +1242,7 @@ function milSlotSheet(m){
  var updOv=function(){
   if(st.value&&en.value&&hmToMin(en.value)<hmToMin(st.value)){
    var dur=hmToMin(en.value)+1440-hmToMin(st.value);
-   ovHint.textContent="🌙 자정 경유 일과 · 익일 "+en.value+"까지 ("+Math.floor(dur/60)+"시간"+(dur%60?(" "+(dur%60)+"분"):"")+")";
+   ovHint.textContent="🌙 자정 경유 일과 · 익일 "+en.value+"까지 · "+Math.floor(dur/60)+"시간"+(dur%60?(" "+(dur%60)+"분"):"");
   }else ovHint.textContent="";
  };
  st.addEventListener("input",updOv);en.addEventListener("input",updOv);updOv();
@@ -1474,7 +1299,7 @@ function milSlotSheet(m){
   var obj={id:sl.id||nid(),title:title.value.trim(),start:st.value,end:en.value,color:slotColor||"",alerts:selAlerts.slice(),alertMin:selAlerts.length?selAlerts[0]:null};
   var idx=list.findIndex(function(r){return r.id===obj.id;});
   if(idx>=0)list[idx]=obj;else list.push(obj);
-  saveMilCfg(cfg);stack.pop();render();
+  stack.pop();saveMilCfg(cfg);
  }}},
   hdr("취소","일과 "+(sl.id?"수정":"추가"),"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   dtRow,
@@ -1487,14 +1312,14 @@ function milSlotSheet(m){
   alBox,
   sl.id?$("div",{class:"fbx"},btn("이 일과 삭제",function(){
    sc[origType]=(sc[origType]||[]).filter(function(r){return r.id!==sl.id;});
-   saveMilCfg(cfg);stack.pop();render();
+   stack.pop();saveMilCfg(cfg);
   },"ghost red")):null
  );
  return form;
 }
 function milTypeSheet(m){
  var cfg=getMilCfg(),ex=m.schedId?cfg.schedules.filter(function(s){return s.id===m.schedId;})[0]:null;
- var nm=$("input",{placeholder:"일과 타입 이름 (예: 평시, 훈련, 파견, 당직)",required:true,value:ex?ex.name:""});
+ var nm=$("input",{placeholder:"일과 타입 이름",required:true,value:ex?ex.name:""});
  var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   if(ex){ex.name=nm.value.trim();}
@@ -1503,7 +1328,7 @@ function milTypeSheet(m){
    cfg.schedules.forEach(function(s){s.pinned=false;});
    cfg.schedules.push(ns);milSelSched=ns.id;
   }
-  saveMilCfg(cfg);stack.pop();render();
+  stack.pop();saveMilCfg(cfg);
  }}},
   hdr("취소",ex?"일과 타입 이름 변경":"새 일과 타입 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fld("타입 이름",clr(nm))
@@ -1512,26 +1337,25 @@ function milTypeSheet(m){
 }
 function milDaySheet(m){
  var cfg=getMilCfg(),ex=m.item||null;
- var t=$("input",{placeholder:"디데이 이름 (예: 정기휴가, 유격훈련)",required:true,value:ex?ex.title:""});
+ var t=$("input",{placeholder:"디데이 이름",required:true,value:ex?ex.title:""});
  var d=$("input",{type:"date",required:true,value:ex?ex.date:today()});
  var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   var obj={id:ex?ex.id:nid(),title:t.value.trim(),date:d.value};
   var idx=cfg.milDays.findIndex(function(r){return r.id===obj.id;});
   if(idx>=0)cfg.milDays[idx]=obj;else cfg.milDays.push(obj);
-  saveMilCfg(cfg);stack.pop();render();
+  stack.pop();saveMilCfg(cfg);
  }}},
   hdr("취소",ex?"군 디데이 수정":"군 디데이 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fld("이름",clr(t)),fld("날짜",d),
   ex?$("div",{class:"fbx"},btn("삭제하기",function(){
    cfg.milDays=cfg.milDays.filter(function(r){return r.id!==ex.id;});
-   saveMilCfg(cfg);stack.pop();render();
+   stack.pop();saveMilCfg(cfg);
   },"ghost red")):null
  );
  return form;
 }
 
-/* === Military Plan Tab (휴가 계획 / 군 적금 / 전역 계획) === */
 var milPlanTab="휴가 계획",milPlanOpenVac={},milPlanShowUsedVac=false;
 var MIL_SAVINGS_PRESETS=[
  {
@@ -1609,7 +1433,7 @@ function defaultMilPlan(){
  return {id:"mil_plan",kind:"mil_plan",welfare:[],savings:[],vacPlans:{},preTasks:[],postList:[],created:Date.now()};
 }
 function getMilPlan(){
- var p=items.filter(function(x){return x.id==="mil_plan"||x.kind==="mil_plan";})[0];
+ var p=itemById("mil_plan")||itemsOf("mil_plan")[0];
  if(!p)return defaultMilPlan();
  if(!Array.isArray(p.welfare))p.welfare=[];
  if(!Array.isArray(p.savings))p.savings=[];
@@ -1777,7 +1601,6 @@ function milPlanView(v,cfg){
      };
      memoTa.addEventListener("blur",saveNote);
 
-     /* 1. 할일 입력창 */
      var addInp=$("input",{class:"mp-add-inp",placeholder:"할 일 입력"});
      var addDueInp=$("input",{class:"mp-due-inp",placeholder:"시기"});
      var doAdd=function(){
@@ -1788,15 +1611,13 @@ function milPlanView(v,cfg){
       if(!Array.isArray(cur.items))cur.items=[];
       cur.items.unshift({id:nid(),text:txt,due:addDueInp.value.trim(),note:"",done:false,created:Date.now()});
       pl.vacPlans[u.id]=cur;
-      saveMilPlan(pl);
       milPlanOpenVac[u.id]=true;
-      render();
+      saveMilPlan(pl);
      };
      addInp.addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();doAdd();}});
      addDueInp.addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();doAdd();}});
      body.appendChild($("div",{class:"mp-add-row top"},addInp,addDueInp,btn("추가",doAdd,"btn sm")));
 
-     /* 2. 할일 목록 */
      if(!vp.items.length){
       body.appendChild($("div",{class:"mp-list-empty",textContent:"이 휴가에 할 일을 추가해 보세요."}));
      }else{
@@ -1806,7 +1627,7 @@ function milPlanView(v,cfg){
         var cur=pl.vacPlans[u.id]||{note:memoTa.value,items:[]};
         cur.note=memoTa.value;
         var t=(cur.items||[]).filter(function(r){return r.id===it.id;})[0];
-        if(t){t.done=!t.done;pl.vacPlans[u.id]=cur;saveMilPlan(pl);render();}
+        if(t){t.done=!t.done;pl.vacPlans[u.id]=cur;saveMilPlan(pl);}
        },
        onEdit:function(it){
         saveNote();
@@ -1817,19 +1638,18 @@ function milPlanView(v,cfg){
         var cur=pl.vacPlans[u.id]||{note:memoTa.value,items:[]};
         cur.note=memoTa.value;
         cur.items=(cur.items||[]).filter(function(r){return r.id!==it.id;});
-        pl.vacPlans[u.id]=cur;saveMilPlan(pl);render();
+        pl.vacPlans[u.id]=cur;saveMilPlan(pl);
        },
        onReorder:function(nextArr){
         var pl=getMilPlan();
         var cur=pl.vacPlans[u.id]||{note:memoTa.value,items:[]};
         cur.note=memoTa.value;
         cur.items=nextArr;
-        pl.vacPlans[u.id]=cur;saveMilPlan(pl);render();
+        pl.vacPlans[u.id]=cur;saveMilPlan(pl);
        }
       }));
      }
 
-     /* 3. 메모란 */
      body.appendChild($("div",{class:"mp-vac-memo-sec"},
       $("div",{class:"mp-fld-lbl"},
        $("span",{textContent:"휴가 메모"}),
@@ -1861,14 +1681,14 @@ function milPlanView(v,cfg){
     pRow.appendChild($("button",{type:"button",class:"chip",textContent:"+ "+pr.bank+" 군적금",on:{click:function(){
      var pl=getMilPlan();
      pl.savings.push(cloneSavingsPreset(pr));
-     saveMilPlan(pl);render();
+     saveMilPlan(pl);
      toast(pr.bank+" 군적금을 추가했어요");
     }}}));
    });
    pRow.appendChild($("button",{type:"button",class:"chip on",textContent:"+ 우체국·하나 둘 다 추가",on:{click:function(){
     var pl=getMilPlan();
     MIL_SAVINGS_PRESETS.forEach(function(pr){pl.savings.push(cloneSavingsPreset(pr));});
-    saveMilPlan(pl);render();
+    saveMilPlan(pl);
     toast("우체국·하나은행 군적금을 추가했어요");
    }}}));
    sWrap.appendChild($("div",{class:"mp-empty"},
@@ -1938,13 +1758,13 @@ function milPlanView(v,cfg){
        $("button",{type:"button",class:"mp-step-btn",textContent:"−",title:"납입 1회 감소",on:{click:function(){
         var pl=getMilPlan();
         var t=pl.savings.filter(function(r){return r.id===s.id;})[0];
-        if(t){t.paidMonths=Math.max(0,(Number(t.paidMonths)||0)-1);saveMilPlan(pl);render();}
+        if(t){t.paidMonths=Math.max(0,(Number(t.paidMonths)||0)-1);saveMilPlan(pl);}
        }}}),
        $("span",{class:"mp-step-v",textContent:(Number(s.paidMonths)||0)+"/"+(Number(s.months)||0)+"회"}),
        $("button",{type:"button",class:"mp-step-btn",textContent:"+",title:"납입 1회 증가",on:{click:function(){
         var pl=getMilPlan();
         var t=pl.savings.filter(function(r){return r.id===s.id;})[0];
-        if(t){t.paidMonths=(Number(t.paidMonths)||0)+1;saveMilPlan(pl);render();}
+        if(t){t.paidMonths=(Number(t.paidMonths)||0)+1;saveMilPlan(pl);}
        }}})
       )
      ));
@@ -1965,7 +1785,7 @@ function milPlanView(v,cfg){
        var cc=sv.conditions.filter(function(r){return r.id===c.id;})[0];
        if(!cc)return;
        fn(cc);
-       saveMilPlan(pl);render();
+       saveMilPlan(pl);
       };
       var progEl=null;
       if(tgt>0){
@@ -2018,7 +1838,6 @@ function milPlanView(v,cfg){
   return;
  }
 
- /* Tab 3: 전역 계획 */
  var met=milMetrics(cfg);
  if(met){
   v.appendChild($("div",{class:"mp-dis-banner"},
@@ -2049,7 +1868,7 @@ function milPlanView(v,cfg){
    var pl=getMilPlan();
    if(!Array.isArray(pl[listKey]))pl[listKey]=[];
    pl[listKey].unshift({id:nid(),text:txt,due:dueInp.value.trim(),done:false,note:"",created:Date.now()});
-   saveMilPlan(pl);render();
+   saveMilPlan(pl);
   };
   addInp.addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();doAdd();}});
   dueInp.addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();doAdd();}});
@@ -2062,7 +1881,7 @@ function milPlanView(v,cfg){
     onToggle:function(it){
      var pl=getMilPlan();
      var t=(pl[listKey]||[]).filter(function(r){return r.id===it.id;})[0];
-     if(t){t.done=!t.done;saveMilPlan(pl);render();}
+     if(t){t.done=!t.done;saveMilPlan(pl);}
     },
     onEdit:function(it){
      push({t:"milplanitem",listKey:listKey,id:it.id});
@@ -2070,12 +1889,12 @@ function milPlanView(v,cfg){
     onDelete:function(it){
      var pl=getMilPlan();
      pl[listKey]=(pl[listKey]||[]).filter(function(r){return r.id!==it.id;});
-     saveMilPlan(pl);render();
+     saveMilPlan(pl);
     },
     onReorder:function(nextArr){
      var pl=getMilPlan();
      pl[listKey]=nextArr;
-     saveMilPlan(pl);render();
+     saveMilPlan(pl);
     }
    }));
   }
@@ -2203,13 +2022,13 @@ function milWelfareSheet(m){
   };
   var idx=nextPlan.savings.findIndex(function(r){return r.id===obj.id;});
   if(idx>=0)nextPlan.savings[idx]=obj;else nextPlan.savings.push(obj);
-  saveMilPlan(nextPlan);stack.pop();render();
+  stack.pop();saveMilPlan(nextPlan);
  }}},
   hdr("취소",ex?"군적금 수정":"군적금 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   presetRow,
-  $("div",{class:"row",style:"flex-wrap:nowrap;gap:8px"},fld("은행",bank),fld("기본금리 (%)",baseR)),
+  $("div",{class:"row",style:"flex-wrap:nowrap;gap:8px"},fld("은행",bank),fld("기본금리 · %",baseR)),
   fld("상품명",clr(nm)),
-  $("div",{class:"row",style:"flex-wrap:nowrap;gap:8px"},fld("월 납입금 (원)",monthly),fld("목표 개월",months)),
+  $("div",{class:"row",style:"flex-wrap:nowrap;gap:8px"},fld("월 납입금 · 원",monthly),fld("목표 개월",months)),
   $("div",{class:"row",style:"flex-wrap:nowrap;gap:8px"},fld("납입 회차",paid),fld("자동이체일",autoDay)),
   $("div",{class:"mp-cond-edit-hd"},
    $("span",{style:"font-size:12px;font-weight:800;color:var(--tx)",textContent:"우대금리 조건"}),
@@ -2221,7 +2040,7 @@ function milWelfareSheet(m){
    askConfirm("이 군적금 항목을 삭제할까요?",function(){
     var nextPlan=getMilPlan();
     nextPlan.savings=nextPlan.savings.filter(function(r){return r.id!==ex.id;});
-    saveMilPlan(nextPlan);stack.pop();render();
+    stack.pop();saveMilPlan(nextPlan);
    });
   },"ghost red")):null
  );
@@ -2262,7 +2081,7 @@ function milPlanItemSheet(m){
    var idx=nextPlan[listKey].findIndex(function(r){return r.id===obj.id;});
    if(idx>=0)nextPlan[listKey][idx]=obj;else nextPlan[listKey].unshift(obj);
   }
-  saveMilPlan(nextPlan);stack.pop();render();
+  stack.pop();saveMilPlan(nextPlan);
  }}},
   hdr("취소",title,"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fld("내용",clr(tx)),
@@ -2278,7 +2097,7 @@ function milPlanItemSheet(m){
     }else{
      nextPlan[listKey]=(nextPlan[listKey]||[]).filter(function(r){return r.id!==ex.id;});
     }
-    saveMilPlan(nextPlan);stack.pop();render();
+    stack.pop();saveMilPlan(nextPlan);
    });
   },"ghost red")):null
  );

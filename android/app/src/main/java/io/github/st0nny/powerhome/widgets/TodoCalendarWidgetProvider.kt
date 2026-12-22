@@ -161,6 +161,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
         private fun updateIds(context: Context, mgr: AppWidgetManager, ids: IntArray) {
             val prefs = AppPrefs(context)
             val snap = prefs.getSnapshots()
+            val calSnap = snap.calendar.takeIf { it.calendarItems.isNotEmpty() || it.holidays.isNotEmpty() } ?: snap.todo
             val (y, m) = prefs.getCalendarYearMonth()
             val ym = try { YearMonth.of(y, m) } catch (_: Exception) { YearMonth.now() }
             val firstSun0 = ym.atDay(1).dayOfWeek.value % 7
@@ -169,15 +170,24 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             val ymPayload = String.format(Locale.US, "%04d-%02d", ym.year, ym.monthValue)
             val todayStr = LocalDate.now().toString()
 
-            val evSingle = mutableMapOf<String, MutableList<TodoCalItem>>()
-            val rngList = mutableListOf<TodoCalItem>()
-            for (x in snap.todo.calendarItems) {
-                if (x.due.isBlank()) continue
-                if (x.end.isNotBlank() && x.end > x.due) rngList.add(x)
-                else evSingle.getOrPut(x.due) { mutableListOf() }.add(x)
+            val layerRank = { x: TodoCalItem ->
+                when (x.layer) {
+                    "cal" -> 0
+                    "mil" -> 1
+                    "dday" -> 2
+                    "todo" -> 3
+                    "diary" -> 4
+                    else -> 3
+                }
             }
-            val statusRank = { x: TodoCalItem -> if (x.done) 2 else if (x.status == "doing") 1 else 0 }
+            val statusRank = { x: TodoCalItem ->
+                if (x.layer == "todo") {
+                    if (x.done) 2 else if (x.status == "doing") 1 else 0
+                } else 0
+            }
             val itemCmp = Comparator<TodoCalItem> { a, b ->
+                val lr = layerRank(a) - layerRank(b)
+                if (lr != 0) return@Comparator lr
                 val sr = statusRank(a) - statusRank(b)
                 if (sr != 0) return@Comparator sr
                 if (a.order != b.order) return@Comparator a.order - b.order
@@ -185,18 +195,33 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                 if (tc != 0) return@Comparator tc
                 a.text.compareTo(b.text)
             }
-            evSingle.values.forEach { it.sortWith(itemCmp) }
-            rngList.sortWith { a, b ->
-                val c0 = itemCmp.compare(a, b)
-                if (c0 != 0) c0 else {
-                    val dc = a.due.compareTo(b.due)
-                    if (dc != 0) dc else safeDays(b.due, b.end).compareTo(safeDays(a.due, a.end))
-                }
-            }
 
             for (id in ids) {
                 try {
                     val style = WidgetStylePrefs.load(context, id)
+                    val evSingle = mutableMapOf<String, MutableList<TodoCalItem>>()
+                    val rngList = mutableListOf<TodoCalItem>()
+                    for (x in calSnap.calendarItems) {
+                        if (x.due.isBlank()) continue
+                        val allow = when (x.layer) {
+                            "todo" -> style.showCalTodo
+                            "mil" -> style.showCalMil
+                            "dday" -> style.showCalDays
+                            "diary" -> style.showCalDiary
+                            else -> true
+                        }
+                        if (!allow) continue
+                        if (x.end.isNotBlank() && x.end > x.due) rngList.add(x)
+                        else evSingle.getOrPut(x.due) { mutableListOf() }.add(x)
+                    }
+                    evSingle.values.forEach { it.sortWith(itemCmp) }
+                    rngList.sortWith { a, b ->
+                        val c0 = itemCmp.compare(a, b)
+                        if (c0 != 0) c0 else {
+                            val dc = a.due.compareTo(b.due)
+                            if (dc != 0) dc else safeDays(b.due, b.end).compareTo(safeDays(a.due, a.end))
+                        }
+                    }
                     val dark = style.isDark
                     val tx = style.primaryTextColor
                     val sub = style.secondaryTextColor
@@ -233,13 +258,13 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                         views.setTextViewTextSize(DW_IDS[dw], TypedValue.COMPLEX_UNIT_SP, 10.5f * numFs)
                     }
 
-                    views.setOnClickPendingIntent(R.id.cal_month_title, WidgetUpdater.mainIntentPending(context, 3001, "todo_calendar", ymPayload))
+                    views.setOnClickPendingIntent(R.id.cal_month_title, WidgetUpdater.mainIntentPending(context, 3001, "cal_calendar", ymPayload))
                     views.setOnClickPendingIntent(R.id.cal_btn_prev, actionPending(context, 3002, ACTION_CAL_PREV))
                     views.setOnClickPendingIntent(R.id.cal_btn_next, actionPending(context, 3003, ACTION_CAL_NEXT))
                     views.setOnClickPendingIntent(R.id.cal_btn_today, actionPending(context, 3004, ACTION_CAL_TODAY))
                     views.setOnClickPendingIntent(
                         R.id.cal_btn_add,
-                        WidgetUpdater.mainIntentPending(context, 3005, "todo_new", LocalDate.now().toString())
+                        WidgetUpdater.mainIntentPending(context, 3005, "cal_new", LocalDate.now().toString())
                     )
 
                     for (wk in 0 until 6) {
@@ -257,7 +282,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
 
                         val colHolidays = Array(7) { col ->
                             val k = wkDates[col]
-                            if (k != null) holidayNameOf(snap.todo.holidays, k) else ""
+                            if (k != null) holidayNameOf(calSnap.holidays, k) else ""
                         }
 
                         for (col in 0 until 7) {
@@ -290,7 +315,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                             }
                             views.setOnClickPendingIntent(
                                 CELL_IDS[idx],
-                                WidgetUpdater.mainIntentPending(context, 3100 + idx, "todo_day", k)
+                                WidgetUpdater.mainIntentPending(context, 3100 + idx, "cal_day", k)
                             )
                         }
 
@@ -475,6 +500,12 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             rv.setImageViewResource(R.id.cal_pill_bg, bgRes)
 
             val opaqueBase = (base and 0x00FFFFFF) or 0xFF000000.toInt()
+            val isTodoLayer = item.layer == "todo"
+            val labelText = if (item.layer == "cal" && item.time.isNotBlank() && seg.isStart && seg.isEnd && item.end.isBlank()) {
+                "${item.time} ${item.text}"
+            } else {
+                item.text
+            }
             val textColor: Int
             val tintColor: Int
             val bgAlpha: Int
@@ -482,6 +513,14 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                 tintColor = Color.parseColor(if (dark) "#43212A" else "#FFE4E9")
                 bgAlpha = 255
                 textColor = Color.parseColor(if (dark) "#FF6B7A" else "#E11D48")
+            } else if (item.layer == "diary") {
+                tintColor = Color.parseColor(if (dark) "#43212A" else "#FCE7F3")
+                bgAlpha = 255
+                textColor = Color.parseColor(if (dark) "#F9A8D4" else "#DB2777")
+            } else if (!isTodoLayer) {
+                tintColor = opaqueBase
+                bgAlpha = 255
+                textColor = WidgetTheme.fgContrast(opaqueBase)
             } else if (item.done) {
                 tintColor = opaqueBase
                 bgAlpha = 255
@@ -498,13 +537,13 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
 
             rv.setInt(R.id.cal_pill_bg, "setColorFilter", tintColor)
             rv.setInt(R.id.cal_pill_bg, "setImageAlpha", bgAlpha)
-            rv.setTextViewText(R.id.cal_pill_tx, item.text)
+            rv.setTextViewText(R.id.cal_pill_tx, labelText)
             rv.setTextColor(R.id.cal_pill_tx, textColor)
             rv.setTextViewTextSize(R.id.cal_pill_tx, TypedValue.COMPLEX_UNIT_SP, 8.5f * pillFs)
             rv.setInt(
                 R.id.cal_pill_tx,
                 "setPaintFlags",
-                if (!seg.isHoliday && item.done) (Paint.ANTI_ALIAS_FLAG or Paint.STRIKE_THRU_TEXT_FLAG)
+                if (!seg.isHoliday && isTodoLayer && item.done) (Paint.ANTI_ALIAS_FLAG or Paint.STRIKE_THRU_TEXT_FLAG)
                 else Paint.ANTI_ALIAS_FLAG
             )
             return rv
