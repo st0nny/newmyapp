@@ -345,10 +345,6 @@ class WidgetConfigActivity : AppCompatActivity() {
                     manager.notifyAppWidgetViewDataChanged(intArrayOf(appWidgetId), R.id.cal_week_lv)
                     CalendarWeekWidgetProvider.updateWidget(this, manager, appWidgetId)
                 }
-                CalendarWeekWidgetProvider::class.java.name -> {
-                    manager.notifyAppWidgetViewDataChanged(intArrayOf(appWidgetId), R.id.cal_week_lv)
-                    CalendarWeekWidgetProvider.updateWidget(this, manager, appWidgetId)
-                }
                 MilitaryRateWidgetProvider::class.java.name -> {
                     MilitaryRateWidgetProvider.updateWidget(this, manager, appWidgetId)
                 }

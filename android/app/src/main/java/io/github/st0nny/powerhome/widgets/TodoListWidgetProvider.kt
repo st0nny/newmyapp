@@ -48,7 +48,6 @@ class TodoListWidgetProvider : AppWidgetProvider() {
                 updateAll(context)
                 TodoCalendarWidgetProvider.updateAll(context)
                 CalendarWeekWidgetProvider.updateAll(context)
-                CalendarWeekWidgetProvider.updateAll(context)
             }
         }
     }
