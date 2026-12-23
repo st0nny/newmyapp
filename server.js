@@ -170,13 +170,21 @@ app.get("/config.js", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Vary", "Accept-Encoding");
   const hasLocalCloudinary = getCloudinaryCfg().ready;
+  let fallbackBuildTime = "";
+  let fallbackApiBase = "";
+  let rawLocal = "";
+  try {
+    rawLocal = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
+    const m = rawLocal.match(/buildTime\s*:\s*["']([^"']+)["']/);
+    if (m) fallbackBuildTime = m[1];
+    const mApi = rawLocal.match(/apiBase\s*:\s*["']([^"']+)["']/);
+    if (mApi) fallbackApiBase = mApi[1];
+  } catch (_err) {}
+  const apiBase = (process.env.API_BASE || fallbackApiBase || "").trim();
   if (!process.env.FIREBASE_API_KEY) {
-    if (!hasLocalCloudinary) {
-      return sendAsset(req, res, path.join(ROOT, "config.js"), "no-store");
-    }
-    const rawCfg = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
-    const extra = { hasLocalCloudinary };
-    const patched = `${rawCfg}\nwindow.__APP_CONFIG__ = Object.assign({}, window.__APP_CONFIG__ || {}, ${JSON.stringify(extra)});\n`;
+    const extra = { hasLocalCloudinary, isPreview: true };
+    if (apiBase) extra.apiBase = apiBase;
+    const patched = `${rawLocal}\nwindow.__APP_CONFIG__ = Object.assign({}, window.__APP_CONFIG__ || {}, ${JSON.stringify(extra)});\n`;
     res.setHeader("Content-Type", "application/javascript; charset=UTF-8");
     if (acceptsGzip(req)) {
       res.setHeader("Content-Encoding", "gzip");
@@ -184,12 +192,6 @@ app.get("/config.js", (req, res) => {
     }
     return res.send(patched);
   }
-  let fallbackBuildTime = "";
-  try {
-    const rawLocal = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
-    const m = rawLocal.match(/buildTime\s*:\s*["']([^"']+)["']/);
-    if (m) fallbackBuildTime = m[1];
-  } catch (_err) {}
   const cfg = {
     firebase: {
       apiKey: process.env.FIREBASE_API_KEY,
@@ -199,9 +201,11 @@ app.get("/config.js", (req, res) => {
       appId: process.env.FIREBASE_APP_ID || "",
     },
     vapidKey: process.env.FIREBASE_VAPID_KEY || "",
+    apiBase,
     hasTmdb: Boolean(process.env.TMDB_API_KEY),
     hasKakao: Boolean(process.env.KAKAO_REST_API_KEY),
     hasLocalCloudinary,
+    isPreview: true,
     buildTime: fallbackBuildTime,
   };
   const body = `window.__APP_CONFIG__=${JSON.stringify(cfg)};`;

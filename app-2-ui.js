@@ -932,6 +932,7 @@ function formatBuildTime(raw){
  return d.getFullYear()+"."+String(d.getMonth()+1).padStart(2,"0")+"."+String(d.getDate()).padStart(2,"0")+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
 }
 function getWebVersionLabel(){
+ if(window.__APP_CONFIG__&&window.__APP_CONFIG__.isPreview)return "프리뷰 버전";
  var btm=(window.__APP_CONFIG__&&window.__APP_CONFIG__.buildTime)||_ghCommitCache||document.lastModified||"";
  return formatBuildTime(btm)||"-";
 }
@@ -991,7 +992,8 @@ function handleApkUpdateClick(){
  __phNative.checkAppUpdate();
 }
 function ensureWebVersionFetched(){
- if((window.__APP_CONFIG__&&window.__APP_CONFIG__.buildTime)||_ghCommitCache)return;
+ if(window.__APP_CONFIG__&&(window.__APP_CONFIG__.isPreview||window.__APP_CONFIG__.buildTime))return;
+ if(_ghCommitCache)return;
  fetch("https://api.github.com/repos/st0nny/newmyapp/commits/main",{cache:"no-store"}).then(function(r){return r.ok?r.json():null;}).then(function(j){
   var dt=j&&j.commit&&j.commit.committer&&j.commit.committer.date;
   if(dt){
