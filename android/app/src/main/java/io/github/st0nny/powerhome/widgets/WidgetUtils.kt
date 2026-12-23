@@ -34,6 +34,7 @@ object WidgetUpdater {
         try { MilitaryRateWidgetProvider.updateAll(context) } catch (_: Exception) {}
         try { TodoListWidgetProvider.updateAll(context) } catch (_: Exception) {}
         try { TodoCalendarWidgetProvider.updateAll(context) } catch (_: Exception) {}
+        try { CalendarWeekWidgetProvider.updateAll(context) } catch (_: Exception) {}
         try { WeatherWidgetProvider.updateAll(context) } catch (_: Exception) {}
         try { DdayWidgetProvider.updateAll(context) } catch (_: Exception) {}
     }

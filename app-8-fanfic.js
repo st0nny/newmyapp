@@ -245,6 +245,473 @@ function ffReportFsError(err,opType,path){
  if(typeof handleFirestoreError==="function")handleFirestoreError(err,opType,path);
  return err;
 }
+
+/* Body Storage Adapter: Firestore <-> Cloudflare D1 */
+var FF_D1_MAX_BYTES=1900000;
+var _ffD1PausedUntil=0,_ffD1LastErr="";
+function ffBodyModeKey(uid){return "ff_body_backend_"+(uid||"local");}
+function ffBodyMigKey(uid){return "ff_body_mig_meta_"+(uid||"local");}
+function ffBodyBackendMode(){
+ if(!ffIsRemote())return "local";
+ var uid=user&&user.uid;
+ try{
+  var m=localStorage.getItem(ffBodyModeKey(uid));
+  if(m==="d1")return "d1";
+ }catch(e){}
+ return "firestore";
+}
+function ffSetBodyBackendMode(mode){
+ var uid=user&&user.uid;
+ if(!uid)return;
+ var next=mode==="d1"?"d1":"firestore";
+ try{localStorage.setItem(ffBodyModeKey(uid),next);}catch(e){}
+ _ffD1PausedUntil=0;
+ _ffD1LastErr="";
+}
+function ffBodyMigMeta(){
+ var uid=user&&user.uid;
+ try{
+  var raw=localStorage.getItem(ffBodyMigKey(uid));
+  if(raw){var p=JSON.parse(raw);if(p&&typeof p==="object")return p;}
+ }catch(e){}
+ return {};
+}
+function ffSaveBodyMigMeta(meta){
+ var uid=user&&user.uid;
+ if(!uid)return;
+ try{localStorage.setItem(ffBodyMigKey(uid),JSON.stringify(meta||{}));}catch(e){}
+}
+function ffBodyHasApi(){
+ return typeof API_BASE!=="undefined"&&!!API_BASE;
+}
+function ffBodyUseD1(){
+ return ffIsRemote()&&ffBodyBackendMode()==="d1"&&ffBodyHasApi();
+}
+function ffD1Paused(){
+ return Date.now()<_ffD1PausedUntil;
+}
+function ffFormatBytes(n){
+ var v=Number(n)||0;
+ if(v>=1024*1024)return (v/(1024*1024)).toFixed(2)+" MB";
+ if(v>=1024)return Math.round(v/1024)+" KB";
+ return v+" B";
+}
+async function ffSha256Hex(str){
+ var text=String(str||"");
+ if(window.crypto&&window.crypto.subtle&&typeof TextEncoder!=="undefined"){
+  var bytes=new TextEncoder().encode(text);
+  var buf=await window.crypto.subtle.digest("SHA-256",bytes);
+  return [].map.call(new Uint8Array(buf),function(b){return b.toString(16).padStart(2,"0");}).join("");
+ }
+ return "";
+}
+async function ffD1Req(path,opts){
+ opts=opts||{};
+ if(!ffBodyHasApi()){
+  var cfgErr=new Error("Worker 주소가 설정되지 않았어요");
+  cfgErr.code="no-api-base";
+  throw cfgErr;
+ }
+ if(!auth||!auth.currentUser){
+  var authErr=new Error("로그인이 필요해요");
+  authErr.code="unauthenticated";
+  throw authErr;
+ }
+ var token=await auth.currentUser.getIdToken();
+ var ctrl=(typeof AbortController!=="undefined")?new AbortController():null;
+ var ms=opts.timeoutMs||25000;
+ var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(e){}},ms):null;
+ try{
+  var res=await fetch(apiUrl(path),{
+   method:opts.method||"GET",
+   headers:{
+    "Content-Type":"application/json",
+    "Authorization":"Bearer "+token
+   },
+   body:opts.body!==undefined?JSON.stringify(opts.body):undefined,
+   signal:ctrl?ctrl.signal:undefined
+  });
+  var data=await res.json().catch(function(){return {};});
+  if(!res.ok){
+   var msg=(data&&data.error)||("HTTP "+res.status);
+   var err=new Error(msg);
+   err.status=res.status;
+   err.data=data;
+   if(res.status===429)_ffD1PausedUntil=Date.now()+60000;
+   _ffD1LastErr=msg;
+   throw err;
+  }
+  _ffD1PausedUntil=0;
+  _ffD1LastErr="";
+  return data;
+ }catch(err){
+  if(err&&err.name==="AbortError"){
+   var te=new Error("본문 저장소 응답 시간이 초과됐어요");
+   te.code="timeout";
+   _ffD1LastErr=te.message;
+   throw te;
+  }
+  if(!_ffD1LastErr&&err&&err.message)_ffD1LastErr=err.message;
+  throw err;
+ }finally{
+  if(timer)clearTimeout(timer);
+ }
+}
+function ffD1CheckStatus(){
+ return ffD1Req("/api/fanfic/body/status",{timeoutMs:12000});
+}
+async function ffD1GetManifestAll(){
+ var out=[],offset=0,total=0;
+ for(var page=0;page<50;page++){
+  var res=await ffD1Req("/api/fanfic/body/manifest?limit=1000&offset="+offset,{timeoutMs:25000});
+  var rows=Array.isArray(res&&res.items)?res.items:[];
+  total=Number(res&&res.total)||0;
+  out=out.concat(rows);
+  offset+=rows.length;
+  if(!rows.length||offset>=total)break;
+ }
+ return {items:out,total:total||out.length};
+}
+async function ffBodyRemoteGet(id,opts){
+ opts=opts||{};
+ var allowFsFallback=opts.allowFsFallback!==false;
+ if(ffBodyUseD1()){
+  var d1Err=null;
+  if(!ffD1Paused()){
+   try{
+    var res=await ffD1Req("/api/fanfic/body/get?id="+encodeURIComponent(id),{timeoutMs:20000});
+    if(res&&res.found){
+     return {exists:true,contentHtml:String(res.contentHtml||""),source:"d1",cu:Number(res.contentUpdatedAt)||0};
+    }
+   }catch(err){
+    d1Err=err;
+   }
+  }
+  if(allowFsFallback&&!ffQuotaPaused()){
+   try{
+    var snap=await ffGetDocSmart(ffContentRef(id),false);
+    if(snap.exists){
+     return {exists:true,contentHtml:String(snap.data().contentHtml||""),source:"firestore"};
+    }
+   }catch(fsErr){
+    if(d1Err)throw d1Err;
+    throw fsErr;
+   }
+  }
+  if(d1Err)throw d1Err;
+  return {exists:false,contentHtml:"",source:"d1"};
+ }
+ var fsSnap=await ffGetDocSmart(ffContentRef(id),false);
+ return {exists:!!fsSnap.exists,contentHtml:fsSnap.exists?String(fsSnap.data().contentHtml||""):"",source:"firestore"};
+}
+async function ffBodyRemotePut(id,html,cu){
+ var bodyStr=String(html||"");
+ if(ffBodyUseD1()){
+  var res=await ffD1Req("/api/fanfic/body/put",{
+   method:"POST",
+   body:{id:id,contentHtml:bodyStr,contentUpdatedAt:Number(cu)||Date.now()},
+   timeoutMs:35000
+  });
+  return {source:"d1",res:res};
+ }
+ var uid=user&&user.uid;
+ try{
+  await ffContentRef(id).set({contentHtml:bodyStr});
+ }catch(err){
+  ffReportFsError(err,"write","users/"+uid+"/novel_contents/"+id);
+  if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
+  throw err;
+ }
+ return {source:"firestore"};
+}
+async function ffBodyRemotePutBatch(items,onProgress){
+ var list=Array.isArray(items)?items:[];
+ if(!list.length)return {saved:[],failed:[]};
+ var saved=[],failed=[],cur=[],curBytes=0,batches=[];
+ for(var i=0;i<list.length;i++){
+  var html=String(list[i].contentHtml||"");
+  var bLen=ffUtf8Bytes(html)+128;
+  if(cur.length&&(cur.length>=25||curBytes+bLen>3200000)){
+   batches.push(cur);cur=[];curBytes=0;
+  }
+  cur.push({id:list[i].id,contentHtml:html,contentUpdatedAt:Number(list[i].cu||list[i].contentUpdatedAt)||Date.now()});
+  curBytes+=bLen;
+ }
+ if(cur.length)batches.push(cur);
+ for(var bi=0;bi<batches.length;bi++){
+  var res=await ffD1Req("/api/fanfic/body/batch-put",{
+   method:"POST",
+   body:{items:batches[bi]},
+   timeoutMs:50000
+  });
+  if(Array.isArray(res&&res.saved))saved=saved.concat(res.saved);
+  if(Array.isArray(res&&res.failed))failed=failed.concat(res.failed);
+  if(onProgress)onProgress(bi+1,batches.length,saved.length,failed.length);
+ }
+ return {saved:saved,failed:failed};
+}
+async function ffBodyRemoteDelete(ids){
+ var list=(Array.isArray(ids)?ids:[ids]).filter(Boolean);
+ if(!list.length)return;
+ if(ffBodyUseD1()){
+  for(var i=0;i<list.length;i+=80){
+   await ffD1Req("/api/fanfic/body/delete",{
+    method:"POST",
+    body:{ids:list.slice(i,i+80)},
+    timeoutMs:25000
+   });
+  }
+  return;
+ }
+ var uid=user&&user.uid;
+ for(var j=0;j<list.length;j+=150){
+  var slice=list.slice(j,j+150);
+  var batch=fdb.batch();
+  slice.forEach(function(id){batch.delete(ffContentRef(id));});
+  try{await batch.commit();}
+  catch(err){
+   ffReportFsError(err,"delete","users/"+uid+"/novel_contents");
+   if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
+   throw err;
+  }
+ }
+}
+function ffBodyMigrationSheet(){
+ var w=$("div",{class:"card",style:"gap:10px"});
+ var busy=false;
+ var stEl=$("div",{class:"s",style:"font-weight:700"});
+ var barWrap=$("div",{class:"ff-mig-bar",style:"display:none"});
+ var barIn=$("i",{style:"width:0%"});
+ barWrap.appendChild(barIn);
+ var statsBox=$("div",{class:"ff-mig-stat-grid"});
+ var logBox=$("div",{class:"ff-mig-log",style:"display:none"});
+ var btnsRow=$("div",{class:"row",style:"gap:8px;flex-wrap:wrap"});
+ var modeRow=$("div",{class:"row",style:"gap:8px;flex-wrap:wrap"});
+ var logs=[];
+ var addLog=function(msg){
+  logs.push(msg);
+  if(logs.length>80)logs.shift();
+  logBox.style.display="";
+  logBox.textContent="";
+  logs.forEach(function(line){logBox.appendChild($("div",{textContent:line}));});
+  logBox.scrollTop=logBox.scrollHeight;
+ };
+ var drawState=function(){
+  var mode=ffBodyBackendMode();
+  var meta=ffBodyMigMeta();
+  var totalW=ffIndexItems.length;
+  var verifiedOk=Number(meta.totalCount)>0&&Number(meta.verifiedCount)>=Number(meta.totalCount)&&!(meta.failedIds&&meta.failedIds.length);
+  statsBox.textContent="";
+  [
+   ["현재 저장소",mode==="d1"?"Cloudflare D1":"기존 Firestore"],
+   ["전체 작품",totalW+"편"],
+   ["마지막 검증",meta.lastVerifiedAt?(meta.verifiedCount+"/"+meta.totalCount+"편 일치"):"미실행"],
+   ["D1 사용량",meta.d1Bytes!==undefined?(meta.d1Count+"편 · "+ffFormatBytes(meta.d1Bytes)):"확인 전"]
+  ].forEach(function(pair){
+   statsBox.appendChild($("div",{class:"ff-mig-stat"},
+    $("div",{class:"k",textContent:pair[0]}),
+    $("div",{class:"v",textContent:pair[1]})
+   ));
+  });
+  modeRow.textContent="";
+  if(mode==="d1"){
+   modeRow.appendChild(btn("기존 저장소로 되돌리기",function(){
+    if(busy)return;
+    askConfirm("본문 읽기·쓰기를 기존 Firestore로 되돌릴까요? D1 데이터는 유지돼요.",function(){
+     ffSetBodyBackendMode("firestore");
+     toast("기존 저장소로 전환했어요");
+     drawState();
+    });
+   },"ghost"));
+  }else{
+   var swBtn=btn(verifiedOk?"D1로 전환":"검증 후 D1로 전환",function(){
+    if(busy)return;
+    var msg=verifiedOk
+     ?"모든 본문 검증이 끝났어요. 지금부터 D1을 기본 본문 저장소로 사용할까요?"
+     :"아직 전체 검증이 완료되지 않았어요. 그래도 D1을 기본 본문 저장소로 전환할까요?";
+    askConfirm(msg,function(){
+     ffSetBodyBackendMode("d1");
+     toast("D1 저장소로 전환했어요");
+     drawState();
+    });
+   },verifiedOk?"btn":"ghost");
+   modeRow.appendChild(swBtn);
+  }
+ };
+ var checkConn=async function(){
+  if(busy)return;
+  busy=true;
+  stEl.textContent="D1 연결을 확인하는 중…";
+  try{
+   var s=await ffD1CheckStatus();
+   var prev=ffBodyMigMeta();
+   ffSaveBodyMigMeta(Object.assign({},prev,{d1Count:Number(s.count)||0,d1Bytes:Number(s.totalBytes)||0}));
+   stEl.textContent="연결 정상 · D1에 "+(Number(s.count)||0)+"편 저장됨";
+   addLog("연결 확인 완료: "+Number(s.count||0)+"편, "+ffFormatBytes(s.totalBytes||0));
+  }catch(err){
+   var msg=(err&&err.message)||"연결 실패";
+   if(err&&err.status===503)msg="Worker에 FF_DB 바인딩 설정이 필요해요";
+   stEl.textContent=msg;
+   addLog("연결 실패: "+msg);
+  }finally{
+   busy=false;
+   drawState();
+  }
+ };
+ var runCopyAndVerify=async function(){
+  if(busy||!ffIsRemote())return;
+  busy=true;
+  logs=[];
+  logBox.textContent="";
+  logBox.style.display="";
+  barWrap.style.display="";
+  barIn.style.width="3%";
+  try{
+   stEl.textContent="목록과 D1 현황 확인 중…";
+   if(ffIndexLoadedUid!==user.uid)await ffLoadIndex(false);
+   var targetIds=ffIndexItems.map(function(x){return x&&x.i;}).filter(Boolean);
+   if(!targetIds.length){
+    stEl.textContent="이전할 작품이 없어요";
+    barIn.style.width="100%";
+    return;
+   }
+   await ffD1CheckStatus();
+   var man0=await ffD1GetManifestAll();
+   var d1Map={};
+   man0.items.forEach(function(r){d1Map[r.id]=r;});
+   addLog("대상 작품 "+targetIds.length+"편 · D1 기존 "+man0.items.length+"편");
+
+   var uid=user.uid;
+   var srcHashMap={},srcBytesMap={},needUpload=[];
+   var skipped=0,readFail=[];
+   for(var i=0;i<targetIds.length;i++){
+    var id=targetIds[i];
+    var idx=ffIndexById(id)||{};
+    var cu=Number(idx.cu)||0;
+    var html="";
+    var got=false;
+    if(ffBodyCache[id]!==undefined){
+     html=String(ffBodyCache[id]||"");got=true;
+    }else{
+     var cached=await ffIdbGet("novel_contents",ffRemoteDocKey(uid,id)).catch(function(){return null;});
+     if(cached&&typeof cached.contentHtml==="string"&&(!cu||Number(cached.cu)===cu)){
+      html=cached.contentHtml;got=true;
+     }else if(!ffQuotaPaused()){
+      try{
+       var fsSnap=await ffGetDocSmart(ffContentRef(id),false);
+       html=fsSnap.exists?String(fsSnap.data().contentHtml||""):"";
+       got=true;
+       ffIdbPut("novel_contents",ffRemoteDocKey(uid,id),{contentHtml:html,cu:cu}).catch(function(){});
+      }catch(e){}
+     }
+     if(!got&&cached&&typeof cached.contentHtml==="string"){
+      html=cached.contentHtml;got=true;
+     }
+    }
+    if(!got){
+     readFail.push(id);
+     addLog("원본 읽기 실패: "+(idx.t||id));
+     continue;
+    }
+    var bytes=ffUtf8Bytes(html);
+    var hash=await ffSha256Hex(html);
+    srcBytesMap[id]=bytes;
+    srcHashMap[id]=hash;
+    var existing=d1Map[id];
+    if(existing&&Number(existing.bytes)===bytes&&(!hash||existing.sha256===hash)){
+     skipped++;
+    }else{
+     needUpload.push({id:id,contentHtml:html,cu:cu||Date.now()});
+    }
+    if(i%10===0||i===targetIds.length-1){
+     barIn.style.width=Math.round(5+((i+1)/targetIds.length)*35)+"%";
+     stEl.textContent="원본 대조 중 "+(i+1)+"/"+targetIds.length;
+     await ffYield();
+    }
+   }
+   addLog("이미 일치 "+skipped+"편 · 업로드 필요 "+needUpload.length+"편");
+
+   var uploadFailed=[];
+   if(needUpload.length){
+    var upRes=await ffBodyRemotePutBatch(needUpload,function(bi,bt,okCnt,failCnt){
+     barIn.style.width=Math.round(40+(bi/Math.max(1,bt))*42)+"%";
+     stEl.textContent="D1 복사 중 "+okCnt+"/"+needUpload.length+(failCnt?" · 실패 "+failCnt:"");
+    });
+    upRes.failed.forEach(function(f){
+     uploadFailed.push(f.id);
+     addLog("복사 실패: "+f.id+" · "+f.error);
+    });
+    addLog("복사 완료: 성공 "+upRes.saved.length+"편, 실패 "+upRes.failed.length+"편");
+   }
+
+   barIn.style.width="88%";
+   stEl.textContent="D1 무결성 검증 중…";
+   var man1=await ffD1GetManifestAll();
+   var d1After={};
+   var d1BytesSum=0;
+   man1.items.forEach(function(r){d1After[r.id]=r;d1BytesSum+=Number(r.bytes)||0;});
+
+   var verified=0,badIds=[];
+   for(var vi=0;vi<targetIds.length;vi++){
+    var vid=targetIds[vi];
+    if(readFail.indexOf(vid)>=0||uploadFailed.indexOf(vid)>=0){
+     badIds.push(vid);continue;
+    }
+    var row=d1After[vid];
+    var expB=srcBytesMap[vid];
+    var expH=srcHashMap[vid];
+    if(row&&Number(row.bytes)===expB&&(!expH||row.sha256===expH)){
+     verified++;
+    }else{
+     badIds.push(vid);
+     addLog("검증 불일치: "+vid);
+    }
+   }
+   barIn.style.width="100%";
+   ffSaveBodyMigMeta({
+    lastVerifiedAt:Date.now(),
+    totalCount:targetIds.length,
+    verifiedCount:verified,
+    failedIds:badIds,
+    d1Count:man1.total,
+    d1Bytes:d1BytesSum
+   });
+   if(!badIds.length){
+    stEl.textContent="검증 통과 · "+verified+"/"+targetIds.length+"편 일치";
+    addLog("전체 무결성 검증 완료. 이제 D1로 전환할 수 있어요.");
+   }else{
+    stEl.textContent="일부 확인 필요 · 일치 "+verified+"/"+targetIds.length+"편, 실패 "+badIds.length+"편";
+   }
+  }catch(err){
+   var msg=(err&&err.message)||"이전 작업 중 오류";
+   if(err&&err.status===503)msg="Worker에 FF_DB 바인딩 설정이 필요해요";
+   stEl.textContent=msg;
+   addLog("오류: "+msg);
+  }finally{
+   busy=false;
+   drawState();
+  }
+ };
+
+ btnsRow.appendChild(btn("연결 확인",checkConn,"ghost"));
+ btnsRow.appendChild(btn("복사 및 검증",runCopyAndVerify,"btn"));
+ var prevMeta=ffBodyMigMeta();
+ stEl.textContent=ffBodyUseD1()
+  ?"D1 본문 저장소를 사용 중이에요"
+  :(prevMeta.lastVerifiedAt?"최근 검증 기록을 불러왔어요":"연결 확인 후 복사 및 검증을 실행하세요");
+ drawState();
+
+ w.appendChild($("div",{class:"sh",textContent:"본문 저장소 관리"}));
+ w.appendChild($("div",{class:"s",textContent:"작품 목록·시리즈·CP 카드는 기존 저장소에 유지하고, 본문만 Cloudflare D1으로 분리 이전해요. 검증이 끝나기 전에는 기존 본문을 지우지 않아요."}));
+ w.appendChild(statsBox);
+ w.appendChild(stEl);
+ w.appendChild(barWrap);
+ w.appendChild(btnsRow);
+ w.appendChild(modeRow);
+ w.appendChild(logBox);
+ w.appendChild($("div",{style:"margin-top:4px"},btn("닫기",function(){if(!busy)pop();},"gbtn")));
+ return w;
+}
 function ffCps(v){
  var out=[];
  String(v||"").split(/[,，]/).forEach(function(t){t=t.trim();if(t&&out.indexOf(t)<0)out.push(t);});
@@ -302,13 +769,29 @@ function ffFieldValues(key){
  return Object.keys(map).sort(function(a,b){return a.localeCompare(b,"ko");});
 }
 /* 알약 입력: 쉼표/Enter로 확정, Backspace로 마지막 삭제 */
-function ffTokenInput(label,initial,getOptions,onChange){
+function ffTokenInput(label,initial,getOptions,onChange,opts){
+ opts=opts||{};
  var vals=[],matches=[],sel=-1;
- var inp=$("input",{type:"text",class:"ff-tok-inp",placeholder:"입력 후 쉼표","aria-label":label,autocomplete:"off",enterKeyHint:"done"});
+ var inp=$("input",{type:"text",class:"ff-tok-inp",placeholder:opts.placeholder||"입력 후 쉼표","aria-label":label,autocomplete:"off",enterKeyHint:"done"});
  var box=$("div",{class:"ff-tok",on:{click:function(e){if(e.target===box)inp.focus();}}});
  var dd=$("div",{class:"ff-dd"});
  var norm=function(t){return normSearch(t);};
- var put=function(t){t=String(t||"").trim();if(t&&vals.indexOf(t)<0){vals.push(t);changed();}};
+ var put=function(t,silent){
+  t=String(t||"").trim();
+  if(!t)return;
+  var outTok=t;
+  if(!silent&&typeof opts.resolveToken==="function"){
+   var rr=opts.resolveToken(t);
+   if(rr&&typeof rr==="object"){
+    outTok=String(rr.value||t).trim();
+    if(typeof opts.onResolved==="function")opts.onResolved(rr,t);
+   }else if(typeof rr==="string"&&rr.trim()){
+    outTok=rr.trim();
+   }
+  }
+  if(outTok&&vals.indexOf(outTok)<0){vals.push(outTok);changed();}
+  else if(outTok&&!silent)changed();
+ };
  var changed=function(){if(ready&&onChange)onChange(vals.slice());};
  var ready=false;
  var drawPills=function(){
@@ -321,7 +804,8 @@ function ffTokenInput(label,initial,getOptions,onChange){
   dd.textContent="";
   dd.style.display=matches.length?"":"none";
   matches.forEach(function(t,i){
-   dd.appendChild($("button",{type:"button",class:"ff-dd-item"+(i===sel?" on":""),textContent:t,on:{
+   var lbl=typeof opts.formatOption==="function"?opts.formatOption(t):t;
+   dd.appendChild($("button",{type:"button",class:"ff-dd-item"+(i===sel?" on":""),textContent:lbl,on:{
     pointerdown:function(e){e.preventDefault();},
     mousedown:function(e){e.preventDefault();},
     click:function(e){e.preventDefault();pick(t);}
@@ -331,14 +815,18 @@ function ffTokenInput(label,initial,getOptions,onChange){
  };
  var suggest=function(){
   var k=norm(inp.value.trim());
-  matches=k?getOptions().filter(function(t){return vals.indexOf(t)<0&&norm(t).indexOf(k)>=0;}).slice(0,8):[];
+  matches=k?getOptions().filter(function(t){
+   if(vals.indexOf(t)>=0)return false;
+   var lbl=typeof opts.formatOption==="function"?opts.formatOption(t):t;
+   return norm(t).indexOf(k)>=0||norm(lbl).indexOf(k)>=0;
+  }).slice(0,8):[];
   sel=-1;drawDd();
  };
- var pick=function(t){put(t);inp.value="";drawPills();suggest();inp.focus();};
+ var pick=function(t){put(t,false);inp.value="";drawPills();suggest();inp.focus();};
  inp.addEventListener("input",function(){
   if(/[,，]/.test(inp.value)){
    var parts=inp.value.split(/[,，]/),rest=parts.pop();
-   parts.forEach(put);inp.value=rest;drawPills();
+   parts.forEach(function(p){put(p,false);});inp.value=rest;drawPills();
   }
   suggest();
  });
@@ -360,13 +848,26 @@ function ffTokenInput(label,initial,getOptions,onChange){
  });
  inp.addEventListener("blur",function(){matches=[];sel=-1;drawDd();});
  box.appendChild(inp);
- ffCleanList(initial).forEach(put);
+ ffCleanList(initial).forEach(function(t){put(t,true);});
  ready=true;
  drawPills();drawDd();
  return {
   el:$("div",{class:"fld",style:"flex:none"},$("span",{textContent:label}),box,dd),
-  values:function(){var out=vals.slice();ffCleanList(inp.value.split(/[,，]/)).forEach(function(t){if(out.indexOf(t)<0)out.push(t);});return out;},
-  add:function(arr){var before=vals.length;ffCleanList(arr).forEach(put);if(vals.length!==before){drawPills();suggest();}}
+  values:function(){
+   var out=vals.slice();
+   ffCleanList(inp.value.split(/[,，]/)).forEach(function(t){
+    var v=t;
+    if(typeof opts.resolveToken==="function"){
+     var rr=opts.resolveToken(t);
+     if(rr&&typeof rr==="object")v=String(rr.value||t).trim();
+     else if(typeof rr==="string"&&rr.trim())v=rr.trim();
+    }
+    if(v&&out.indexOf(v)<0)out.push(v);
+   });
+   return out;
+  },
+  rawPending:function(){return ffCleanList(inp.value.split(/[,，]/));},
+  add:function(arr){var before=vals.length;ffCleanList(arr).forEach(function(t){put(t,false);});if(vals.length!==before){drawPills();suggest();}}
  };
 }
 function ffSeriesAutoInput(label,initialVal,getOptions,opts){
@@ -492,7 +993,8 @@ function ffLoadAllText(){
    if(!missingDocIds.length&&!missingBodyIds.length&&ffIndexItems.length){
     return true;
    }
-   if(ffQuotaPaused()||isOffline){
+   var useD1=ffBodyUseD1();
+   if((ffQuotaPaused()&&!useD1)||isOffline){
     applyFallbackFromIdb();
     var cTasks=[];
     missingDocIds.forEach(function(id){
@@ -510,6 +1012,7 @@ function ffLoadAllText(){
    }
    var total=ffIndexItems.length;
    var fetchMissingDocs=async function(){
+    if(ffQuotaPaused()){applyFallbackFromIdb();return;}
     if(!missingDocIds.length&&total>0)return;
     if(total>0&&missingDocIds.length<=50&&missingDocIds.length*2<=Math.max(10,total)){
      var putDocs=[];
@@ -539,6 +1042,21 @@ function ffLoadAllText(){
    };
    var fetchMissingBodies=async function(){
     if(!missingBodyIds.length&&total>0)return;
+    if(useD1){
+     var d1Put=[];
+     for(var di=0;di<missingBodyIds.length;di+=8){
+      var dsl=missingBodyIds.slice(di,di+8);
+      await Promise.all(dsl.map(function(id){
+       return ffBodyRemoteGet(id).then(function(r){
+        var html=r&&r.exists?r.contentHtml:"";
+        ffBodyCache[id]=html;
+        d1Put.push({key:ffRemoteDocKey(uid,id),val:{contentHtml:html,cu:idxCuMap[id]||0}});
+       }).catch(function(){});
+      }));
+     }
+     if(d1Put.length)ffIdbPutMany("novel_contents",d1Put);
+     return;
+    }
     if(total>0&&missingBodyIds.length<=40&&missingBodyIds.length*2<=Math.max(10,total)){
      var putBodies=[];
      for(var i=0;i<missingBodyIds.length;i+=15){
@@ -690,6 +1208,12 @@ async function ffRestoreAllData(novels,onProgress){
  if(!prepared.length)return 0;
  if(remote){
   if(ffQuotaPaused())throw fsQuotaAbortError();
+  var useD1Imp=ffBodyUseD1();
+  if(useD1Imp){
+   await ffBodyRemotePutBatch(prepared,function(bi,bt){
+    if(onProgress)onProgress(40+Math.round((bi/Math.max(1,bt))*25),"본문 복원 중 "+bi+"/"+bt);
+   });
+  }
   var chunks=[],curC=[],curB=0;
   for(var ci=0;ci<prepared.length;ci++){
    if(curC.length&&(curC.length>=80||curB+prepared[ci].bytes>1300000)){
@@ -703,7 +1227,7 @@ async function ffRestoreAllData(novels,onProgress){
    var b=fdb.batch();
    chunks[si].forEach(function(item){
     b.set(ffNovelRef(item.id),item.meta);
-    b.set(ffContentRef(item.id),{contentHtml:item.contentHtml});
+    if(!useD1Imp)b.set(ffContentRef(item.id),{contentHtml:item.contentHtml});
    });
    try{await b.commit();}
    catch(err){
@@ -711,7 +1235,7 @@ async function ffRestoreAllData(novels,onProgress){
     if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
     throw err;
    }
-   if(onProgress)onProgress(55+Math.round(((si+1)/chunks.length)*35),"팬픽 복원 중 "+(si+1)+"/"+chunks.length);
+   if(onProgress)onProgress(65+Math.round(((si+1)/chunks.length)*25),"팬픽 복원 중 "+(si+1)+"/"+chunks.length);
   }
  }else{
   for(var li=0;li<prepared.length;li++){
@@ -881,6 +1405,8 @@ function ffMakeIndexItem(id,meta,charCount){
   s:meta.isSeries?(String(meta.series||"").trim()||"1"):"",
   n:meta.isAdult?1:0
  };
+ var cv=ffCleanCpVarsMap(meta.cpVars);
+ if(Object.keys(cv).length)row.cv=cv;
  var subStr=String(meta.subtitle||"").trim();
  if(subStr)row.sub=subStr;
  if(meta.updatedAt)row.u=Number(meta.updatedAt)||0;
@@ -1268,10 +1794,10 @@ function ffLoadNovelContent(id){
    ffBodyCache[id]=cached.contentHtml;
    return cached.contentHtml;
   }
-  return ffGetDocSmart(ffContentRef(id),false).then(function(snap){
-   var html=snap.exists?(snap.data().contentHtml||""):"";
+  return ffBodyRemoteGet(id).then(function(res){
+   var html=(res&&res.exists)?res.contentHtml:"";
    ffBodyCache[id]=html;
-   ffIdbPut("novel_contents",key,{contentHtml:html,cu:expectedCu}).catch(function(){});
+   ffIdbPut("novel_contents",key,{contentHtml:html,cu:expectedCu||(res&&res.cu)||0}).catch(function(){});
    return html;
   }).catch(function(err){
    if(cached&&typeof cached.contentHtml==="string"){
@@ -1290,10 +1816,13 @@ function ffSaveNovel(id,meta,contentHtml,opts){
  var prevDoc=ffDocCache[id]||null;
  var prevCu=(prevIdx&&Number(prevIdx.cu))||(prevDoc&&Number(prevDoc.contentUpdatedAt))||0;
  var cuVal=contentHtml!==undefined?nowTs:prevCu;
+ var normCpRes=ffNormalizeCpEntries(ffCps(meta.cp),meta.cpVars);
+ var cleanCpVars=normCpRes.cpVars;
  var cleanMeta=cleanDoc({
   title:String(meta.title||"제목 없음").trim()||"제목 없음",
   subtitle:String(meta.subtitle||"").trim(),
-  cp:String(meta.cp||"").trim(),
+  cp:normCpRes.cps.join(", "),
+  cpVars:Object.keys(cleanCpVars).length?cleanCpVars:undefined,
   fandom:String(meta.fandom||"").trim(),
   topTags:ffCleanList(meta.topTags),
   bottomTags:ffCleanList(meta.bottomTags),
@@ -1311,7 +1840,7 @@ function ffSaveNovel(id,meta,contentHtml,opts){
   updatedAt:nowTs,
   contentUpdatedAt:cuVal
  });
- ffCps(cleanMeta.cp).forEach(function(c){ffEnsureCpRecord(c,cleanMeta.fandom);});
+ normCpRes.cps.forEach(function(c){ffEnsureCpRecord(c,cleanMeta.fandom);});
  var prep=(user&&!user._cached&&ffIndexLoadedUid!==user.uid)?ffLoadIndex(false):Promise.resolve();
  var prevBodyProm=(contentHtml!==undefined&&(prevIdx||prevDoc))
   ?(ffBodyCache[id]!==undefined?Promise.resolve(ffBodyCache[id]):ffLoadNovelContent(id).catch(function(){return "";}))
@@ -1322,8 +1851,8 @@ function ffSaveNovel(id,meta,contentHtml,opts){
   if(onProgress)onProgress(70,"작품 정보 저장 중…");
   ffDocCache[id]=cleanMeta;
   delete ffTextCache[id];
-  var remote=ffIsRemote(),uid=user&&user.uid;
-  if(remote&&ffQuotaPaused())return Promise.reject(fsQuotaAbortError());
+  var remote=ffIsRemote(),uid=user&&user.uid,useD1=ffBodyUseD1();
+  if(remote&&!useD1&&ffQuotaPaused())return Promise.reject(fsQuotaAbortError());
   var bodyTasks=[],metaTasks=[];
   var removedUrls=[];
   if(contentHtml!==undefined){
@@ -1335,11 +1864,7 @@ function ffSaveNovel(id,meta,contentHtml,opts){
     removedUrls=prevUrls.filter(function(u){return nextUrls.indexOf(u)<0;});
    }
    if(remote){
-    bodyTasks.push(ffContentRef(id).set(cleanBody).catch(function(err){
-     ffReportFsError(err,"write","users/"+uid+"/novel_contents/"+id);
-     if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
-     throw err;
-    }));
+    bodyTasks.push(ffBodyRemotePut(id,cleanBody.contentHtml,cuVal));
     if(uid)ffIdbPut("novel_contents",ffRemoteDocKey(uid,id),{contentHtml:cleanBody.contentHtml,cu:cuVal}).catch(function(){});
    }else{
     bodyTasks.push(ffIdbPut("novel_contents",id,cleanBody));
@@ -1375,8 +1900,8 @@ function ffSaveNovel(id,meta,contentHtml,opts){
 async function ffSaveBodyOnly(id,rawBody,opts){
  opts=opts||{};
  var onProgress=typeof opts.onProgress==="function"?opts.onProgress:null;
- var remote=ffIsRemote(),uid=user&&user.uid;
- if(remote&&ffQuotaPaused())throw fsQuotaAbortError();
+ var remote=ffIsRemote(),uid=user&&user.uid,useD1=ffBodyUseD1();
+ if(remote&&!useD1&&ffQuotaPaused())throw fsQuotaAbortError();
  if(onProgress)onProgress(12,"기존 본문 확인 중");
  var prevHtml=ffBodyCache[id]!==undefined?ffBodyCache[id]:await ffLoadNovelContent(id).catch(function(){return "";});
  var prevUrls=collectCloudinaryUrlsFromHtml(prevHtml);
@@ -1402,21 +1927,22 @@ async function ffSaveBodyOnly(id,rawBody,opts){
  ffBodyCache[id]=finalHtml;
  delete ffTextCache[id];
  if(remote){
-  try{
-   await ffContentRef(id).set({contentHtml:finalHtml});
-  }catch(err){
-   ffReportFsError(err,"write","users/"+uid+"/novel_contents/"+id);
-   if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
-   throw err;
-  }
-  try{
-   await ffNovelRef(id).set({charCount:charCount,contentUpdatedAt:nowTs,updatedAt:nowTs},{merge:true});
-  }catch(err){
-   ffReportFsError(err,"write","users/"+uid+"/novels/"+id);
-   if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
-   throw err;
-  }
+  await ffBodyRemotePut(id,finalHtml,nowTs);
   if(uid)ffIdbPut("novel_contents",ffRemoteDocKey(uid,id),{contentHtml:finalHtml,cu:nowTs}).catch(function(){});
+  if(!ffQuotaPaused()){
+   try{
+    await ffNovelRef(id).set({charCount:charCount,contentUpdatedAt:nowTs,updatedAt:nowTs},{merge:true});
+   }catch(err){
+    ffReportFsError(err,"write","users/"+uid+"/novels/"+id);
+    if(!useD1){
+     if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
+     throw err;
+    }
+    note+=" · 목록 정보 동기화 대기";
+   }
+  }else if(useD1){
+   note+=" · 목록 정보 동기화 대기";
+  }
   if(ffDocCache[id]){
    ffDocCache[id]=Object.assign({},ffDocCache[id],{charCount:charCount,contentUpdatedAt:nowTs,updatedAt:nowTs});
    if(uid)ffIdbPut("novels",ffRemoteDocKey(uid,id),ffDocCache[id]).catch(function(){});
@@ -1435,7 +1961,7 @@ async function ffSaveBodyOnly(id,rawBody,opts){
  var nextIdx=ffIndexItems.map(function(x){
   return x.i===id?Object.assign({},x,{c:charCount,cu:nowTs,u:nowTs}):x;
  });
- await ffSaveIndexDoc(nextIdx);
+ if(!useD1||!ffQuotaPaused())await ffSaveIndexDoc(nextIdx);
  if(removedUrls.length)deleteUnusedCloudinaryUrls(removedUrls);
  renderIfIdle();
  return {note:note,charCount:charCount};
@@ -1460,7 +1986,7 @@ function ffDeleteNovel(id,opts){
   var nextIdx=ffIndexItems.filter(function(x){return x.i!==id;});
   var tasks=[
    remote?ffNovelRef(id).set({_deleted:true,updatedAt:delTs}).catch(function(err){ffReportFsError(err,"delete","users/"+uid+"/novels/"+id);if(isFirestoreQuotaError(err))throw fsQuotaAbortError();throw err;}):ffIdbDel("novels",id),
-   remote?ffContentRef(id).delete().catch(function(err){ffReportFsError(err,"delete","users/"+uid+"/novel_contents/"+id);if(isFirestoreQuotaError(err))throw fsQuotaAbortError();throw err;}):ffIdbDel("novel_contents",id),
+   remote?ffBodyRemoteDelete([id]):ffIdbDel("novel_contents",id),
    ffSaveIndexDoc(nextIdx)
   ];
   stack=stack.filter(function(m){return !(m.t&&m.t.indexOf("ff")===0&&m.id===id);});
@@ -1475,13 +2001,45 @@ function ffDeleteNovel(id,opts){
 }
 
 /* CP Helpers & Sheets */
-var _ffItemsGen=0,_ffCachedGen=-1,_ffCachedItemsRef=null,_ffCachedItemsLen=-1,_ffSeriesRecMap={},_ffCpListCache=[],_ffCpNameMap={};
+var _ffItemsGen=0,_ffCachedGen=-1,_ffCachedItemsRef=null,_ffCachedItemsLen=-1,_ffSeriesRecMap={},_ffCpListCache=[],_ffCpNameMap={},_ffCpNormMap={},_ffCpVarMap={};
 function ffInvalidateItemsCache(){_ffItemsGen++;}
+function ffNormCpKey(s){return String(s||"").trim().replace(/\s+/g,"").toLowerCase();}
+function ffCleanCpVarsMap(raw){
+ var out={};
+ if(!raw||typeof raw!=="object")return out;
+ Object.keys(raw).forEach(function(k){
+  var ck=String(k||"").trim(),vk=String(raw[k]||"").trim();
+  if(ck&&vk)out[ck]=vk;
+ });
+ return out;
+}
+function ffCpVariations(cp){
+ if(!cp||!Array.isArray(cp.variations))return [];
+ var out=[],seen={};
+ cp.variations.forEach(function(v){
+  if(!v||typeof v!=="object")return;
+  var nm=String(v.name||"").trim();
+  if(!nm)return;
+  var vid=String(v.id||"").trim()||("v_"+nid());
+  if(seen[vid])return;
+  seen[vid]=1;
+  var g0=(v.gong&&typeof v.gong==="object")?v.gong:{};
+  var s0=(v.su&&typeof v.su==="object")?v.su:{};
+  out.push({
+   id:vid,
+   name:nm,
+   photo:String(v.photo||""),
+   gong:{photo:String(g0.photo||""),name:String(g0.name||"").trim(),realName:String(g0.realName||"").trim(),birth:String(g0.birth||"")},
+   su:{photo:String(s0.photo||""),name:String(s0.name||"").trim(),realName:String(s0.realName||"").trim(),birth:String(s0.birth||"")}
+  });
+ });
+ return out;
+}
 function ffEnsureItemsCache(){
  var len=items?items.length:0;
  if(_ffCachedGen===_ffItemsGen&&_ffCachedItemsRef===items&&_ffCachedItemsLen===len)return;
  _ffCachedGen=_ffItemsGen;_ffCachedItemsRef=items;_ffCachedItemsLen=len;
- var sMap={},cpList=[],cpMap={};
+ var sMap={},cpList=[],cpMap={},normMap={},varMap={};
  for(var i=0;i<len;i++){
   var x=items[i];
   if(!x)continue;
@@ -1498,24 +2056,184 @@ function ffEnsureItemsCache(){
   return (b.created||0)-(a.created||0);
  });
  for(var j=0;j<cpList.length;j++){
-  var cn=String(cpList[j].name||"").trim();
-  if(cn&&!cpMap[cn])cpMap[cn]=cpList[j];
+  var rec=cpList[j];
+  var cn=String(rec.name||"").trim();
+  if(cn&&!cpMap[cn]){
+   cpMap[cn]=rec;
+   var nk=ffNormCpKey(cn);
+   if(nk&&!normMap[nk])normMap[nk]=rec;
+  }
+  if(Array.isArray(rec.variations)){
+   for(var vi=0;vi<rec.variations.length;vi++){
+    var v=rec.variations[vi];
+    if(!v||!v.name||!v.id)continue;
+    var vnk=ffNormCpKey(v.name);
+    if(vnk&&!varMap[vnk])varMap[vnk]={cp:rec,variation:v};
+   }
+  }
  }
  _ffSeriesRecMap=sMap;
  _ffCpListCache=cpList;
  _ffCpNameMap=cpMap;
+ _ffCpNormMap=normMap;
+ _ffCpVarMap=varMap;
 }
 function ffCpItems(){
  ffEnsureItemsCache();
  return _ffCpListCache.slice();
 }
+function ffResolveCpInput(rawName){
+ var target=String(rawName||"").trim();
+ if(!target)return {canonical:"",cp:null,varId:"",variation:null,matchedByVar:false};
+ ffEnsureItemsCache();
+ if(_ffCpNameMap[target]){
+  return {canonical:_ffCpNameMap[target].name,cp:_ffCpNameMap[target],varId:"",variation:null,matchedByVar:false};
+ }
+ var nk=ffNormCpKey(target);
+ if(nk&&_ffCpNormMap[nk]){
+  return {canonical:_ffCpNormMap[nk].name,cp:_ffCpNormMap[nk],varId:"",variation:null,matchedByVar:false};
+ }
+ if(nk&&_ffCpVarMap[nk]){
+  var hit=_ffCpVarMap[nk];
+  return {canonical:hit.cp.name,cp:hit.cp,varId:hit.variation.id,variation:hit.variation,matchedByVar:true};
+ }
+ return {canonical:target,cp:null,varId:"",variation:null,matchedByVar:false};
+}
+function ffNormalizeCpEntries(rawNames,baseVars){
+ var vars=ffCleanCpVarsMap(baseVars);
+ var out=[],seen={};
+ ffCleanList(rawNames).forEach(function(raw){
+  var r=ffResolveCpInput(raw);
+  if(!r.canonical)return;
+  if(!seen[r.canonical]){seen[r.canonical]=1;out.push(r.canonical);}
+  if(r.matchedByVar&&r.varId)vars[r.canonical]=r.varId;
+ });
+ var pruned={};
+ out.forEach(function(cn){if(vars[cn])pruned[cn]=vars[cn];});
+ return {cps:out,cpVars:pruned};
+}
+function ffApplyCpVariation(cp,varId){
+ if(!cp)return cp;
+ var vid=String(varId||"").trim();
+ if(!vid)return cp;
+ var vars=ffCpVariations(cp);
+ var found=null;
+ for(var i=0;i<vars.length;i++){if(vars[i].id===vid){found=vars[i];break;}}
+ if(!found)return cp;
+ var mergeMem=function(base,ov){
+  base=base||{};ov=ov||{};
+  return {
+   photo:ov.photo||base.photo||"",
+   name:ov.name||base.name||"",
+   realName:ov.realName||base.realName||"",
+   birth:ov.birth||base.birth||""
+  };
+ };
+ return Object.assign({},cp,{
+  name:found.name||cp.name,
+  photo:found.photo||cp.photo||"",
+  gong:mergeMem(cp.gong,found.gong),
+  su:mergeMem(cp.su,found.su),
+  _baseName:cp.name,
+  _varId:found.id,
+  _varName:found.name
+ });
+}
+function ffEffCpVars(idx,doc){
+ var out={};
+ var isSer=(doc&&doc.isSeries!==undefined)?!!doc.isSeries:!!(idx&&idx.s);
+ var serName=isSer?((doc&&doc.series!==undefined)?(String(doc.series||"").trim()||"시리즈 미지정"):ffSeriesNameOf(idx)):"";
+ if(serName){
+  var sRec=ffSeriesRec(serName);
+  if(sRec&&sRec.cpVars)Object.assign(out,ffCleanCpVarsMap(sRec.cpVars));
+ }
+ if(idx&&idx.cv)Object.assign(out,ffCleanCpVarsMap(idx.cv));
+ if(doc&&doc.cpVars)Object.assign(out,ffCleanCpVarsMap(doc.cpVars));
+ return out;
+}
+function ffCpDisplayLabel(canonicalName,cpVars){
+ var cn=String(canonicalName||"").trim();
+ if(!cn)return "";
+ var vars=ffCleanCpVarsMap(cpVars);
+ var vid=vars[cn];
+ if(!vid)return cn;
+ var cp=ffCpByName(cn);
+ if(!cp)return cn;
+ var d=ffApplyCpVariation(cp,vid);
+ return (d&&d.name)||cn;
+}
+function ffCpNameConflictCheck(cpId,canonicalName,variations){
+ var cKey=ffNormCpKey(canonicalName);
+ if(!cKey)return "커플링 명을 입력하세요";
+ var seen={};
+ seen[cKey]=canonicalName;
+ for(var i=0;i<variations.length;i++){
+  var vn=String(variations[i].name||"").trim();
+  if(!vn)return "바리에이션 이름을 모두 입력하세요";
+  var vk=ffNormCpKey(vn);
+  if(seen[vk])return "중복된 이름이 있어요: "+vn;
+  seen[vk]=vn;
+ }
+ var all=ffCpItems();
+ for(var j=0;j<all.length;j++){
+  var other=all[j];
+  if(!other||other.id===cpId)continue;
+  var ok=ffNormCpKey(other.name);
+  if(ok&&seen[ok])return "다른 CP와 이름이 겹쳐요: "+seen[ok];
+  var ovars=ffCpVariations(other);
+  for(var vi=0;vi<ovars.length;vi++){
+   var ovk=ffNormCpKey(ovars[vi].name);
+   if(ovk&&seen[ovk])return "다른 CP의 바리에이션과 이름이 겹쳐요: "+seen[ovk];
+  }
+ }
+ return "";
+}
+function ffCpVarPicker(getCps,getVars,setVars){
+ var box=$("div",{class:"ff-cp-var-picker",style:"display:none"});
+ var draw=function(){
+  var cps=ffCleanList(getCps());
+  var curVars=ffCleanCpVarsMap(getVars());
+  var rows=[];
+  cps.forEach(function(cn){
+   var cp=ffCpByName(cn);
+   var vars=ffCpVariations(cp);
+   if(vars.length)rows.push({cn:cn,vars:vars,selected:curVars[cn]||""});
+  });
+  box.textContent="";
+  if(!rows.length){box.style.display="none";return;}
+  box.style.display="";
+  box.appendChild($("span",{class:"s",style:"font-weight:700",textContent:"CP 바리에이션"}));
+  rows.forEach(function(row){
+   var chipWrap=$("div",{class:"chips",style:"margin:0"});
+   var pickVar=function(vid){
+    var next=ffCleanCpVarsMap(getVars());
+    if(vid)next[row.cn]=vid;
+    else delete next[row.cn];
+    setVars(next);
+    draw();
+   };
+   chipWrap.appendChild($("span",{class:"chip"+(!row.selected?" on":""),textContent:"기본 "+row.cn,on:{click:function(){pickVar("");}}}));
+   row.vars.forEach(function(v){
+    chipWrap.appendChild($("span",{class:"chip"+(row.selected===v.id?" on":""),textContent:v.name,on:{click:function(){pickVar(row.selected===v.id?"":v.id);}}}));
+   });
+   box.appendChild($("div",{class:"ff-cp-var-prow"},
+    rows.length>1?$("span",{class:"ff-cp-var-pname",textContent:row.cn}):null,
+    chipWrap
+   ));
+  });
+ };
+ draw();
+ return {el:box,refresh:draw};
+}
 function ffAllCpCards(){
  var list=ffCpItems(),seen={};
  list.forEach(function(cp){var n=String(cp.name||"").trim();if(n)seen[n]=1;});
  var pushCp=function(n){
-  if(!seen[n]){
-   seen[n]=1;
-   list.push({id:null,_virtual:true,name:n,group:"",photo:"",gong:{},su:{}});
+  var res=ffResolveCpInput(n);
+  var cn=res.canonical||String(n||"").trim();
+  if(cn&&!seen[cn]){
+   seen[cn]=1;
+   list.push({id:null,_virtual:true,name:cn,group:"",photo:"",gong:{},su:{}});
   }
  };
  ffIndexItems.forEach(function(x){ffCps(ffEffCpStr(x)).forEach(pushCp);});
@@ -1529,6 +2247,22 @@ function ffCpOptions(){
  ffIndexItems.forEach(function(x){ffCps(ffEffCpStr(x)).forEach(add);});
  items.forEach(function(r){if(r.kind==="ff_series")ffCps(r.cp).forEach(add);});
  return list;
+}
+function ffCpInputOptions(){
+ var list=[],seen={};
+ var add=function(n){n=String(n||"").trim();if(n&&!seen[n]){seen[n]=1;list.push(n);}};
+ ffCpItems().forEach(function(cp){
+  add(cp.name);
+  ffCpVariations(cp).forEach(function(v){add(v.name);});
+ });
+ ffIndexItems.forEach(function(x){ffCps(ffEffCpStr(x)).forEach(add);});
+ items.forEach(function(r){if(r.kind==="ff_series")ffCps(r.cp).forEach(add);});
+ return list;
+}
+function ffCpOptionLabel(opt){
+ var r=ffResolveCpInput(opt);
+ if(r.matchedByVar&&r.canonical)return r.variation.name+" → "+r.canonical;
+ return opt;
 }
 function ffCpGroupOptions(){
  var cnt={};
@@ -1551,7 +2285,7 @@ function ffCpByName(name){
  var target=String(name||"").trim();
  if(!target)return null;
  ffEnsureItemsCache();
- return _ffCpNameMap[target]||null;
+ return _ffCpNameMap[target]||_ffCpNormMap[ffNormCpKey(target)]||null;
 }
 function ffEnsureCpRecord(cpName,groupHint){
  var target=String(cpName||"").trim();
@@ -1578,10 +2312,27 @@ async function ffRenameCpOnNovels(oldName,newName,onProgress){
  var patchTs=Date.now();
  var affectedIds=[];
  var renamed={};
+ var renamedCv={};
+ var moveVarKey=function(raw){
+  var m=ffCleanCpVarsMap(raw);
+  if(!m[oldN])return null;
+  var val=m[oldN];
+  delete m[oldN];
+  if(newN)m[newN]=val;
+  return m;
+ };
  var nextIdx=ffIndexItems.map(function(x){
   if(ffCps(x.a).indexOf(oldN)>=0){
    affectedIds.push(x.i);
    renamed[x.i]=ffCps(ffCps(x.a).map(function(c){return c===oldN?newN:c;}).join(",")).join(", ");
+   var nextCv=moveVarKey(x.cv);
+   if(nextCv!==null){
+    renamedCv[x.i]=nextCv;
+    var rowCopy=Object.assign({},x,{a:renamed[x.i],u:patchTs});
+    if(Object.keys(nextCv).length)rowCopy.cv=nextCv;
+    else delete rowCopy.cv;
+    return rowCopy;
+   }
    return Object.assign({},x,{a:renamed[x.i],u:patchTs});
   }
   return x;
@@ -1589,7 +2340,13 @@ async function ffRenameCpOnNovels(oldName,newName,onProgress){
  items.forEach(function(r){
   if(r.kind==="ff_series"&&ffCps(r.cp).indexOf(oldN)>=0){
    var nextCp=ffCps(ffCps(r.cp).map(function(c){return c===oldN?newN:c;}).join(",")).join(", ");
-   saveQuiet(Object.assign({},r,{cp:nextCp}));
+   var updSer=Object.assign({},r,{cp:nextCp});
+   var nextSerVars=moveVarKey(r.cpVars);
+   if(nextSerVars!==null){
+    if(Object.keys(nextSerVars).length)updSer.cpVars=nextSerVars;
+    else delete updSer.cpVars;
+   }
+   saveQuiet(updSer);
   }
  });
  [ffFilter,ffSearchCfg].forEach(function(cfg){
@@ -1600,7 +2357,11 @@ async function ffRenameCpOnNovels(oldName,newName,onProgress){
  affectedIds.forEach(function(nid0){
   delete ffTextCache[nid0];
   if(ffDocCache[nid0]){
-   ffDocCache[nid0]=Object.assign({},ffDocCache[nid0],{cp:renamed[nid0],updatedAt:patchTs});
+   var patchDoc={cp:renamed[nid0],updatedAt:patchTs};
+   if(renamedCv.hasOwnProperty(nid0))patchDoc.cpVars=Object.keys(renamedCv[nid0]).length?renamedCv[nid0]:null;
+   var nextDoc=Object.assign({},ffDocCache[nid0],patchDoc);
+   if(nextDoc.cpVars===null)delete nextDoc.cpVars;
+   ffDocCache[nid0]=nextDoc;
    if(remote&&uid)ffIdbPut("novels",ffRemoteDocKey(uid,nid0),ffDocCache[nid0]).catch(function(){});
   }else if(remote&&uid){
    ffIdbDel("novels",ffRemoteDocKey(uid,nid0)).catch(function(){});
@@ -1613,7 +2374,9 @@ async function ffRenameCpOnNovels(oldName,newName,onProgress){
    var slice=affectedIds.slice(i,i+200);
    var batch=fdb.batch();
    slice.forEach(function(nid0){
-    batch.set(ffNovelRef(nid0),{cp:renamed[nid0],updatedAt:patchTs},{merge:true});
+    var pObj={cp:renamed[nid0],updatedAt:patchTs};
+    if(renamedCv.hasOwnProperty(nid0))pObj.cpVars=Object.keys(renamedCv[nid0]).length?renamedCv[nid0]:firebase.firestore.FieldValue.delete();
+    batch.set(ffNovelRef(nid0),pObj,{merge:true});
    });
    try{await batch.commit();}
    catch(err){
@@ -1629,6 +2392,10 @@ async function ffRenameCpOnNovels(oldName,newName,onProgress){
    var d=ffDocCache[nid1]||(await ffIdbGet("novels",nid1));
    if(d){
     var upd=Object.assign({},d,{cp:renamed[nid1],updatedAt:patchTs});
+    if(renamedCv.hasOwnProperty(nid1)){
+     if(Object.keys(renamedCv[nid1]).length)upd.cpVars=renamedCv[nid1];
+     else delete upd.cpVars;
+    }
     ffDocCache[nid1]=upd;
     await ffIdbPut("novels",nid1,upd);
    }
@@ -1662,14 +2429,23 @@ function ffCpViewSheet(cp,m){
   return $("div",{class:"empty",textContent:"CP 정보를 찾을 수 없어요"});
  }
  var stats=ffCpStatsMap()[cp.name]||{count:0,chars:0};
- var gong=cp.gong||{},su=cp.su||{};
- return $("div",null,
-  $("div",{class:"row",style:"justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px"},
-   cp.photo?$("img",{class:"ff-cp-view-cover",src:cp.photo,alt:"",style:"cursor:zoom-in",on:{click:function(){ffOpenImagePopup(cp.photo);}}}):null,
+ var vars=ffCpVariations(cp);
+ var selVarId=(m&&m._selVarId!==undefined)?m._selVarId:((m&&m.varId)||"");
+ if(selVarId&&!vars.some(function(v){return v.id===selVarId;}))selVarId="";
+ var wrap=$("div");
+ var draw=function(){
+  wrap.textContent="";
+  var shown=ffApplyCpVariation(cp,selVarId);
+  var gong=shown.gong||{},su=shown.su||{};
+  wrap.appendChild($("div",{class:"row",style:"justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px"},
+   shown.photo?$("img",{class:"ff-cp-view-cover",src:shown.photo,alt:"",style:"cursor:zoom-in",on:{click:function(){ffOpenImagePopup(shown.photo);}}}):null,
    $("div",{style:"min-width:0;flex:1"},
     cp.group?$("div",{class:"s",style:"font-weight:700;margin-bottom:2px",textContent:cp.group}):null,
-    $("div",{class:"sh",style:"margin:0;text-align:left",textContent:cp.name||"CP"}),
-    $("div",{class:"s",style:"margin-top:3px",textContent:"백업 작품 "+stats.count+"편"})
+    $("div",{class:"sh",style:"margin:0;text-align:left"},
+     shown.name||"CP",
+     selVarId?$("span",{class:"ff-cp-var-badge",textContent:cp.name}):null
+    ),
+    $("div",{class:"s",style:"margin-top:3px",textContent:"백업 작품 "+stats.count+"편"+(vars.length?" · 바리에이션 "+vars.length+"개":"")})
    ),
    btn("작품 보기",function(){
     ffTab="백업";
@@ -1680,12 +2456,24 @@ function ffCpViewSheet(cp,m){
     if(typeof ffMarkHistoryPush==="function")ffMarkHistoryPush();
     render();
    },"ghost")
-  ),
-  $("div",{class:"ff-cp-pair"},
+  ));
+  if(vars.length){
+   var sw=$("div",{class:"ff-cp-var-sw"});
+   sw.appendChild($("span",{class:"chip"+(!selVarId?" on":""),textContent:"기본 · "+cp.name,on:{click:function(){
+    selVarId="";if(m)m._selVarId="";draw();
+   }}}));
+   vars.forEach(function(v){
+    sw.appendChild($("span",{class:"chip"+(selVarId===v.id?" on":""),textContent:v.name,on:{click:function(){
+     selVarId=v.id;if(m)m._selVarId=v.id;draw();
+    }}}));
+   });
+   wrap.appendChild(sw);
+  }
+  wrap.appendChild($("div",{class:"ff-cp-pair"},
    ffCpMemberBlock("공",gong),
    ffCpMemberBlock("수",su)
-  ),
-  $("div",{class:"row",style:"margin-top:10px;flex-wrap:nowrap"},
+  ));
+  wrap.appendChild($("div",{class:"row",style:"margin-top:10px;flex-wrap:nowrap"},
    gb("edit",cp._virtual?"정보 입력":"수정",function(){
     push(cp.id?{t:"ffcpform",id:cp.id}:{t:"ffcpform",cpName:cp.name});
    }),
@@ -1714,8 +2502,10 @@ function ffCpViewSheet(cp,m){
      }
     });
    },"red")
-  )
- );
+  ));
+ };
+ draw();
+ return wrap;
 }
 function ffCpFormSheet(x,m){
  if(!x&&m&&m.cpName){
@@ -1807,34 +2597,116 @@ function ffCpFormSheet(x,m){
   return col;
  };
 
+ var varDrafts=ffCpVariations(x).map(function(v){
+  return {
+   id:v.id,
+   name:v.name,
+   photo:v.photo||"",
+   gong:{photo:v.gong.photo||"",name:v.gong.name||"",realName:v.gong.realName||"",birth:v.gong.birth||""},
+   su:{photo:v.su.photo||"",name:v.su.name||"",realName:v.su.realName||"",birth:v.su.birth||""},
+   _openMem:!!(v.gong.photo||v.gong.name||v.gong.realName||v.gong.birth||v.su.photo||v.su.name||v.su.realName||v.su.birth)
+  };
+ });
+ var varListEl=$("div");
+ var drawVars=function(){
+  varListEl.textContent="";
+  if(!varDrafts.length){
+   varListEl.appendChild($("div",{class:"s",style:"margin-top:4px",textContent:"다른 작품에서 다른 이름이나 사진으로 불리는 경우 추가하세요."}));
+   return;
+  }
+  varDrafts.forEach(function(vd,vi){
+   var nmInp=$("input",{placeholder:"바리에이션 이름",value:vd.name||"",oninput:function(){vd.name=this.value;}});
+   var memGrid=$("div",{class:"ff-cp-var-mem-grid",style:vd._openMem?"":"display:none"});
+   var memToggle=$("button",{type:"button",class:"ff-cp-var-mem-toggle",textContent:vd._openMem?"공/수 덮어쓰기 접기":"공/수 이름·사진 덮어쓰기",on:{click:function(){
+    vd._openMem=!vd._openMem;
+    memGrid.style.display=vd._openMem?"":"none";
+    this.textContent=vd._openMem?"공/수 덮어쓰기 접기":"공/수 이름·사진 덮어쓰기";
+   }}});
+   var vgN=$("input",{placeholder:"비우면 대표 공 이름",value:vd.gong.name||"",oninput:function(){vd.gong.name=this.value;}});
+   var vgR=$("input",{placeholder:"비우면 대표 본명",value:vd.gong.realName||"",oninput:function(){vd.gong.realName=this.value;}});
+   var vgB=$("input",{type:"date",value:vd.gong.birth||"",onchange:function(){vd.gong.birth=this.value;}});
+   var vsN=$("input",{placeholder:"비우면 대표 수 이름",value:vd.su.name||"",oninput:function(){vd.su.name=this.value;}});
+   var vsR=$("input",{placeholder:"비우면 대표 본명",value:vd.su.realName||"",oninput:function(){vd.su.realName=this.value;}});
+   var vsB=$("input",{type:"date",value:vd.su.birth||"",onchange:function(){vd.su.birth=this.value;}});
+   memGrid.appendChild($("div",{class:"s",style:"font-weight:700",textContent:"공"}));
+   memGrid.appendChild($("div",{class:"ff-cp-split"},
+    mkPhotoCol(function(){return vd.gong.photo;},function(val){vd.gong.photo=val;},true),
+    $("div",{class:"ff-cp-fields-col"},fld("이름",clr(vgN)),fld("본명",clr(vgR)))
+   ));
+   memGrid.appendChild(fld("생년월일",vgB));
+   memGrid.appendChild($("div",{class:"s",style:"font-weight:700;margin-top:4px",textContent:"수"}));
+   memGrid.appendChild($("div",{class:"ff-cp-split"},
+    mkPhotoCol(function(){return vd.su.photo;},function(val){vd.su.photo=val;},true),
+    $("div",{class:"ff-cp-fields-col"},fld("이름",clr(vsN)),fld("본명",clr(vsR)))
+   ));
+   memGrid.appendChild(fld("생년월일",vsB));
+   varListEl.appendChild($("div",{class:"ff-cp-var-box"},
+    $("div",{class:"ff-cp-var-hd"},
+     $("span",{class:"ff-cp-var-lbl",textContent:"바리에이션 "+(vi+1)}),
+     btn("삭제",function(){varDrafts.splice(vi,1);drawVars();},"ghost ff-cp-del-btn")
+    ),
+    $("div",{class:"ff-cp-split"},
+     mkPhotoCol(function(){return vd.photo;},function(val){vd.photo=val;},false),
+     $("div",{class:"ff-cp-fields-col"},fld("표시 이름",clr(nmInp)))
+    ),
+    memToggle,
+    memGrid
+   ));
+  });
+ };
+ drawVars();
+
  var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   var nm=cpNameAuto.value();
   if(!nm){toast("커플링 명을 입력하세요");return;}
+  var snapId=x?x.id:("cp_"+nid());
+  var snapVars=varDrafts.map(function(vd){
+   return {
+    id:vd.id||("v_"+nid()),
+    name:String(vd.name||"").trim(),
+    photo:vd.photo||"",
+    gong:{photo:vd.gong.photo||"",name:String(vd.gong.name||"").trim(),realName:String(vd.gong.realName||"").trim(),birth:vd.gong.birth||""},
+    su:{photo:vd.su.photo||"",name:String(vd.su.name||"").trim(),realName:String(vd.su.realName||"").trim(),birth:vd.su.birth||""}
+   };
+  });
+  var conflictErr=ffCpNameConflictCheck(snapId,nm,snapVars);
+  if(conflictErr){toast(conflictErr);return;}
   var oldNm=(x&&x.name)||((m&&m.cpName)||"");
   var snapGroup=groupAuto.value();
   var snapCp=cpPhoto,snapGongP=gongPhoto,snapSuP=suPhoto;
   var snapGong={photo:snapGongP,name:gName.value.trim(),realName:gReal.value.trim(),birth:gBirth.value};
   var snapSu={photo:snapSuP,name:sName.value.trim(),realName:sReal.value.trim(),birth:sBirth.value};
   var snapIsEdit=!!x;
-  var snapId=x?x.id:("cp_"+nid());
   var snapOrder=(x&&typeof x.order==="number")?x.order:ffCpItems().length;
   var snapCreated=(x&&x.created)||Date.now();
-  var cpHasUpload=isRemoteCloud()&&(isDataImgUrl(snapCp)||isDataImgUrl(snapGongP)||isDataImgUrl(snapSuP));
+  var varHasUpload=isRemoteCloud()&&snapVars.some(function(v){return isDataImgUrl(v.photo)||isDataImgUrl(v.gong.photo)||isDataImgUrl(v.su.photo);});
+  var cpHasUpload=(isRemoteCloud()&&(isDataImgUrl(snapCp)||isDataImgUrl(snapGongP)||isDataImgUrl(snapSuP)))||varHasUpload;
   var cpRenameCnt=(oldNm&&oldNm!==nm)?ffIndexItems.filter(function(w0){return ffHasCp(w0,oldNm);}).length:0;
   var cpHeavy=cpHasUpload||cpRenameCnt>=10;
   pop();
   if(cpHeavy)toast("작업 목록으로 이동했습니다");
   (cpHeavy?startBgJob:runQuickTask)(nm,async function(prog){
    var cP=snapCp,gP=snapGongP,sP=snapSuP;
-   if(isRemoteCloud()&&(isDataImgUrl(cP)||isDataImgUrl(gP)||isDataImgUrl(sP))){
-    prog(28,"이미지 업로드 중…");
-    var urls=await Promise.all([
-     tryUploadToCloudinary(cP,"cp"),
-     tryUploadToCloudinary(gP,"cp"),
-     tryUploadToCloudinary(sP,"cp")
-    ]);
-    cP=urls[0];gP=urls[1];sP=urls[2];
+   var outVars=snapVars.map(function(v){return Object.assign({},v,{gong:Object.assign({},v.gong),su:Object.assign({},v.su)});});
+   if(isRemoteCloud()){
+    var needBase=isDataImgUrl(cP)||isDataImgUrl(gP)||isDataImgUrl(sP);
+    if(needBase||varHasUpload)prog(28,"이미지 업로드 중…");
+    if(needBase){
+     var urls=await Promise.all([
+      tryUploadToCloudinary(cP,"cp"),
+      tryUploadToCloudinary(gP,"cp"),
+      tryUploadToCloudinary(sP,"cp")
+     ]);
+     cP=urls[0];gP=urls[1];sP=urls[2];
+    }
+    if(varHasUpload){
+     await Promise.all(outVars.map(async function(v){
+      if(isDataImgUrl(v.photo))v.photo=await tryUploadToCloudinary(v.photo,"cp");
+      if(isDataImgUrl(v.gong.photo))v.gong.photo=await tryUploadToCloudinary(v.gong.photo,"cp");
+      if(isDataImgUrl(v.su.photo))v.su.photo=await tryUploadToCloudinary(v.su.photo,"cp");
+     }));
+    }
    }
    prog(58,"CP 정보 저장 중…");
    var nextDoc={
@@ -1845,10 +2717,12 @@ function ffCpFormSheet(x,m){
     photo:cP,
     gong:Object.assign({},snapGong,{photo:gP}),
     su:Object.assign({},snapSu,{photo:sP}),
+    variations:outVars,
     order:snapOrder,
     created:snapCreated
    };
    saveQuiet(nextDoc);
+   ffInvalidateItemsCache();
    if(oldNm&&oldNm!==nm){
     await ffRenameCpOnNovels(oldNm,nm,function(p,lbl){prog(p,lbl);});
    }
@@ -1889,6 +2763,23 @@ function ffCpFormSheet(x,m){
     )
    ),
    $("div",{style:"margin-top:8px"},fld("생년월일",sBirth))
+  ),
+  $("div",{class:"set-sec",style:"margin-top:2px;padding:12px"},
+   $("div",{class:"row",style:"justify-content:space-between;align-items:center;margin-bottom:4px"},
+    $("h3",{style:"margin:0",textContent:"바리에이션"}),
+    btn("+ 바리에이션 추가",function(){
+     varDrafts.push({
+      id:"v_"+nid(),
+      name:"",
+      photo:"",
+      gong:{photo:"",name:"",realName:"",birth:""},
+      su:{photo:"",name:"",realName:"",birth:""},
+      _openMem:false
+     });
+     drawVars();
+    },"ghost")
+   ),
+   varListEl
   )
  );
  return form;
@@ -1909,7 +2800,9 @@ function ffLoadJsZip(){
  return _ffJsZipPromise;
 }
 function ffBytesToRawStr(uint8){
- var out="",CHUNK=32768;
+ if(uint8&&!(uint8 instanceof Uint8Array)&&uint8.byteLength!==undefined)uint8=new Uint8Array(uint8);
+ if(!uint8||!uint8.length)return "";
+ var out="",CHUNK=16384;
  for(var i=0;i<uint8.length;i+=CHUNK){
   out+=String.fromCharCode.apply(null,uint8.subarray(i,i+CHUNK));
  }
@@ -1955,7 +2848,7 @@ function ffLatin1ToBytes(str){
  return arr;
 }
 function ffDecodeQPBytes(raw,charset,hasExplicit){
- var cleaned=raw.replace(/=[ \t]*\r?\n/g,"");
+ var cleaned=String(raw||"").replace(/=[ \t]*(?:\r\n|\n|\r)/g,"");
  var bytes=[];
  for(var i=0;i<cleaned.length;i++){
   var ch=cleaned[i];
@@ -1995,9 +2888,9 @@ function ffDecodeHeaderText(str){
  return out;
 }
 function ffParseMimeHeaders(hdrStr){
- var unfolded=hdrStr.replace(/\r?\n[ \t]+/g," ");
+ var unfolded=String(hdrStr||"").replace(/(?:\r\n|\n|\r)[ \t]+/g," ");
  var map={};
- unfolded.split(/\r?\n/).forEach(function(line){
+ unfolded.split(/\r\n|\n|\r/).forEach(function(line){
   var idx=line.indexOf(":");
   if(idx>0){
    var k=line.slice(0,idx).trim().toLowerCase();
@@ -2014,57 +2907,74 @@ function ffExtractMimeParam(val,param){
  return m?(m[1]||m[2]||m[3]||"").trim():"";
 }
 function ffSplitHeaderBody(raw){
- var m=/\r?\n\r?\n/.exec(raw);
+ var m=/(?:\r\n\r\n|\n\n|\r\r)/.exec(raw);
  if(!m)return {hdr:"",body:raw};
  return {hdr:raw.slice(0,m.index),body:raw.slice(m.index+m[0].length)};
+}
+function ffFindMimeBoundaryHits(body,bnd){
+ if(!bnd)return [];
+ var esc=bnd.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+ var sepRe=new RegExp("(?:^|\\r\\n|\\n|\\r)--"+esc+"(--)?(?:[ \\t]*(?:\\r\\n|\\n|\\r)|[ \\t]*$)","g");
+ var hits=[],m;
+ while((m=sepRe.exec(body))!==null){hits.push({idx:m.index,end:m.index+m[0].length,close:!!m[1]});}
+ return hits;
 }
 function ffCollectMimeParts(raw,out){
  var sp=ffSplitHeaderBody(raw);
  var h=ffParseMimeHeaders(sp.hdr);
  var ct=h["content-type"]||"";
  var bnd=ffExtractMimeParam(ct,"boundary");
- if(/multipart\//i.test(ct)&&bnd){
-  var esc=bnd.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
-  var sepRe=new RegExp("(?:^|\\r?\\n)--"+esc+"(--)?(?:[ \\t]*\\r?\\n|$)","g");
-  var hits=[],m;
-  while((m=sepRe.exec(sp.body))!==null){hits.push({idx:m.index,end:m.index+m[0].length,close:!!m[1]});}
-  for(var i=0;i<hits.length;i++){
-   if(hits[i].close)break;
-   var start=hits[i].end;
-   var end=i+1<hits.length?hits[i+1].idx:sp.body.length;
-   var chunk=sp.body.slice(start,end).replace(/\r?\n$/,"");
-   if(chunk)ffCollectMimeParts(chunk,out);
+ if(/multipart\//i.test(ct)){
+  var hits=bnd?ffFindMimeBoundaryHits(sp.body,bnd):[];
+  if(!hits.length&&bnd&&bnd.indexOf("--")===0){
+   hits=ffFindMimeBoundaryHits(sp.body,bnd.slice(2));
   }
-  return h;
+  if(!hits.length){
+   var autoM=/(?:^|\r\n|\n|\r)--([^\r\n]{4,120})(?:[ \t]*(?:\r\n|\n|\r)|[ \t]*$)/.exec(sp.body);
+   if(autoM){
+    var guess=autoM[1].replace(/--$/,"").trim();
+    if(guess)hits=ffFindMimeBoundaryHits(sp.body,guess);
+   }
+  }
+  if(hits.length){
+   for(var i=0;i<hits.length;i++){
+    if(hits[i].close)break;
+    var start=hits[i].end;
+    var end=i+1<hits.length?hits[i+1].idx:sp.body.length;
+    var chunk=sp.body.slice(start,end).replace(/(?:\r\n|\n|\r)$/,"");
+    if(chunk)ffCollectMimeParts(chunk,out);
+   }
+   return h;
+  }
  }
  out.push({headers:h,rawBody:sp.body});
  return h;
 }
 function ffDecodeMimePartText(part){
- var h=part.headers;
+ var h=part.headers||{};
  var enc=(h["content-transfer-encoding"]||"").trim().toLowerCase();
  var rawCs=ffExtractMimeParam(h["content-type"]||"","charset");
  var hasExplicit=!!rawCs;
- if(enc==="quoted-printable")return ffDecodeQPBytes(part.rawBody,rawCs,hasExplicit);
- if(enc==="base64")return ffDecodeB64Bytes(part.rawBody,rawCs,hasExplicit);
+ if(enc.indexOf("quoted-printable")===0)return ffDecodeQPBytes(part.rawBody,rawCs,hasExplicit);
+ if(enc.indexOf("base64")===0)return ffDecodeB64Bytes(part.rawBody,rawCs,hasExplicit);
  return ffDecodeBytes(ffLatin1ToBytes(part.rawBody),rawCs,hasExplicit);
 }
 function ffDecodeMimePartDataUrl(part){
- var h=part.headers;
+ var h=part.headers||{};
  var ct=(h["content-type"]||"application/octet-stream").split(";")[0].trim().toLowerCase();
  var enc=(h["content-transfer-encoding"]||"").trim().toLowerCase();
  var b64="";
- if(enc==="base64")b64=part.rawBody.replace(/\s+/g,"");
+ if(enc.indexOf("base64")===0)b64=part.rawBody.replace(/\s+/g,"");
  else{
-  var bytes=enc==="quoted-printable"?(function(){
-   var c=part.rawBody.replace(/=[ \t]*\r?\n/g,""),a=[];
+  var bytes=enc.indexOf("quoted-printable")===0?(function(){
+   var c=part.rawBody.replace(/=[ \t]*(?:\r\n|\n|\r)/g,""),a=[];
    for(var i=0;i<c.length;i++){
     if(c[i]==="="&&i+2<c.length&&/^[0-9a-fA-F]{2}$/.test(c.slice(i+1,i+3))){a.push(parseInt(c.slice(i+1,i+3),16));i+=2;continue;}
     a.push(c.charCodeAt(i)&0xff);
    }
    return new Uint8Array(a);
   })():ffLatin1ToBytes(part.rawBody);
-  var bin="",CHUNK=32768;
+  var bin="",CHUNK=16384;
   for(var j=0;j<bytes.length;j+=CHUNK)bin+=String.fromCharCode.apply(null,bytes.subarray(j,j+CHUNK));
   b64=btoa(bin);
  }
@@ -2075,8 +2985,24 @@ function ffParseMhtBytes(uint8){
  var raw=ffBytesToRawStr(uint8).replace(/^(?:\xef\xbb\xbf|\uFEFF|[\r\n\t ])+/,"");
  var parts=[];
  var topH=ffCollectMimeParts(raw,parts);
- var htmlPart=parts.find(function(p){return /text\/html/i.test(p.headers["content-type"]||"");})||parts[0];
+ var htmlPart=parts.find(function(p){return /text\/html|application\/xhtml\+xml/i.test(p.headers["content-type"]||"");});
  var html=htmlPart?ffDecodeMimePartText(htmlPart):"";
+ if(!html){
+  for(var pi=0;pi<parts.length;pi++){
+   var candCt=(parts[pi].headers["content-type"]||"").toLowerCase();
+   if(candCt.indexOf("image/")===0||candCt.indexOf("text/css")===0||candCt.indexOf("font/")===0)continue;
+   var dec=ffDecodeMimePartText(parts[pi]);
+   if(dec&&(/<html\b|<body\b|<p\b|<div\b/i.test(dec)||!htmlPart)){
+    htmlPart=parts[pi];
+    html=dec;
+    if(/<html\b|<body\b/i.test(dec))break;
+   }
+  }
+ }
+ if(!htmlPart&&parts[0]){
+  htmlPart=parts[0];
+  html=ffDecodeMimePartText(htmlPart);
+ }
  var resMap={};
  parts.forEach(function(p){
   var ct=(p.headers["content-type"]||"").toLowerCase();
@@ -2780,24 +3706,28 @@ function ffShouldOmitAccept(){
  return !!(window.__phNative&&window.__phNative.isNative&&window.__phNative.isNative())||/Android/i.test(navigator.userAgent||"");
 }
 function ffReadFileAsUint8(fileObj){
- if(fileObj&&fileObj.bytes)return Promise.resolve(fileObj.bytes);
+ if(fileObj&&fileObj.bytes){
+  return Promise.resolve(fileObj.bytes instanceof Uint8Array?fileObj.bytes:new Uint8Array(fileObj.bytes));
+ }
  if(!fileObj)return Promise.resolve(new Uint8Array(0));
- return new Promise(function(resolve,reject){
-  try{
-   var fr=new FileReader();
-   fr.onload=function(){resolve(new Uint8Array(fr.result||0));};
-   fr.onerror=function(){
-    if(typeof fileObj.arrayBuffer==="function"){
-     fileObj.arrayBuffer().then(function(b){resolve(new Uint8Array(b));},reject);
-    }else reject(fr.error||new Error("파일 읽기 실패"));
-   };
-   fr.readAsArrayBuffer(fileObj);
-  }catch(e){
-   if(typeof fileObj.arrayBuffer==="function"){
-    fileObj.arrayBuffer().then(function(b){resolve(new Uint8Array(b));},reject);
-   }else reject(e);
-  }
- });
+ var readViaFr=function(){
+  return new Promise(function(resolve,reject){
+   try{
+    var fr=new FileReader();
+    fr.onload=function(){resolve(new Uint8Array(fr.result||0));};
+    fr.onerror=function(){reject(fr.error||new Error("파일 읽기 실패"));};
+    fr.readAsArrayBuffer(fileObj);
+   }catch(e){reject(e);}
+  });
+ };
+ if(typeof fileObj.arrayBuffer==="function"){
+  return fileObj.arrayBuffer().then(function(b){
+   var u=new Uint8Array(b||0);
+   if(u.length)return u;
+   return readViaFr();
+  },readViaFr);
+ }
+ return readViaFr();
 }
 function ffSniffFileKind(name,uint8,mime){
  var low=String(name||"").trim().toLowerCase();
@@ -2807,14 +3737,14 @@ function ffSniffFileKind(name,uint8,mime){
  if(/\.txt$/i.test(low))return "txt";
  var lm=String(mime||"").toLowerCase();
  if(lm.indexOf("zip")>=0)return "zip";
- if(/rfc822|mimearchive|multipart\/related|mhtml|x-mht/.test(lm))return "mht";
+ if(/rfc822|mimearchive|multipart\/(?:related|mixed|alternative)|mhtml|x-mht/.test(lm))return "mht";
  if(/text\/html|xhtml/.test(lm))return "html";
  if(uint8&&uint8.length>=4){
   if(uint8[0]===0x50&&uint8[1]===0x4b&&(uint8[2]===0x03||uint8[2]===0x05))return "zip";
   var lim=Math.min(uint8.length,8192),sample="";
   for(var i=0;i<lim;i++)sample+=String.fromCharCode(uint8[i]);
-  var ls=sample.toLowerCase();
-  if(/mime-version:|snapshot-content-location:|content-type:\s*multipart\/related/.test(ls)||(ls.indexOf("from:")===0&&ls.indexOf("multipart/related")>=0))return "mht";
+  var ls=sample.replace(/^(?:\xef\xbb\xbf|[\r\n\t ])+/,"").toLowerCase();
+  if(/mime-version:|snapshot-content-location:|content-type:\s*multipart\/(?:related|mixed|alternative)|saved by blink/.test(ls)||(ls.indexOf("from:")===0&&ls.indexOf("multipart/")>=0)||(ls.indexOf("subject:")>=0&&ls.indexOf("content-transfer-encoding:")>=0))return "mht";
   if(ls.indexOf("<!doctype html")>=0||ls.indexOf("<html")>=0||ls.indexOf("<head")>=0||ls.indexOf("<body")>=0)return "html";
  }
  return "";
@@ -3314,14 +4244,15 @@ function ffBulkDelete(ids){
    }
   }
   if(remote){
-   var delTs=Date.now();
+   var delTs=Date.now(),useD1Del=ffBodyUseD1();
+   if(useD1Del)await ffBodyRemoteDelete(delIds);
    for(var i=0;i<delIds.length;i+=150){
     if(ffQuotaPaused())throw fsQuotaAbortError();
     var slice=delIds.slice(i,i+150);
     var batch=fdb.batch();
     slice.forEach(function(id){
      batch.set(ffNovelRef(id),{_deleted:true,updatedAt:delTs});
-     batch.delete(ffContentRef(id));
+     if(!useD1Del)batch.delete(ffContentRef(id));
     });
     try{await batch.commit();}
     catch(err){
@@ -3753,6 +4684,7 @@ function ffSeriesMeta(name,optList){
   subtitle:(rec&&rec.subtitle)||"",
   cp:cps.join(", "),
   cps:cps,
+  cpVars:ffCleanCpVarsMap(rec&&rec.cpVars),
   topTags:topTags,
   bottomTags:bottomTags,
   workTags:workTags,
@@ -3899,9 +4831,11 @@ function ffSeriesSheet(m){
     ),
     meta.subtitle?$("div",{class:"s",style:"margin-top:3px;font-weight:600;color:var(--sub)",textContent:meta.subtitle}):null,
     cpNames.length?$("div",{class:"ff-ser-tags",style:"margin-top:5px"},...cpNames.map(function(c){
-     return $("span",{class:"ff-ser-tag",style:"cursor:pointer",textContent:c,on:{click:function(){
+     var dLbl=ffCpDisplayLabel(c,meta.cpVars);
+     var dVarId=(meta.cpVars&&meta.cpVars[c])||"";
+     return $("span",{class:"ff-ser-tag",style:"cursor:pointer",textContent:dLbl,on:{click:function(){
       var cpRec=ffCpByName(c);
-      push(cpRec?{t:"ffcpview",id:cpRec.id}:{t:"ffcpview",cpName:c});
+      push(cpRec?{t:"ffcpview",id:cpRec.id,varId:dVarId}:{t:"ffcpview",cpName:c});
      }}});
     })):null,
     allTags.length?$("div",{class:"ff-ser-tags"},...allTags.map(function(t){return $("span",{class:"ff-ser-tag",textContent:"#"+t});})):null
@@ -3942,7 +4876,22 @@ function ffSeriesEditSheet(m){
  var poster=(rec&&rec.poster)||"";
  var nameInp=$("input",{placeholder:"시리즈명",required:true,value:seriesName==="시리즈 미지정"?"":seriesName});
  var subInp=$("input",{placeholder:"부제",value:(rec&&rec.subtitle)||""});
- var cpTok=ffTokenInput("커플링",meta0.cps,ffCpOptions);
+ var serCpVars=ffCleanCpVarsMap(meta0.cpVars);
+ var serVarPicker=ffCpVarPicker(function(){return cpTok.values();},function(){return serCpVars;},function(v){serCpVars=v;});
+ var cpTok=ffTokenInput("커플링",meta0.cps,ffCpInputOptions,function(){serVarPicker.refresh();},{
+  formatOption:ffCpOptionLabel,
+  resolveToken:function(raw){
+   var r=ffResolveCpInput(raw);
+   return {value:r.canonical,varId:r.matchedByVar?r.varId:"",matchedByVar:r.matchedByVar};
+  },
+  onResolved:function(rr){
+   if(rr.matchedByVar&&rr.varId){
+    serCpVars[rr.value]=rr.varId;
+    serVarPicker.refresh();
+   }
+  }
+ });
+ serVarPicker.refresh();
  var topTok=ffTokenInput("공 태그",meta0.topTags,function(){return ffFieldValues("gt");});
  var botTok=ffTokenInput("수 태그",meta0.bottomTags,function(){return ffFieldValues("gb");});
  var workTok=ffTokenInput("작품 태그",meta0.workTags,function(){return ffFieldValues("g");});
@@ -3997,7 +4946,9 @@ function ffSeriesEditSheet(m){
   ev.preventDefault();
   var nextName=nameInp.value.trim()||(seriesName==="시리즈 미지정"?"시리즈 미지정":"");
   if(!nextName){toast("시리즈명을 입력하세요");return;}
-  var cpVals=ffCleanList(cpTok.values());
+  var normSerCp=ffNormalizeCpEntries(cpTok.values(),serCpVars);
+  var cpVals=normSerCp.cps;
+  var cpVarsVals=normSerCp.cpVars;
   var topVals=ffCleanList(topTok.values());
   var botVals=ffCleanList(botTok.values());
   var workVals=ffCleanList(workTok.values());
@@ -4035,6 +4986,7 @@ function ffSeriesEditSheet(m){
     epOrder:nextOrder,
     created:(targetRec&&targetRec.created)||Date.now()
    };
+   if(Object.keys(cpVarsVals).length)nextRec.cpVars=cpVarsVals;
    cpVals.forEach(function(c){ffEnsureCpRecord(c,"");});
    var workingIdx=ffIndexItems;
    var idxDirty=false;
@@ -4067,6 +5019,7 @@ function ffSeriesEditSheet(m){
    )
   ),
   cpTok.el,
+  serVarPicker.el,
   topTok.el,
   botTok.el,
   workTok.el
@@ -4465,6 +5418,12 @@ function ffSplitSheet(m){
     var remote=ffIsRemote(),uid=user&&user.uid;
     if(remote){
      if(ffQuotaPaused())throw fsQuotaAbortError();
+     var useD1Split=ffBodyUseD1();
+     if(useD1Split){
+      await ffBodyRemotePutBatch(createdItems.map(function(item){
+       return {id:item.id,contentHtml:item.contentHtml,cu:item.meta&&item.meta.contentUpdatedAt||Date.now()};
+      }));
+     }
      var chunks=[],curC=[],curB=0;
      for(var ci=0;ci<createdItems.length;ci++){
       if(curC.length&&(curC.length>=100||curB+createdItems[ci].bytes>1400000)){
@@ -4478,7 +5437,7 @@ function ffSplitSheet(m){
       var slice=chunks[si],b=fdb.batch();
       slice.forEach(function(item){
        b.set(ffNovelRef(item.id),item.meta);
-       b.set(ffContentRef(item.id),{contentHtml:item.contentHtml});
+       if(!useD1Split)b.set(ffContentRef(item.id),{contentHtml:item.contentHtml});
       });
       try{await b.commit();}
       catch(err){
@@ -4491,7 +5450,7 @@ function ffSplitSheet(m){
      if(id&&deleteOrigSnap){
       prog(80,"원본 삭제 중");
       var origDelTs=Date.now();
-      await Promise.all([ffNovelRef(id).set({_deleted:true,updatedAt:origDelTs}),ffContentRef(id).delete()]).catch(function(err){
+      await Promise.all([ffNovelRef(id).set({_deleted:true,updatedAt:origDelTs}),ffBodyRemoteDelete([id])]).catch(function(err){
        ffReportFsError(err,"delete","users/"+uid+"/novels/"+id);
        if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
        throw err;
@@ -4644,6 +5603,11 @@ function fanficSettings(v){
  ));
  var totalChars=ffIndexItems.reduce(function(s,x){return s+(Number(x.c)||0);},0);
  var cpList=ffAllCpCards();
+ var bodyModeLbl=ffBodyUseD1()?"Cloudflare D1":"기존 Firestore";
+ var migMeta=ffBodyMigMeta();
+ var migSub=ffBodyUseD1()
+  ?("현재 사용 중: "+bodyModeLbl+(migMeta.d1Count!==undefined?" · "+migMeta.d1Count+"편":""))
+  :("현재 사용 중: "+bodyModeLbl+(migMeta.lastVerifiedAt?" · 최근 검증 "+migMeta.verifiedCount+"/"+migMeta.totalCount+"편":""));
  wrap.appendChild($("div",{class:"set-sec"},
   $("h3",{textContent:"아카이브 현황"}),
   $("div",{class:"s",style:"margin-bottom:10px",textContent:"작품 "+ffIndexItems.length+"편 · 총 "+ffFormatChars(totalChars)+" · CP "+cpList.length+"개"}),
@@ -4652,6 +5616,13 @@ function fanficSettings(v){
    btn("중복 정리",function(){push({t:"ffdupcheck"});},"ghost")
   )
  ));
+ if(ffIsRemote()){
+  wrap.appendChild($("div",{class:"set-sec"},
+   $("h3",{textContent:"본문 저장소 관리"}),
+   $("div",{class:"s",style:"margin-bottom:10px",textContent:migSub}),
+   btn("본문 이전 및 전환",function(){push({t:"ffbodymig"});},"ghost")
+  ));
+ }
  v.appendChild(wrap);
 }
 function fanficView(v){
@@ -5020,10 +5991,15 @@ function ffViewSheet(m){
     ),
     curSubtitle?$("div",{class:"ff-view-sub",textContent:curSubtitle}):null,
     $("div",{class:"wd-tags"},
-     ...ffCps(curCp).map(function(c){return $("span",{class:"wd-type",style:"color:var(--ac);cursor:pointer",textContent:c,on:{click:function(){
-      var cpRec=ffCpByName(c);
-      push(cpRec?{t:"ffcpview",id:cpRec.id}:{t:"ffcpview",cpName:c});
-     }}});}),
+     ...ffCps(curCp).map(function(c){
+      var vMap=ffEffCpVars(idx,doc);
+      var dLbl=ffCpDisplayLabel(c,vMap);
+      var dVarId=vMap[c]||"";
+      return $("span",{class:"wd-type",style:"color:var(--ac);cursor:pointer",textContent:dLbl,on:{click:function(){
+       var cpRec=ffCpByName(c);
+       push(cpRec?{t:"ffcpview",id:cpRec.id,varId:dVarId}:{t:"ffcpview",cpName:c});
+      }}});
+     }),
      curIsSeries
       ?$("span",{class:"wd-type",style:"cursor:pointer",textContent:curSeries||"시리즈",on:{click:function(){
        push({t:"ffseries",name:curSeries||"시리즈 미지정",cp:"전체"});
@@ -5088,14 +6064,16 @@ function ffViewSheet(m){
  return w;
 }
 
-function ffFillReaderCpPanel(panelEl,cpNames){
+function ffFillReaderCpPanel(panelEl,cpNames,cpVars){
  if(!panelEl)return;
  panelEl.textContent="";
  if(!Array.isArray(cpNames)||!cpNames.length)return;
 
+ var varMap=ffCleanCpVarsMap(cpVars);
  var statsMap=ffCpStatsMap();
  var cpList=cpNames.map(function(name){
-  return ffCpByName(name)||{id:null,_virtual:true,name:name,group:"",photo:"",gong:{},su:{}};
+  var base=ffCpByName(name)||{id:null,_virtual:true,name:name,group:"",photo:"",gong:{},su:{}};
+  return ffApplyCpVariation(base,varMap[base.name||name]);
  });
 
  var scroller=$("div",{class:"ff-rcp-scroll"});
@@ -5131,7 +6109,7 @@ function ffFillReaderCpPanel(panelEl,cpNames){
   }else if(gp||sp){
    phEl=$("div",{class:"ff-cp-photos"},$("img",{src:gp||sp,alt:""}));
   }
-  var st=statsMap[cp.name]||{count:0,chars:0};
+  var st=statsMap[cp._baseName||cp.name]||{count:0,chars:0};
   var memPair=[(cp.gong&&cp.gong.name)||"",(cp.su&&cp.su.name)||""].filter(Boolean).join(" × ");
 
   var inner=$("div",{class:"ff-cpflip-inner"});
@@ -5197,6 +6175,7 @@ function ffReaderOverlay(m,idxInStack){
  var curSeriesName=isPreview?"":ffSeriesNameOf(idxItem);
  var initCpStr=curSeriesName?(ffSeriesMeta(curSeriesName).cp||idxItem.a||""):(isPreview?((m.previewDoc&&m.previewDoc.cp)||""):((ffDocCache[id]&&ffDocCache[id].cp)||idxItem.a||""));
  var curCpNames=ffCps(initCpStr);
+ var curCpVars=isPreview?ffCleanCpVarsMap(m.previewDoc&&m.previewDoc.cpVars):ffEffCpVars(idxItem,ffDocCache[id]);
  var titleTxt=isPreview?((m.previewDoc&&m.previewDoc.title)||"미리보기"):((ffDocCache[id]&&ffDocCache[id].title)||idxItem.t||"작품 읽기");
  var titleEl=$("div",{class:"ff-rbar-title",textContent:titleTxt});
  var heartSvg='<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="none"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
@@ -5324,7 +6303,7 @@ function ffReaderOverlay(m,idxInStack){
   cpBtn.classList.toggle("on",cpPanelOpen);
   cpPanel.classList.toggle("open",cpPanelOpen);
   cpPanel.style.display=cpPanelOpen?"flex":"none";
-  if(cpPanelOpen)ffFillReaderCpPanel(cpPanel,curCpNames);
+  if(cpPanelOpen)ffFillReaderCpPanel(cpPanel,curCpNames,curCpVars);
  });
 
  var applyReaderStyle=function(){
@@ -5459,9 +6438,10 @@ function ffReaderOverlay(m,idxInStack){
 
   var cpList=ffCps(cp);
   curCpNames=cpList;
+  curCpVars=isPreview?ffCleanCpVarsMap(meta.cpVars):ffEffCpVars(idxItem,doc);
   cpBtn.style.display=cpList.length?"":"none";
   if(cpPanelOpen){
-   if(cpList.length)ffFillReaderCpPanel(cpPanel,cpList);
+   if(cpList.length)ffFillReaderCpPanel(cpPanel,cpList,curCpVars);
    else closeCpPanel();
   }
   var metaParts=[];
@@ -5471,7 +6451,7 @@ function ffReaderOverlay(m,idxInStack){
   scrollEl.appendChild($("div",{class:"ff-rhead"},
    $("h2",{textContent:t}),
    sub?$("div",{class:"ff-rsub",textContent:sub}):null,
-   cpList.length?$("div",{class:"ff-rcps"},...cpList.map(function(c){return $("span",{class:"ff-rcp-pill",textContent:c});})):null,
+   cpList.length?$("div",{class:"ff-rcps"},...cpList.map(function(c){return $("span",{class:"ff-rcp-pill",textContent:ffCpDisplayLabel(c,curCpVars)});})):null,
    metaParts.length?$("div",{class:"ff-rmeta",textContent:metaParts.join(" · ")}):null
   ));
   var bodyDiv=$("div",{class:"ff-rbody post-content"});
@@ -5861,7 +6841,22 @@ function ffFormSheet(m){
 
  var titleInp=$("input",{placeholder:"작품 제목",required:true,value:curTitle});
  var subInp=$("input",{placeholder:"부제",value:curSubtitle});
- var cpTok=ffTokenInput("커플링",ffCps(curCp),ffCpOptions);
+ var curCpVars=(existing&&existing.cpVars)?ffCleanCpVarsMap(existing.cpVars):ffCleanCpVarsMap(idxFallback.cv);
+ var cpVarPicker=ffCpVarPicker(function(){return cpTok.values();},function(){return curCpVars;},function(v){curCpVars=v;});
+ var cpTok=ffTokenInput("커플링",ffCps(curCp),ffCpInputOptions,function(){cpVarPicker.refresh();},{
+  formatOption:ffCpOptionLabel,
+  resolveToken:function(raw){
+   var r=ffResolveCpInput(raw);
+   return {value:r.canonical,varId:r.matchedByVar?r.varId:"",matchedByVar:r.matchedByVar};
+  },
+  onResolved:function(rr){
+   if(rr.matchedByVar&&rr.varId){
+    curCpVars[rr.value]=rr.varId;
+    cpVarPicker.refresh();
+   }
+  }
+ });
+ cpVarPicker.refresh();
  var topTok=ffTokenInput("공 태그",curTop,function(){return ffFieldValues("gt");});
  var bottomTok=ffTokenInput("수 태그",curBottom,function(){return ffFieldValues("gb");});
  var workTok=ffTokenInput("작품 태그",curWork,function(){return ffFieldValues("g");});
@@ -5870,6 +6865,8 @@ function ffFormSheet(m){
  var syncSeriesUi=function(){
   seriesFld.style.display=isSeries?"":"none";
   cpTok.el.style.display=isSeries?"none":"";
+  cpVarPicker.el.style.display=isSeries?"none":"";
+  if(!isSeries)cpVarPicker.refresh();
   topTok.el.style.display=isSeries?"none":"";
   bottomTok.el.style.display=isSeries?"none":"";
   workTok.el.style.display=isSeries?"none":"";
@@ -6066,9 +7063,13 @@ function ffFormSheet(m){
     }else{
      toast(filled.length?(filled.join("·")+"을(를) 불러왔어요"):"파일을 불러왔어요");
     }
-   }catch(e){toast("파일 분석 실패");}
-  }).catch(function(){
+   }catch(e){
+    console.error("ffForm parse error",e);
+    toast("파일 분석 실패"+(e&&e.message?" · "+e.message:""));
+   }
+  }).catch(function(e){
    inpEl.value="";
+   console.error("ffForm read error",e);
    toast("파일을 읽지 못했어요");
   });
  }};
@@ -6121,11 +7122,14 @@ function ffFormSheet(m){
   var draftBodySnap=draftBody;
   var estCharCnt=(existing&&existing.charCount)||(idxFallback.c)||0;
   var serNameVal=isSeries?serAuto.value():"";
-  var cpArr=cpTok.values(),topArr=topTok.values(),botArr=bottomTok.values(),workArr=workTok.values();
+  var normWorkCp=ffNormalizeCpEntries(cpTok.values(),curCpVars);
+  var cpArr=normWorkCp.cps,cpVarsOut=normWorkCp.cpVars;
+  var topArr=topTok.values(),botArr=bottomTok.values(),workArr=workTok.values();
   var meta={
    title:titleVal,
    subtitle:subInp.value.trim(),
    cp:isSeries?"":cpArr.join(", "),
+   cpVars:(!isSeries&&Object.keys(cpVarsOut).length)?cpVarsOut:undefined,
    fandom:curFandom,
    topTags:isSeries?[]:topArr,
    bottomTags:isSeries?[]:botArr,
@@ -6145,7 +7149,7 @@ function ffFormSheet(m){
    if(!ffSeriesHasMeta(sRec)&&(cpArr.length||topArr.length||botArr.length||workArr.length)){
     var epOrd=(sRec&&Array.isArray(sRec.epOrder))?sRec.epOrder.slice():[];
     if(epOrd.indexOf(targetId)<0)epOrd.push(targetId);
-    saveQuiet({
+    var seedSer={
      id:(sRec&&sRec.id)||("ffs_"+nid()),
      kind:"ff_series",
      name:serNameVal,
@@ -6158,7 +7162,9 @@ function ffFormSheet(m){
      poster:(sRec&&sRec.poster)||"",
      epOrder:epOrd,
      created:(sRec&&sRec.created)||Date.now()
-    });
+    };
+    if(Object.keys(cpVarsOut).length)seedSer.cpVars=cpVarsOut;
+    saveQuiet(seedSer);
    }
   }
   var formHasImgUpload=false;
@@ -6211,6 +7217,7 @@ function ffFormSheet(m){
   ),
   seriesFld,
   cpTok.el,
+  cpVarPicker.el,
   $("div",{class:"ff-tag-pair"},
    topTok.el,
    bottomTok.el
@@ -6335,6 +7342,8 @@ function ffBatchSheet(m){
       (function(file,entryName,entryMime,preBytes){
        entries.push({name:entryName,mime:entryMime,zipImgMapIdx:-1,readBytes:function(){return preBytes?Promise.resolve(preBytes):readBuf(file);}});
       })(f,f.name||("shared."+kind),fMime,fBytes);
+     }else{
+      addLog("지원하지 않는 형식: "+String((f&&f.name)||"파일"));
      }
     }
     entries.sort(function(a,b){return String(a.name||"").localeCompare(String(b.name||""),"ko",{numeric:true});});
@@ -6355,21 +7364,40 @@ function ffBatchSheet(m){
      var remote=ffIsRemote(),uid=user&&user.uid;
      if(remote){
       if(ffQuotaPaused())throw fsQuotaAbortError();
+      var useD1Batch=ffBodyUseD1();
+      var failedBodyIds={};
+      if(useD1Batch){
+       var d1Res=await ffBodyRemotePutBatch(slice.map(function(item){
+        return {id:item.id,contentHtml:item.contentHtml,cu:item.meta&&item.meta.contentUpdatedAt||Date.now()};
+       }));
+       d1Res.failed.forEach(function(f){
+        failedBodyIds[f.id]=f.error||"본문 저장 실패";
+       });
+       slice.forEach(function(item){
+        if(failedBodyIds[item.id]){
+         savedFailed++;
+         item._failed=true;
+         addLog("저장 실패 · "+item.name+" · "+failedBodyIds[item.id]);
+        }
+       });
+      }
+      var okSlice=useD1Batch?slice.filter(function(item){return !item._failed;}):slice;
+      if(!okSlice.length)return;
       try{
        var batch=fdb.batch();
-       slice.forEach(function(item){
+       okSlice.forEach(function(item){
         batch.set(ffNovelRef(item.id),item.meta);
-        batch.set(ffContentRef(item.id),{contentHtml:item.contentHtml});
+        if(!useD1Batch)batch.set(ffContentRef(item.id),{contentHtml:item.contentHtml});
        });
        await batch.commit();
       }catch(batchErr){
        ffReportFsError(batchErr,"write","users/"+uid+"/novels");
        if(isFirestoreQuotaError(batchErr))throw fsQuotaAbortError();
-       for(var si=0;si<slice.length;si++){
+       for(var si=0;si<okSlice.length;si++){
         if(ffQuotaPaused())throw fsQuotaAbortError();
-        var one=slice[si];
+        var one=okSlice[si];
         try{
-         await Promise.all([
+         await Promise.all(useD1Batch?[ffNovelRef(one.id).set(one.meta)]:[
           ffNovelRef(one.id).set(one.meta),
           ffContentRef(one.id).set({contentHtml:one.contentHtml})
          ]);
@@ -6904,8 +7932,8 @@ function ffImageCheckSheet(){
       var fit=ffFitBody(res.html);
       var patchTs=Date.now();
       var charCnt=ffPlainCharCount(fit.html);
-      await ffContentRef(t.id).set({contentHtml:fit.html});
-      await ffNovelRef(t.id).set({charCount:charCnt,contentUpdatedAt:patchTs,updatedAt:patchTs},{merge:true});
+      await ffBodyRemotePut(t.id,fit.html,patchTs);
+      if(!ffQuotaPaused())await ffNovelRef(t.id).set({charCount:charCnt,contentUpdatedAt:patchTs,updatedAt:patchTs},{merge:true});
       ffBodyCache[t.id]=fit.html;
       delete ffTextCache[t.id];
       if(ffDocCache[t.id]){
@@ -7297,14 +8325,15 @@ function ffDupCheckSheet(){
    var safeDelUrls=delUrls.filter(function(u){return !keepUrlSet[u];});
 
    if(remote){
-    var delTs=Date.now();
+    var delTs=Date.now(),useD1Dup=ffBodyUseD1();
+    if(useD1Dup)await ffBodyRemoteDelete(delIds);
     for(var i=0;i<delIds.length;i+=150){
      if(ffQuotaPaused())throw fsQuotaAbortError();
      var slice=delIds.slice(i,i+150);
      var batch=fdb.batch();
      slice.forEach(function(id){
       batch.set(ffNovelRef(id),{_deleted:true,updatedAt:delTs});
-      batch.delete(ffContentRef(id));
+      if(!useD1Dup)batch.delete(ffContentRef(id));
      });
      try{await batch.commit();}
      catch(err){

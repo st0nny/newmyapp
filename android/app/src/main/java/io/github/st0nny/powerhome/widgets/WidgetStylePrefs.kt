@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.widget.RemoteViews
 import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.data.AppPrefs
+import io.github.st0nny.powerhome.model.TodoCalItem
 import kotlin.math.sqrt
 
 /**
@@ -28,8 +29,26 @@ data class WidgetStyle(
     val showCalTodo: Boolean = true,
     val showCalMil: Boolean = true,
     val showCalDays: Boolean = true,
-    val showCalDiary: Boolean = true
+    val showCalDiary: Boolean = true,
+    val hiddenCalFolders: Set<String> = emptySet()
 ) {
+    fun isCalItemVisible(item: TodoCalItem): Boolean {
+        return when (item.layer) {
+            "todo" -> showCalTodo
+            "mil" -> showCalMil
+            "dday" -> showCalDays
+            "diary" -> showCalDiary
+            "cal" -> {
+                val key = if (item.folder.isBlank() || item.folder == "기본" || item.folder == "미분류") {
+                    WidgetStylePrefs.DEFAULT_CAL_FOLDER_KEY
+                } else {
+                    item.folder
+                }
+                !hiddenCalFolders.contains(key)
+            }
+            else -> true
+        }
+    }
     val isDark: Boolean
         get() = bgColor == "black"
 
@@ -115,7 +134,9 @@ object WidgetStylePrefs {
     private const val KEY_CAL_MIL_PREFIX = "cal_mil_"
     private const val KEY_CAL_DAYS_PREFIX = "cal_days_"
     private const val KEY_CAL_DIARY_PREFIX = "cal_diary_"
+    private const val KEY_CAL_HIDDEN_FOLDERS_PREFIX = "cal_hidden_folders_"
 
+    const val DEFAULT_CAL_FOLDER_KEY = "__default__"
     const val DEFAULT_BG_COLOR = "white"
     const val DEFAULT_OPACITY = 100
     const val DEFAULT_FONT_SCALE = 100
@@ -141,6 +162,7 @@ object WidgetStylePrefs {
             .putBoolean("$KEY_CAL_MIL_PREFIX$appWidgetId", style.showCalMil)
             .putBoolean("$KEY_CAL_DAYS_PREFIX$appWidgetId", style.showCalDays)
             .putBoolean("$KEY_CAL_DIARY_PREFIX$appWidgetId", style.showCalDiary)
+            .putStringSet("$KEY_CAL_HIDDEN_FOLDERS_PREFIX$appWidgetId", HashSet(style.hiddenCalFolders))
             .apply()
     }
 
@@ -153,6 +175,9 @@ object WidgetStylePrefs {
         val fontScale = prefs.getInt("$KEY_FONT_SCALE_PREFIX$appWidgetId", DEFAULT_FONT_SCALE)
         val dTitleScale = prefs.getInt("$KEY_DDAY_TITLE_SCALE_PREFIX$appWidgetId", DEFAULT_FONT_SCALE)
         val dValueScale = prefs.getInt("$KEY_DDAY_VALUE_SCALE_PREFIX$appWidgetId", DEFAULT_FONT_SCALE)
+        val hiddenFolders = prefs.getStringSet("$KEY_CAL_HIDDEN_FOLDERS_PREFIX$appWidgetId", null)
+            ?.let { HashSet(it) }
+            ?: emptySet()
         return WidgetStyle(
             bgColor = if (bg == "black") "black" else "white",
             opacity = opacity.coerceIn(0, 100),
@@ -162,7 +187,8 @@ object WidgetStylePrefs {
             showCalTodo = prefs.getBoolean("$KEY_CAL_TODO_PREFIX$appWidgetId", true),
             showCalMil = prefs.getBoolean("$KEY_CAL_MIL_PREFIX$appWidgetId", true),
             showCalDays = prefs.getBoolean("$KEY_CAL_DAYS_PREFIX$appWidgetId", true),
-            showCalDiary = prefs.getBoolean("$KEY_CAL_DIARY_PREFIX$appWidgetId", true)
+            showCalDiary = prefs.getBoolean("$KEY_CAL_DIARY_PREFIX$appWidgetId", true),
+            hiddenCalFolders = hiddenFolders
         )
     }
 
@@ -187,6 +213,7 @@ object WidgetStylePrefs {
             .remove("$KEY_CAL_MIL_PREFIX$appWidgetId")
             .remove("$KEY_CAL_DAYS_PREFIX$appWidgetId")
             .remove("$KEY_CAL_DIARY_PREFIX$appWidgetId")
+            .remove("$KEY_CAL_HIDDEN_FOLDERS_PREFIX$appWidgetId")
             .apply()
     }
 

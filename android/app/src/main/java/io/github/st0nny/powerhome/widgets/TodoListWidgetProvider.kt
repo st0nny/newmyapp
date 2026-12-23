@@ -47,6 +47,8 @@ class TodoListWidgetProvider : AppWidgetProvider() {
                 prefs.toggleTodoInSnapshot(todoId)
                 updateAll(context)
                 TodoCalendarWidgetProvider.updateAll(context)
+                CalendarWeekWidgetProvider.updateAll(context)
+                CalendarWeekWidgetProvider.updateAll(context)
             }
         }
     }

@@ -226,11 +226,20 @@
    var wStartD=new Date(by,bm-4,1),wEndD=new Date(by,bm+10,0);
    var wStart=(typeof ymd==="function")?ymd(wStartD.getFullYear(),wStartD.getMonth(),wStartD.getDate()):t;
    var wEnd=(typeof ymd==="function")?ymd(wEndD.getFullYear(),wEndD.getMonth(),wEndD.getDate()):t;
+   var wkMin=(typeof addDaysStr==="function")?addDaysStr(t,-1):t;
+   var wkMax=(typeof addDaysStr==="function")?addDaysStr(t,7):t;
+   if(wkMin&&wkMin<wStart)wStart=wkMin;
+   if(wkMax&&wkMax>wEnd)wEnd=wkMax;
    var all=(typeof items!=="undefined"&&Array.isArray(items))?items:[];
+   var ddCfg=(typeof getDdCfg==="function")?getDdCfg():null;
+   var calFolders=(ddCfg&&Array.isArray(ddCfg.calFolders)?ddCfg.calFolders:[]).map(function(f){
+    return {name:String((f&&f.name)||""),color:String((f&&f.color)||"#3182f6")};
+   }).filter(function(f){return !!f.name;});
    var calList=[];
    all.forEach(function(x){
     if(!x||!x.due)return;
     if(x.kind==="cal_event"){
+     var fk=typeof calFolderOf==="function"?calFolderOf(x,ddCfg):"";
      calList.push({
       id:String(x.id||""),
       text:String(x.text||""),
@@ -238,8 +247,9 @@
       end:String(x.end||""),
       status:"cal",
       done:false,
-      tag:typeof calFolderOf==="function"?(calFolderOf(x)||"기본"):"기본",
-      color:typeof calEventColorOf==="function"?calEventColorOf(x):"#3182f6",
+      tag:fk||"기본",
+      folder:fk,
+      color:typeof calEventColorOf==="function"?calEventColorOf(x,ddCfg):"#3182f6",
       order:typeof todoOrd==="function"?todoOrd(x,x.due):(typeof x.order==="number"?x.order:999999),
       time:String(x.time||""),
       layer:"cal"
@@ -318,6 +328,7 @@
     calMonth:bm+1,
     groups:[],
     calendarItems:calList,
+    calFolders:calFolders,
     holidays:buildHolidayMap(t,by)
    };
   }

@@ -96,27 +96,220 @@ function b64urlBytes(s) {
   return Uint8Array.from(b, (c) => c.charCodeAt(0));
 }
 
-// Firebase 로그인 토큰의 서명과 내용을 확인
-async function verifyUser(request, env) {
+const _jwkCache = { keys: null, exp: 0 };
+const FF_BODY_MAX_BYTES = 1900000;
+const FF_ID_RE = /^[a-zA-Z0-9._-]{1,128}$/;
+
+async function getFirebaseJwks() {
+  if (_jwkCache.keys && Date.now() < _jwkCache.exp) return _jwkCache.keys;
+  const res = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+  if (!res.ok) throw new Error("Failed to fetch JWKs");
+  const data = await res.json();
+  _jwkCache.keys = Array.isArray(data?.keys) ? data.keys : [];
+  _jwkCache.exp = Date.now() + 3600 * 1000;
+  return _jwkCache.keys;
+}
+
+// Firebase 로그인 토큰의 서명과 내용을 확인하고 UID 반환
+async function verifyUserWithUid(request, env, requireAllowlist) {
   try {
-    const token = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
-    const [h, p, sig] = token.split(".");
+    const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const [h, p, sig] = parts;
     const dec = (x) => JSON.parse(new TextDecoder().decode(b64urlBytes(x)));
     const head = dec(h);
     const body = dec(p);
     const projectId = (env.FIREBASE_PROJECT_ID || "myapp-80b2a").trim();
     const now = Math.floor(Date.now() / 1000);
-    if (head.alg !== "RS256" || body.aud !== projectId) return false;
-    if (body.iss !== `https://securetoken.google.com/${projectId}`) return false;
-    if (!(body.exp > now) || !env.ALLOWED_UID || body.sub !== env.ALLOWED_UID.trim()) return false;
-    const res = await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
-    const jwk = (await res.json()).keys.find((k) => k.kid === head.kid);
-    if (!jwk) return false;
+    if (head.alg !== "RS256" || body.aud !== projectId) return null;
+    if (body.iss !== `https://securetoken.google.com/${projectId}`) return null;
+    if (!(body.exp > now) || !body.sub) return null;
+    const allowedUid = String(env.ALLOWED_UID || "").trim();
+    if (requireAllowlist && !allowedUid) return null;
+    if (allowedUid && body.sub !== allowedUid) return null;
+    const keys = await getFirebaseJwks();
+    const jwk = keys.find((k) => k && k.kid === head.kid);
+    if (!jwk) return null;
     const algo = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
     const key = await crypto.subtle.importKey("jwk", jwk, algo, false, ["verify"]);
-    return crypto.subtle.verify(algo, key, b64urlBytes(sig), new TextEncoder().encode(`${h}.${p}`));
+    const valid = await crypto.subtle.verify(algo, key, b64urlBytes(sig), new TextEncoder().encode(`${h}.${p}`));
+    return valid ? String(body.sub) : null;
   } catch (_err) {
-    return false;
+    return null;
+  }
+}
+
+async function verifyUser(request, env) {
+  return Boolean(await verifyUserWithUid(request, env, true));
+}
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function fanficCorsHeaders(origin, env) {
+  return {
+    "Access-Control-Allow-Origin": uploadOrigin(origin, env) ? origin : "https://st0nny.github.io",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Vary": "Origin",
+  };
+}
+
+async function handleFanficBody(request, env, pathname) {
+  const origin = request.headers.get("Origin") || "";
+  const headers = fanficCorsHeaders(origin, env);
+  const reply = (data, status = 200) =>
+    new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...headers } });
+
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+
+  const uid = await verifyUserWithUid(request, env);
+  if (!uid) return reply({ error: "Unauthorized" }, 401);
+
+  if (!env.FF_DB) {
+    return reply({ error: "D1 binding FF_DB is not configured" }, 503);
+  }
+
+  const db = env.FF_DB;
+  const url = new URL(request.url);
+  const encoder = new TextEncoder();
+
+  try {
+    if (pathname === "/api/fanfic/body/status" && request.method === "GET") {
+      const row = await db
+        .prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(size_bytes), 0) AS total_bytes FROM novel_contents WHERE uid = ?")
+        .bind(uid)
+        .first();
+      return reply({
+        ok: true,
+        count: Number(row?.cnt || 0),
+        totalBytes: Number(row?.total_bytes || 0),
+        maxRowBytes: FF_BODY_MAX_BYTES,
+      });
+    }
+
+    if (pathname === "/api/fanfic/body/get" && request.method === "GET") {
+      const id = String(url.searchParams.get("id") || "").trim();
+      if (!FF_ID_RE.test(id)) return reply({ error: "Invalid id" }, 400);
+      const row = await db
+        .prepare("SELECT id, content_html, content_updated_at, size_bytes, sha256 FROM novel_contents WHERE uid = ? AND id = ?")
+        .bind(uid, id)
+        .first();
+      if (!row) return reply({ found: false, id });
+      return reply({
+        found: true,
+        id: row.id,
+        contentHtml: String(row.content_html ?? ""),
+        contentUpdatedAt: Number(row.content_updated_at || 0),
+        sizeBytes: Number(row.size_bytes || 0),
+        sha256: String(row.sha256 || ""),
+      });
+    }
+
+    if (pathname === "/api/fanfic/body/manifest" && request.method === "GET") {
+      const limit = Math.min(2000, Math.max(1, Number(url.searchParams.get("limit") || 1000)));
+      const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+      const totalRow = await db
+        .prepare("SELECT COUNT(*) AS cnt FROM novel_contents WHERE uid = ?")
+        .bind(uid)
+        .first();
+      const res = await db
+        .prepare("SELECT id, content_updated_at AS cu, size_bytes AS bytes, sha256 FROM novel_contents WHERE uid = ? ORDER BY id LIMIT ? OFFSET ?")
+        .bind(uid, limit, offset)
+        .all();
+      const rows = Array.isArray(res?.results) ? res.results : [];
+      return reply({
+        ok: true,
+        total: Number(totalRow?.cnt || 0),
+        offset,
+        items: rows.map((r) => ({
+          id: String(r.id),
+          cu: Number(r.cu || 0),
+          bytes: Number(r.bytes || 0),
+          sha256: String(r.sha256 || ""),
+        })),
+      });
+    }
+
+    if (pathname === "/api/fanfic/body/put" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const id = String(body?.id || "").trim();
+      if (!FF_ID_RE.test(id)) return reply({ error: "Invalid id" }, 400);
+      const html = String(body?.contentHtml ?? "");
+      const bytes = encoder.encode(html);
+      if (bytes.byteLength > FF_BODY_MAX_BYTES) {
+        return reply({ error: "Body exceeds D1 row size limit", maxRowBytes: FF_BODY_MAX_BYTES, sizeBytes: bytes.byteLength }, 413);
+      }
+      const now = Date.now();
+      const cu = Number(body?.contentUpdatedAt || 0) || now;
+      const hash = await sha256Hex(bytes);
+      await db
+        .prepare(
+          "INSERT INTO novel_contents (uid, id, content_html, content_updated_at, size_bytes, sha256, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT(uid, id) DO UPDATE SET content_html = excluded.content_html, content_updated_at = excluded.content_updated_at, " +
+          "size_bytes = excluded.size_bytes, sha256 = excluded.sha256, updated_at = excluded.updated_at"
+        )
+        .bind(uid, id, html, cu, bytes.byteLength, hash, now)
+        .run();
+      return reply({ ok: true, id, contentUpdatedAt: cu, sizeBytes: bytes.byteLength, sha256: hash });
+    }
+
+    if (pathname === "/api/fanfic/body/batch-put" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const rawItems = Array.isArray(body?.items) ? body.items : [];
+      if (!rawItems.length) return reply({ ok: true, saved: [], failed: [] });
+      if (rawItems.length > 40) return reply({ error: "Too many items per batch" }, 400);
+
+      const now = Date.now();
+      const stmts = [];
+      const saved = [];
+      const failed = [];
+      const sql =
+        "INSERT INTO novel_contents (uid, id, content_html, content_updated_at, size_bytes, sha256, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(uid, id) DO UPDATE SET content_html = excluded.content_html, content_updated_at = excluded.content_updated_at, " +
+        "size_bytes = excluded.size_bytes, sha256 = excluded.sha256, updated_at = excluded.updated_at";
+
+      for (const item of rawItems) {
+        const id = String(item?.id || "").trim();
+        if (!FF_ID_RE.test(id)) {
+          failed.push({ id, error: "Invalid id" });
+          continue;
+        }
+        const html = String(item?.contentHtml ?? "");
+        const bytes = encoder.encode(html);
+        if (bytes.byteLength > FF_BODY_MAX_BYTES) {
+          failed.push({ id, error: "Exceeds 1.9MB limit", sizeBytes: bytes.byteLength });
+          continue;
+        }
+        const cu = Number(item?.contentUpdatedAt || 0) || now;
+        const hash = await sha256Hex(bytes);
+        stmts.push(db.prepare(sql).bind(uid, id, html, cu, bytes.byteLength, hash, now));
+        saved.push({ id, contentUpdatedAt: cu, sizeBytes: bytes.byteLength, sha256: hash });
+      }
+      if (stmts.length) await db.batch(stmts);
+      return reply({ ok: true, saved, failed });
+    }
+
+    if (pathname === "/api/fanfic/body/delete" && request.method === "POST") {
+      const body = await request.json().catch(() => null);
+      const rawIds = Array.isArray(body?.ids) ? body.ids : (body?.id ? [body.id] : []);
+      const ids = [...new Set(rawIds.map((x) => String(x || "").trim()).filter((x) => FF_ID_RE.test(x)))].slice(0, 100);
+      if (!ids.length) return reply({ ok: true, deleted: 0 });
+      const stmts = ids.map((id) =>
+        db.prepare("DELETE FROM novel_contents WHERE uid = ? AND id = ?").bind(uid, id)
+      );
+      await db.batch(stmts);
+      return reply({ ok: true, deleted: ids.length });
+    }
+
+    return reply({ error: "Not found" }, 404);
+  } catch (err) {
+    return reply({ error: err?.message || "D1 error" }, 500);
   }
 }
 
@@ -226,6 +419,7 @@ export default {
     const pathname = new URL(request.url).pathname;
     if (pathname === "/api/cloudinary/upload") return handleUpload(request, env);
     if (pathname === "/api/cloudinary/delete") return handleDelete(request, env);
+    if (pathname.startsWith("/api/fanfic/body/")) return handleFanficBody(request, env, pathname);
     return baseWorker.fetch(request, env, ctx);
   },
 };

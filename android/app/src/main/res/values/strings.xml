@@ -6,6 +6,10 @@
     <string name="widget_todo_list_desc">어제 오늘 내일 할 일 목록</string>
     <string name="widget_todo_cal_label">캘린더</string>
     <string name="widget_todo_cal_desc">일정·할 일·군 복무·디데이·기록 캘린더</string>
+    <string name="widget_cal_week_label">주간 일정</string>
+    <string name="widget_cal_week_desc">어제를 포함한 일주일 일정 목록</string>
+    <string name="widget_cal_week_label">주간 일정</string>
+    <string name="widget_cal_week_desc">어제를 포함한 일주일 일정 목록</string>
     <string name="widget_weather_label">날씨</string>
     <string name="widget_weather_desc">24시간 기온과 눈·비 예보</string>
     <string name="widget_dday_label">디데이 카드</string>

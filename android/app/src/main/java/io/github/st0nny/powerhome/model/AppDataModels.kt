@@ -47,6 +47,11 @@ data class TodoDayGroup(
     val items: List<TodoGroupItem>
 )
 
+data class CalFolderInfo(
+    val name: String,
+    val color: String = "#3182F6"
+)
+
 data class TodoCalItem(
     val id: String,
     val text: String,
@@ -58,7 +63,8 @@ data class TodoCalItem(
     val color: String,
     val order: Int,
     val time: String,
-    val layer: String = "todo"
+    val layer: String = "todo",
+    val folder: String = ""
 )
 
 data class TodoSnapshot(
@@ -69,6 +75,7 @@ data class TodoSnapshot(
     val calMonth: Int = 1,
     val groups: List<TodoDayGroup> = emptyList(),
     val calendarItems: List<TodoCalItem> = emptyList(),
+    val calFolders: List<CalFolderInfo> = emptyList(),
     val holidays: Map<String, String> = emptyMap()
 )
 
@@ -166,6 +173,15 @@ data class SnapshotData(
             val cArr = tObj.optJSONArray("calendarItems") ?: JSONArray()
             for (i in 0 until cArr.length()) {
                 val c = cArr.optJSONObject(i) ?: continue
+                val layer = c.optString("layer", "todo")
+                val tag = c.optString("tag", "기본")
+                val rawFolder = if (c.has("folder")) {
+                    c.optString("folder", "")
+                } else if (layer == "cal" && tag != "기본" && tag != "미분류") {
+                    tag
+                } else {
+                    ""
+                }
                 calItems.add(
                     TodoCalItem(
                         id = c.optString("id", ""),
@@ -174,11 +190,26 @@ data class SnapshotData(
                         end = c.optString("end", ""),
                         status = c.optString("status", "todo"),
                         done = c.optBoolean("done", false),
-                        tag = c.optString("tag", "기본"),
+                        tag = tag,
                         color = c.optString("color", "#3182F6"),
                         order = c.optInt("order", 999999),
                         time = c.optString("time", ""),
-                        layer = c.optString("layer", "todo")
+                        layer = layer,
+                        folder = rawFolder.trim()
+                    )
+                )
+            }
+            val calFolders = mutableListOf<CalFolderInfo>()
+            val fArr = tObj.optJSONArray("calFolders") ?: JSONArray()
+            val seenFolders = mutableSetOf<String>()
+            for (i in 0 until fArr.length()) {
+                val f = fArr.optJSONObject(i) ?: continue
+                val name = f.optString("name", "").trim()
+                if (name.isBlank() || name == "기본" || name == "미분류" || !seenFolders.add(name)) continue
+                calFolders.add(
+                    CalFolderInfo(
+                        name = name,
+                        color = f.optString("color", "#3182F6").ifBlank { "#3182F6" }
                     )
                 )
             }
@@ -200,6 +231,7 @@ data class SnapshotData(
                 calMonth = tObj.optInt("calMonth", 1),
                 groups = groups,
                 calendarItems = calItems,
+                calFolders = calFolders,
                 holidays = holMap
             )
         }

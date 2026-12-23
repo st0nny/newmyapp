@@ -141,7 +141,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             val isHoliday: Boolean = false
         )
 
-        private fun holidayNameOf(holidays: Map<String, String>, dateStr: String): String {
+        internal fun holidayNameOf(holidays: Map<String, String>, dateStr: String): String {
             val fromSnap = holidays[dateStr]
             if (!fromSnap.isNullOrBlank()) return fromSnap
             if (dateStr.length < 10) return ""
@@ -203,14 +203,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                     val rngList = mutableListOf<TodoCalItem>()
                     for (x in calSnap.calendarItems) {
                         if (x.due.isBlank()) continue
-                        val allow = when (x.layer) {
-                            "todo" -> style.showCalTodo
-                            "mil" -> style.showCalMil
-                            "dday" -> style.showCalDays
-                            "diary" -> style.showCalDiary
-                            else -> true
-                        }
-                        if (!allow) continue
+                        if (!style.isCalItemVisible(x)) continue
                         if (x.end.isNotBlank() && x.end > x.due) rngList.add(x)
                         else evSingle.getOrPut(x.due) { mutableListOf() }.add(x)
                     }

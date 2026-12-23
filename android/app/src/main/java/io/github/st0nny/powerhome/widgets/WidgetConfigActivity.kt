@@ -15,16 +15,21 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.data.AppPrefs
+import io.github.st0nny.powerhome.model.CalFolderInfo
 import io.github.st0nny.powerhome.model.DdayItem
 
 class WidgetConfigActivity : AppCompatActivity() {
 
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var isDday: Boolean = false
-    private var isTodoCal: Boolean = false
+    private var isCalWidget: Boolean = false
 
     private lateinit var tvSubtitle: TextView
     private lateinit var ivPreviewBg: ImageView
@@ -45,12 +50,15 @@ class WidgetConfigActivity : AppCompatActivity() {
     private lateinit var sbDdayValueScale: SeekBar
     private lateinit var tvDdayValueScaleValue: TextView
     private lateinit var calLayersBox: View
+    private lateinit var calFoldersContainer: LinearLayout
     private lateinit var swCalTodo: Switch
     private lateinit var swCalMil: Switch
     private lateinit var swCalDays: Switch
     private lateinit var swCalDiary: Switch
     private lateinit var btnCancel: Button
     private lateinit var btnSave: Button
+    private val calFolderSwitches = linkedMapOf<String, Switch>()
+    private var initialHiddenCalFolders: Set<String> = emptySet()
     private var ddays: List<DdayItem> = emptyList()
     private var ddayIds: List<String> = emptyList()
 
@@ -71,7 +79,9 @@ class WidgetConfigActivity : AppCompatActivity() {
 
         val info = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)
         isDday = info?.provider?.className == DdayWidgetProvider::class.java.name
-        isTodoCal = info?.provider?.className == TodoCalendarWidgetProvider::class.java.name
+        val cls = info?.provider?.className
+        isCalWidget = cls == TodoCalendarWidgetProvider::class.java.name ||
+            cls == CalendarWeekWidgetProvider::class.java.name
 
         setContentView(R.layout.activity_widget_config)
         bindViews()
@@ -102,6 +112,7 @@ class WidgetConfigActivity : AppCompatActivity() {
         sbDdayValueScale = findViewById(R.id.sb_dday_value_scale)
         tvDdayValueScaleValue = findViewById(R.id.tv_dday_value_scale_value)
         calLayersBox = findViewById(R.id.cal_layers_box)
+        calFoldersContainer = findViewById(R.id.cal_folders_container)
         swCalTodo = findViewById(R.id.sw_cal_todo)
         swCalMil = findViewById(R.id.sw_cal_mil)
         swCalDays = findViewById(R.id.sw_cal_days)
@@ -125,10 +136,64 @@ class WidgetConfigActivity : AppCompatActivity() {
         swCalMil.isChecked = current.showCalMil
         swCalDays.isChecked = current.showCalDays
         swCalDiary.isChecked = current.showCalDiary
+        initialHiddenCalFolders = current.hiddenCalFolders
     }
 
     private fun setupCalLayers() {
-        calLayersBox.visibility = if (isTodoCal) View.VISIBLE else View.GONE
+        calLayersBox.visibility = if (isCalWidget) View.VISIBLE else View.GONE
+        if (!isCalWidget) return
+        calFoldersContainer.removeAllViews()
+        calFolderSwitches.clear()
+
+        val calSnap = AppPrefs(this).getSnapshots().calendar
+        val entries = mutableListOf<CalFolderInfo>()
+        val seen = mutableSetOf<String>()
+        entries.add(CalFolderInfo(name = "기본", color = "#3182F6"))
+        for (f in calSnap.calFolders) {
+            val n = f.name.trim()
+            if (n.isBlank() || n == "기본" || n == "미분류" || !seen.add(n)) continue
+            entries.add(CalFolderInfo(name = n, color = f.color.ifBlank { "#3182F6" }))
+        }
+        for (item in calSnap.calendarItems) {
+            if (item.layer != "cal") continue
+            val fn = item.folder.trim()
+            if (fn.isBlank() || fn == "기본" || fn == "미분류" || !seen.add(fn)) continue
+            entries.add(CalFolderInfo(name = fn, color = item.color.ifBlank { "#3182F6" }))
+        }
+
+        val density = resources.displayMetrics.density
+        val dotSize = (10 * density).toInt()
+        val dotGap = (8 * density).toInt()
+        val rowPadV = (4 * density).toInt()
+
+        for ((idx, fInfo) in entries.withIndex()) {
+            val key = if (idx == 0) WidgetStylePrefs.DEFAULT_CAL_FOLDER_KEY else fInfo.name
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, rowPadV, 0, rowPadV)
+            }
+            val dot = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dotSize, dotSize).apply {
+                    marginEnd = dotGap
+                }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(WidgetTheme.parseColorSafe(fInfo.color, Color.parseColor("#3182F6")))
+                }
+            }
+            val sw = Switch(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = fInfo.name
+                setTextColor(Color.parseColor("#191F28"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                isChecked = !initialHiddenCalFolders.contains(key)
+            }
+            row.addView(dot)
+            row.addView(sw)
+            calFoldersContainer.addView(row)
+            calFolderSwitches[key] = sw
+        }
     }
 
     private fun setupDdayPicker() {
@@ -185,6 +250,15 @@ class WidgetConfigActivity : AppCompatActivity() {
 
     private fun currentSelectedStyle(): WidgetStyle {
         val bgColor = if (rgBgColor.checkedRadioButtonId == R.id.rb_bg_black) "black" else "white"
+        val hiddenFolders = if (isCalWidget && calFolderSwitches.isNotEmpty()) {
+            val next = initialHiddenCalFolders.toMutableSet()
+            for ((key, sw) in calFolderSwitches) {
+                if (sw.isChecked) next.remove(key) else next.add(key)
+            }
+            next
+        } else {
+            initialHiddenCalFolders
+        }
         return WidgetStyle(
             bgColor = bgColor,
             opacity = sbOpacity.progress.coerceIn(0, 100),
@@ -194,7 +268,8 @@ class WidgetConfigActivity : AppCompatActivity() {
             showCalTodo = swCalTodo.isChecked,
             showCalMil = swCalMil.isChecked,
             showCalDays = swCalDays.isChecked,
-            showCalDiary = swCalDiary.isChecked
+            showCalDiary = swCalDiary.isChecked,
+            hiddenCalFolders = hiddenFolders
         )
     }
 
@@ -265,6 +340,14 @@ class WidgetConfigActivity : AppCompatActivity() {
                 }
                 TodoCalendarWidgetProvider::class.java.name -> {
                     TodoCalendarWidgetProvider.updateAll(this)
+                }
+                CalendarWeekWidgetProvider::class.java.name -> {
+                    manager.notifyAppWidgetViewDataChanged(intArrayOf(appWidgetId), R.id.cal_week_lv)
+                    CalendarWeekWidgetProvider.updateWidget(this, manager, appWidgetId)
+                }
+                CalendarWeekWidgetProvider::class.java.name -> {
+                    manager.notifyAppWidgetViewDataChanged(intArrayOf(appWidgetId), R.id.cal_week_lv)
+                    CalendarWeekWidgetProvider.updateWidget(this, manager, appWidgetId)
                 }
                 MilitaryRateWidgetProvider::class.java.name -> {
                     MilitaryRateWidgetProvider.updateWidget(this, manager, appWidgetId)
