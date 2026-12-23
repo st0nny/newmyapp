@@ -12,6 +12,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -100,7 +101,20 @@ class MainActivity : AppCompatActivity() {
         if (uris.isEmpty()) {
             data.data?.let { uris.add(it) }
         }
-        cb.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+        if (uris.isEmpty()) {
+            cb.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+        lifecycleScope.launch {
+            val cachedUris = withContext(Dispatchers.IO) {
+                copyUploadStreamsToCache(uris)
+            }
+            if (isFinishing || isDestroyed) {
+                cb.onReceiveValue(null)
+            } else {
+                cb.onReceiveValue(if (cachedUris.isEmpty()) null else cachedUris.toTypedArray())
+            }
+        }
     }
 
     private var notifPermRequestTime = 0L
@@ -257,6 +271,7 @@ class MainActivity : AppCompatActivity() {
                             type = "*/*"
                         }
                     }
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
                         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }
@@ -619,6 +634,99 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return if (arr.length() > 0) arr.toString() else null
+    }
+
+    private fun copyUploadStreamsToCache(uris: List<Uri>): List<Uri> {
+        val baseDir = File(cacheDir, "webview_uploads").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
+        baseDir.listFiles()?.forEach { old ->
+            try {
+                if (old.lastModified() < cutoff) old.deleteRecursively()
+            } catch (_: Exception) {
+            }
+        }
+
+        val outUris = mutableListOf<Uri>()
+        val stamp = System.currentTimeMillis()
+        val buf = ByteArray(32 * 1024)
+
+        uris.forEachIndexed { idx, uri ->
+            var subDir: File? = null
+            try {
+                val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+                val rawName = resolveDisplayName(uri) ?: "upload_$idx"
+                val headBuf = java.io.ByteArrayOutputStream(2048)
+                subDir = File(baseDir, "pick_${stamp}_$idx").apply { mkdirs() }
+                val tempRawFile = File(subDir, "temp_raw")
+
+                val opened = contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(tempRawFile).use { output ->
+                        while (true) {
+                            val r = input.read(buf)
+                            if (r <= 0) break
+                            if (headBuf.size() < 2048) {
+                                val take = minOf(r, 2048 - headBuf.size())
+                                headBuf.write(buf, 0, take)
+                            }
+                            output.write(buf, 0, r)
+                        }
+                    }
+                    true
+                } ?: false
+
+                if (opened && tempRawFile.exists() && tempRawFile.length() > 0L) {
+                    val finalName = resolveUploadFileName(rawName, mime, headBuf.toByteArray())
+                    val safeName = finalName
+                        .replace(Regex("[/\\\\:;*?\"<>|\\r\\n\\t]"), "_")
+                        .trim()
+                        .ifBlank { "upload_$idx.bin" }
+                    val finalFile = File(subDir, safeName)
+                    val targetFile = if (tempRawFile.renameTo(finalFile)) finalFile else tempRawFile
+
+                    val fileProviderUri = FileProvider.getUriForFile(
+                        this@MainActivity,
+                        "$packageName.fileprovider",
+                        targetFile
+                    )
+                    grantUriPermission(packageName, fileProviderUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    outUris.add(fileProviderUri)
+                } else {
+                    try { subDir.deleteRecursively() } catch (_: Exception) {}
+                    outUris.add(uri)
+                }
+            } catch (_: Exception) {
+                try { subDir?.deleteRecursively() } catch (_: Exception) {}
+                outUris.add(uri)
+            }
+        }
+        return outUris
+    }
+
+    private fun resolveUploadFileName(rawName: String, mime: String, head: ByteArray): String {
+        val clean = rawName.trim().ifBlank { "upload_file" }
+        val knownExt = Regex("\\.(mhtml?|html?|zip|txt|json|csv|xml|jpe?g|png|gif|webp|bmp|svg|heic|heif|avif|pdf|epub|docx?|hwp|hwpx|mp3|mp4|webm|wav|rtf|md)$", RegexOption.IGNORE_CASE)
+        if (knownExt.containsMatchIn(clean)) {
+            return clean
+        }
+        val lowMime = mime.substringBefore(';').trim().lowercase()
+        val mimeExt = if (lowMime.isNotEmpty() && lowMime != "application/octet-stream" && lowMime != "*/*") {
+            MimeTypeMap.getSingleton().getExtensionFromMimeType(lowMime)
+                ?.lowercase()
+                ?.takeIf { it.isNotBlank() && it != "bin" }
+        } else null
+        if (mimeExt != null) {
+            return "$clean.$mimeExt"
+        }
+        if (head.size >= 4) {
+            if (head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte() && head[2] == 0xFF.toByte()) return "$clean.jpg"
+            if (head[0] == 0x89.toByte() && head[1] == 0x50.toByte() && head[2] == 0x4E.toByte() && head[3] == 0x47.toByte()) return "$clean.png"
+            if (head[0] == 0x47.toByte() && head[1] == 0x49.toByte() && head[2] == 0x46.toByte()) return "$clean.gif"
+            if (head[0] == 0x52.toByte() && head[1] == 0x49.toByte() && head[2] == 0x46.toByte() && head[3] == 0x46.toByte() &&
+                head.size >= 12 && head[8] == 0x57.toByte() && head[9] == 0x45.toByte() && head[10] == 0x42.toByte() && head[11] == 0x50.toByte()) {
+                return "$clean.webp"
+            }
+        }
+        return ensureSharedExtension(clean, mime, head)
     }
 
     private fun ensureSharedExtension(rawName: String, mime: String, head: ByteArray): String {

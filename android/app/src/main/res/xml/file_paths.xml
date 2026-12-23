@@ -3,4 +3,10 @@
     <cache-path
         name="apk_updates"
         path="updates/" />
+    <cache-path
+        name="webview_uploads"
+        path="webview_uploads/" />
+    <cache-path
+        name="shared_incoming"
+        path="shared_incoming/" />
 </paths>

@@ -2904,6 +2904,13 @@ function ffProbeHtmlCharset(bytes){
  return m2?m2[1]:"";
 }
 function ffDecodeBytes(bytes,charset,hasExplicit){
+ if(bytes&&bytes.length>=2){
+  if(bytes[0]===0xff&&bytes[1]===0xfe){
+   try{return new TextDecoder("utf-16le",{fatal:false}).decode(bytes);}catch(e){}
+  }else if(bytes[0]===0xfe&&bytes[1]===0xff){
+   try{return new TextDecoder("utf-16be",{fatal:false}).decode(bytes);}catch(e){}
+  }
+ }
  var rawCs=String(charset||"").trim();
  if(!rawCs&&!hasExplicit){
   var probed=ffProbeHtmlCharset(bytes);
@@ -3761,7 +3768,7 @@ function ffExtractAndSanitize(rawHtml,fileName,extraMeta){
 function ffTextToHtml(raw){
  var s=String(raw||"").trim();
  if(!s)return "";
- if(/<[a-z][\s\S]*>/i.test(s)){
+ if(/<(?:!doctype|html|head|body|div|p|br|span|h[1-6]|img|table|thead|tbody|tr|td|th|ul|ol|li|hr|strong|em|b|i|u|s|a|blockquote|pre|code|article|section|header|footer|main|nav|meta|link|style|script|figure|figcaption)\b[^>]*>/i.test(s)){
   var outDoc=document.implementation.createHTMLDocument("");
   var tmp=new DOMParser().parseFromString(s,"text/html");
   var wrap=outDoc.createElement("div");
@@ -3787,18 +3794,58 @@ function ffShouldOmitAccept(){
  return !!(window.__phNative&&window.__phNative.isNative&&window.__phNative.isNative())||/Android/i.test(navigator.userAgent||"");
 }
 function ffReadFileAsUint8(fileObj){
- if(fileObj&&fileObj.bytes){
-  return Promise.resolve(fileObj.bytes instanceof Uint8Array?fileObj.bytes:new Uint8Array(fileObj.bytes));
- }
  if(!fileObj)return Promise.resolve(new Uint8Array(0));
+ if(fileObj.bytes&&typeof fileObj.bytes!=="function"){
+  if(fileObj.bytes instanceof Uint8Array)return Promise.resolve(fileObj.bytes);
+  if(ArrayBuffer.isView(fileObj.bytes))return Promise.resolve(new Uint8Array(fileObj.bytes.buffer,fileObj.bytes.byteOffset,fileObj.bytes.byteLength));
+  if(fileObj.bytes instanceof ArrayBuffer||Array.isArray(fileObj.bytes))return Promise.resolve(new Uint8Array(fileObj.bytes));
+ }
+ if(fileObj instanceof Uint8Array)return Promise.resolve(fileObj);
+ if(fileObj instanceof ArrayBuffer)return Promise.resolve(new Uint8Array(fileObj));
+ var lastErr=null;
+ var sliceWhole=function(){
+  if(typeof fileObj.slice!=="function")return null;
+  try{
+   return (typeof fileObj.size==="number"&&fileObj.size>0)?fileObj.slice(0,fileObj.size):fileObj.slice(0);
+  }catch(_){return null;}
+ };
+ var readViaResponse=function(){
+  if(typeof Response!=="function"||typeof Blob!=="function"||!(fileObj instanceof Blob))return Promise.reject(lastErr||new Error("파일 읽기 실패"));
+  try{
+   return new Response(fileObj).arrayBuffer().then(function(b){
+    return new Uint8Array(b||0);
+   },function(e){
+    throw (lastErr||e||new Error("파일 읽기 실패"));
+   });
+  }catch(e){return Promise.reject(lastErr||e||new Error("파일 읽기 실패"));}
+ };
  var readViaFr=function(){
   return new Promise(function(resolve,reject){
    try{
     var fr=new FileReader();
     fr.onload=function(){resolve(new Uint8Array(fr.result||0));};
-    fr.onerror=function(){reject(fr.error||new Error("파일 읽기 실패"));};
+    fr.onerror=function(){
+     lastErr=lastErr||fr.error;
+     var sl=sliceWhole();
+     if(sl){
+      try{
+       var fr2=new FileReader();
+       fr2.onload=function(){resolve(new Uint8Array(fr2.result||0));};
+       fr2.onerror=function(){
+        lastErr=lastErr||fr2.error;
+        readViaResponse().then(resolve,reject);
+       };
+       fr2.readAsArrayBuffer(sl);
+       return;
+      }catch(_){}
+     }
+     readViaResponse().then(resolve,reject);
+    };
     fr.readAsArrayBuffer(fileObj);
-   }catch(e){reject(e);}
+   }catch(e){
+    lastErr=lastErr||e;
+    readViaResponse().then(resolve,reject);
+   }
   });
  };
  if(typeof fileObj.arrayBuffer==="function"){
@@ -3806,7 +3853,20 @@ function ffReadFileAsUint8(fileObj){
    var u=new Uint8Array(b||0);
    if(u.length)return u;
    return readViaFr();
-  },readViaFr);
+  },function(e){
+   lastErr=e;
+   var sl=sliceWhole();
+   if(sl&&typeof sl.arrayBuffer==="function"){
+    try{
+     return sl.arrayBuffer().then(function(b2){
+      var u2=new Uint8Array(b2||0);
+      if(u2.length)return u2;
+      return readViaFr();
+     },readViaFr);
+    }catch(_){return readViaFr();}
+   }
+   return readViaFr();
+  });
  }
  return readViaFr();
 }
@@ -7231,7 +7291,7 @@ function ffFormSheet(m){
     if(parsed.seriesTitle){
      parsedSeriesTitle=parsed.seriesTitle;
      if(isSeries&&!serAuto.value()){
-      serAuto.el.querySelector("input").value=parsed.seriesTitle;
+      serAuto.setValue(parsed.seriesTitle);
      }
     }
     if(parsed.cps&&parsed.cps.length){
@@ -7263,7 +7323,8 @@ function ffFormSheet(m){
   }).catch(function(e){
    inpEl.value="";
    console.error("ffForm read error",e);
-   toast("파일을 읽지 못했어요");
+   var why=(e&&(e.name||e.message))?(" · "+String(e.name||e.message)):"";
+   toast("파일을 읽지 못했어요"+why);
   });
  }};
  if(!ffShouldOmitAccept()){
@@ -7902,7 +7963,7 @@ function ffBatchSheet(m){
   readingFiles=true;
   var origLbl=pickBtn?pickBtn.textContent:"파일 선택";
   if(pickBtn){pickBtn.disabled=true;pickBtn.textContent="파일 읽는 중…";}
-  var loaded=[],readFailed=0;
+  var loaded=[],readFailed=0,firstErr=null;
   try{
    for(var ri=0;ri<rawFiles.length;ri++){
     statusEl.textContent="파일 읽는 중 ("+(ri+1)+"/"+rawFiles.length+")…";
@@ -7912,7 +7973,11 @@ function ffBatchSheet(m){
      if(u8&&u8.length){
       loaded.push({name:String(rf.name||"shared_file"),mime:String(rf.type||""),bytes:u8});
      }else{readFailed++;}
-    }catch(re){readFailed++;}
+    }catch(re){
+     console.error("ffBatch read error",rf&&rf.name,re);
+     if(!firstErr)firstErr=re;
+     readFailed++;
+    }
    }
   }finally{
    inpEl.value="";
@@ -7921,7 +7986,8 @@ function ffBatchSheet(m){
   }
   if(!loaded.length){
    statusEl.textContent="zip, html, htm, mht, mhtml, txt 파일을 선택하세요";
-   toast(readFailed?"파일을 읽지 못했어요":"선택된 파일이 없어요");
+   var whyB=(firstErr&&(firstErr.name||firstErr.message))?(" · "+String(firstErr.name||firstErr.message)):"";
+   toast(readFailed?("파일을 읽지 못했어요"+whyB):"선택된 파일이 없어요");
    return;
   }
   if(readFailed)toast("파일 "+readFailed+"개는 읽지 못해 건너뛰었어요");
@@ -8895,9 +8961,9 @@ function ffImageManageSheet(m){
  }});
 
  var backupFileAttrs={type:"file",style:"display:none",onchange:async function(){
-  var f=this.files&&this.files[0];
-  this.value="";
-  if(!f||busyAll)return;
+  var inpEl=this;
+  var f=inpEl.files&&inpEl.files[0];
+  if(!f||busyAll){inpEl.value="";return;}
   busyAll=true;
   barWrap.style.display="";
   barInner.style.width="10%";
@@ -8911,7 +8977,9 @@ function ffImageManageSheet(m){
      if(s)extSrcs.push(s);
     });
    };
-   var buf0=new Uint8Array(await f.arrayBuffer());
+   var buf0=await ffReadFileAsUint8(f);
+   inpEl.value="";
+   if(!buf0||!buf0.length)throw new Error("빈 파일");
    if(ffSniffFileKind(f.name,buf0,f.type||"")==="zip"){
     var JSZip=await ffLoadJsZip();
     var zip=await JSZip.loadAsync(buf0);
@@ -8983,7 +9051,10 @@ function ffImageManageSheet(m){
     }
    }
   }catch(err){
-   toast("백업 파일을 읽지 못했어요");
+   inpEl.value="";
+   console.error("ffBackupImg read error",err);
+   var whyI=(err&&(err.name||err.message))?(" · "+String(err.name||err.message)):"";
+   toast("백업 파일을 읽지 못했어요"+whyI);
   }
   barWrap.style.display="none";
   busyAll=false;
