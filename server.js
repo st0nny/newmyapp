@@ -166,6 +166,21 @@ function extractCloudinaryPublicId(rawUrl, cloud) {
   }
 }
 
+function getPreviewBuildTime(fallbackBuildTime) {
+  try {
+    const names = fs.readdirSync(ROOT).filter((name) =>
+      /^(index\.html|404\.html|sw\.js|style\.css|server\.js|app-[0-9]+-.*\.js)$/.test(name)
+    );
+    let latestMs = 0;
+    for (const name of names) {
+      const st = fs.statSync(path.join(ROOT, name));
+      if (st && st.mtimeMs > latestMs) latestMs = st.mtimeMs;
+    }
+    if (latestMs > 0) return new Date(latestMs).toISOString();
+  } catch (_err) {}
+  return fallbackBuildTime;
+}
+
 app.get("/config.js", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Vary", "Accept-Encoding");
@@ -181,8 +196,9 @@ app.get("/config.js", (req, res) => {
     if (mApi) fallbackApiBase = mApi[1];
   } catch (_err) {}
   const apiBase = (process.env.API_BASE || fallbackApiBase || "").trim();
+  const previewBuildTime = getPreviewBuildTime(fallbackBuildTime);
   if (!process.env.FIREBASE_API_KEY) {
-    const extra = { hasLocalCloudinary, isPreview: true };
+    const extra = { hasLocalCloudinary, isPreview: true, buildTime: previewBuildTime };
     if (apiBase) extra.apiBase = apiBase;
     const patched = `${rawLocal}\nwindow.__APP_CONFIG__ = Object.assign({}, window.__APP_CONFIG__ || {}, ${JSON.stringify(extra)});\n`;
     res.setHeader("Content-Type", "application/javascript; charset=UTF-8");
@@ -206,7 +222,7 @@ app.get("/config.js", (req, res) => {
     hasKakao: Boolean(process.env.KAKAO_REST_API_KEY),
     hasLocalCloudinary,
     isPreview: true,
-    buildTime: fallbackBuildTime,
+    buildTime: previewBuildTime,
   };
   const body = `window.__APP_CONFIG__=${JSON.stringify(cfg)};`;
   res.setHeader("Content-Type", "application/javascript; charset=UTF-8");

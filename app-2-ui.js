@@ -932,7 +932,6 @@ function formatBuildTime(raw){
  return d.getFullYear()+"."+String(d.getMonth()+1).padStart(2,"0")+"."+String(d.getDate()).padStart(2,"0")+" "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
 }
 function getWebVersionLabel(){
- if(window.__APP_CONFIG__&&window.__APP_CONFIG__.isPreview)return "프리뷰 버전";
  var btm=(window.__APP_CONFIG__&&window.__APP_CONFIG__.buildTime)||_ghCommitCache||document.lastModified||"";
  return formatBuildTime(btm)||"-";
 }
@@ -1109,8 +1108,9 @@ function fillCfgDrawer(drawerEl,resetScroll){
   foot.appendChild($("div",{class:"cfg-foot-btns"},refBtn,updBtn));
  }else foot.appendChild(refBtn);
  var appVer=(NAT&&__phNative.getAppVersion)?__phNative.getAppVersion():"";
+ var verLabel=(window.__APP_CONFIG__&&window.__APP_CONFIG__.isPreview)?"프리뷰 버전":"웹 버전";
  var verBox=$("div",{class:"cfg-ver"},
-  $("div",{class:"cfg-ver-row"},$("span",{textContent:"웹 버전"}),$("span",{id:"cfg-web-ver",class:"cfg-ver-val",textContent:getWebVersionLabel()})),
+  $("div",{class:"cfg-ver-row"},$("span",{textContent:verLabel}),$("span",{id:"cfg-web-ver",class:"cfg-ver-val",textContent:getWebVersionLabel()})),
   appVer?$("div",{class:"cfg-ver-row"},$("span",{textContent:"앱 버전"}),$("span",{class:"cfg-ver-val",textContent:appVer})):null,
   canAppUpd?$("div",{id:"cfg-apk-msg",class:"cfg-apk-msg",style:"display:none"}):null
  );
