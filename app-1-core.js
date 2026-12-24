@@ -771,6 +771,9 @@ window.addEventListener("online",function(){
  refreshNetStatus();
  if(_fsQuotaExceeded)return;
  if(fdb){try{fdb.enableNetwork().catch(function(){});}catch(e){}}
+ if(_storeListeningUid&&!_storeUnsub&&!_storeBootingUid&&typeof _retryStoreListen==="function"){
+  try{_retryStoreListen();}catch(e){}
+ }
  if(typeof ffSyncIndexIfNeeded==="function")ffSyncIndexIfNeeded();
  if(wasOff)toast("다시 연결되었어요");
  if(page==="home"&&!stack.length&&!q){wxLoad();render();}
@@ -779,7 +782,7 @@ window.addEventListener("offline",function(){
  refreshNetStatus();
  if(fdb){try{fdb.disableNetwork().catch(function(){});}catch(e){}}
 });
-var _ffPreloadedUid=null,_storeListeningUid=null,_storeBootingUid=null;
+var _ffPreloadedUid=null,_storeListeningUid=null,_storeBootingUid=null,_retryStoreListen=null;
 function init(){
  if(!FIREBASE_CONFIG||!FIREBASE_CONFIG.apiKey||typeof firebase==="undefined"){
   startLocalMode();
@@ -787,7 +790,7 @@ function init(){
  }
  if(!firebase.apps||!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
  auth=firebase.auth();fdb=firebase.firestore();
- try{fdb.settings({experimentalForceLongPolling:true,ignoreUndefinedProperties:true});}catch(e){}
+ try{fdb.settings({experimentalAutoDetectLongPolling:true,ignoreUndefinedProperties:true});}catch(e){}
  try{
   fdb.enablePersistence({synchronizeTabs:true}).catch(function(err){
    if(err&&err.code==="failed-precondition")fdb.enablePersistence().catch(function(){});
@@ -799,7 +802,7 @@ function init(){
   user=u;
   if(!u){
    if(_storeUnsub){try{_storeUnsub();}catch(e){}_storeUnsub=null;}
-   _storeListeningUid=null;_storeBootingUid=null;_ffPreloadedUid=null;_netFromCache=false;
+   _storeListeningUid=null;_storeBootingUid=null;_ffPreloadedUid=null;_netFromCache=false;_retryStoreListen=null;
    _itemsSyncTs=0;_itemsById={};_itemsByKind={};_itemsVersion++;
    ffResetCache();
    try{localStorage.removeItem(BOOT_USER_KEY);}catch(e){}
@@ -925,6 +928,41 @@ function init(){
     _storeUnsub=store.where("updatedAt",">",sinceTs).onSnapshot(onDeltaSnap,onSnapErr);
     return;
    }
+   var attachFullListener=function(){
+    if(_storeListeningUid!==listenUid||!store||_storeUnsub)return;
+    _storeUnsub=store.onSnapshot(function(fullSn){
+     if(_storeListeningUid!==listenUid)return;
+     var fc=!!(fullSn.metadata&&fullSn.metadata.fromCache);
+     var m2={},nb2=[],mTs=Date.now();
+     fullSn.docs.forEach(function(ds){
+      var dd=ds.data();
+      if(!dd||dd._deleted)return;
+      if(!dd.id)dd.id=ds.id;
+      if(typeof dd.updatedAt!=="number"){
+       var fb=Number(dd.created)||(mTs-30000);
+       dd=Object.assign({},dd,{updatedAt:fb});
+       nb2.push({id:ds.id,updatedAt:fb});
+      }
+      var ut=Number(dd.updatedAt)||0;
+      if(ut>mTs)mTs=ut;
+      m2[ds.id]=dd;
+     });
+     _itemsById=m2;
+     rebuildItemsFromMap();
+     if(!fc&&!_fsQuotaExceeded){
+      _itemsSyncTs=mTs;
+      persistItemsV2Cache(listenUid);
+      if(nb2.length)backfillLegacyUpdatedAt(nb2);
+      renderAfterItemsSync(false);
+      if(_storeUnsub){try{_storeUnsub();}catch(e){}}
+      _storeUnsub=store.where("updatedAt",">",Math.max(1,_itemsSyncTs-15000)).onSnapshot(onDeltaSnap,onSnapErr);
+     }else{
+      renderAfterItemsSync(fc);
+     }
+    },onSnapErr);
+   };
+   _retryStoreListen=attachFullListener;
+
    var syncStart=Date.now();
    store.get().then(function(sn){
     if(_storeListeningUid!==listenUid)return;
@@ -955,40 +993,34 @@ function init(){
      _storeUnsub=store.where("updatedAt",">",deltaSince).onSnapshot(onDeltaSnap,onSnapErr);
     }else{
      renderAfterItemsSync(fromCache);
-     _storeUnsub=store.onSnapshot(function(fullSn){
-      if(_storeListeningUid!==listenUid)return;
-      var fc=!!(fullSn.metadata&&fullSn.metadata.fromCache);
-      var m2={},nb2=[],mTs=Date.now();
-      fullSn.docs.forEach(function(ds){
-       var dd=ds.data();
-       if(!dd||dd._deleted)return;
-       if(!dd.id)dd.id=ds.id;
-       if(typeof dd.updatedAt!=="number"){
-        var fb=Number(dd.created)||(mTs-30000);
-        dd=Object.assign({},dd,{updatedAt:fb});
-        nb2.push({id:ds.id,updatedAt:fb});
-       }
-       var ut=Number(dd.updatedAt)||0;
-       if(ut>mTs)mTs=ut;
-       m2[ds.id]=dd;
-      });
-      _itemsById=m2;
-      rebuildItemsFromMap();
-      if(!fc&&!_fsQuotaExceeded){
-       _itemsSyncTs=mTs;
-       persistItemsV2Cache(listenUid);
-       if(nb2.length)backfillLegacyUpdatedAt(nb2);
-       renderAfterItemsSync(false);
-       if(_storeUnsub){try{_storeUnsub();}catch(e){}}
-       _storeUnsub=store.where("updatedAt",">",Math.max(1,_itemsSyncTs-15000)).onSnapshot(onDeltaSnap,onSnapErr);
-      }else{
-       renderAfterItemsSync(fc);
-      }
-     },onSnapErr);
+     attachFullListener();
     }
    }).catch(function(err){
     _storeBootingUid=null;
-    onSnapErr(err);
+    if(isFirestoreQuotaError(err)||isFirestorePermissionError(err)){
+     onSnapErr(err);
+     return;
+    }
+    store.get({source:"cache"}).then(function(csn){
+     if(_storeListeningUid!==listenUid)return;
+     var cm={};
+     csn.docs.forEach(function(docSnap){
+      var d=docSnap.data();
+      if(!d||d._deleted)return;
+      if(!d.id)d.id=docSnap.id;
+      cm[docSnap.id]=d;
+     });
+     if(Object.keys(cm).length){
+      _itemsById=cm;
+      rebuildItemsFromMap();
+     }
+     renderAfterItemsSync(true);
+     setStatus("오프라인 · 연결 대기 중");
+     attachFullListener();
+    }).catch(function(){
+     onSnapErr(err);
+     attachFullListener();
+    });
    });
   });
  });
@@ -998,7 +1030,7 @@ function init(){
 var bgJobs=[],bgJobsOpen=false,_bgJobSeq=0;
 function renderIfIdle(){
  if(typeof render!=="function")return;
- if(document.querySelector(".sheet form, .ff-ed-wrap"))return;
+ if(document.querySelector(".sheet form, .ff-ed-wrap, .ff-msplit-body"))return;
  render();
 }
 function startBgJob(title,workerFn){
@@ -1053,18 +1085,31 @@ function clearDoneBgJobs(){
  if(typeof syncBgJobsUi==="function")syncBgJobsUi();
  else if(typeof render==="function")render();
 }
+var _qtSeq=0;
 function runQuickTask(title,workerFn){
+ var key="qt_"+(++_qtSeq);
+ var lblBase=String(title||"작업");
+ var tRef=(typeof toast==="function")?toast(lblBase+" 중…",{key:key,sticky:true,progress:5}):null;
+ var prog=function(pct,label){
+  if(!tRef||typeof tRef.update!=="function")return;
+  var p=(typeof pct==="number"&&!isNaN(pct))?Math.max(0,Math.min(100,Math.round(pct))):undefined;
+  var msg=String(label||lblBase+" 중…");
+  if(p!==undefined&&p<100&&msg.indexOf("%")<0)msg=msg+" "+p+"%";
+  tRef.update(msg,{sticky:true,progress:p});
+ };
  Promise.resolve().then(function(){
-  return workerFn(function(){});
+  return workerFn(prog);
  }).then(function(doneMsg){
+  if(tRef&&typeof tRef.dismiss==="function")tRef.dismiss();
   if(typeof toast==="function"&&doneMsg)toast(doneMsg);
   renderIfIdle();
  }).catch(function(err){
+  if(tRef&&typeof tRef.dismiss==="function")tRef.dismiss();
   if(typeof isFirestoreQuotaError==="function"&&isFirestoreQuotaError(err)){
    handleFirestoreError(err,"write","quick_task");
   }
   var errMsg=(typeof isFirestoreQuotaError==="function"&&isFirestoreQuotaError(err))?"일일 할당량 초과":((err&&err.message)||"오류");
-  if(typeof toast==="function")toast(String(title||"작업")+" 실패 · "+errMsg);
+  if(typeof toast==="function")toast(lblBase+" 실패 · "+errMsg);
   renderIfIdle();
  });
 }
