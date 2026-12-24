@@ -49,81 +49,119 @@ function search(ph,onChange){
 }
 function hit(s){return !q||s.toLowerCase().indexOf(q.toLowerCase())>=0;}
 var _toastKeyMap={};
-var TOAST_EYE_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 12s3.5-6.5 9.8-6.5S21.8 12 21.8 12s-3.5 6.5-9.8 6.5S2.2 12 2.2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-var TOAST_UNDO_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
-function _toastActSvg(act){
- if(act.icon==="eye")return TOAST_EYE_SVG;
- if(act.icon==="undo")return TOAST_UNDO_SVG;
+var _toastList=[];
+function _toastActLabel(act){
+ if(act.icon==="eye")return "보기";
+ if(act.icon==="undo")return "취소";
  var lbl=String(act.label||"").trim();
- if(lbl==="바로 확인"||lbl==="바로보기"||lbl==="바로 보기")return TOAST_EYE_SVG;
- if(lbl==="되돌리기")return TOAST_UNDO_SVG;
- return "";
+ if(lbl==="바로 확인"||lbl==="바로보기"||lbl==="바로 보기")return "보기";
+ if(lbl==="되돌리기")return "취소";
+ return lbl;
+}
+function _layoutToasts(){
+ var y=0;
+ for(var i=_toastList.length-1;i>=0;i--){
+  var r=_toastList[i];
+  if(!r||r.dismissed||!r.el||!r.el.parentNode)continue;
+  r.el.style.setProperty("--ty",y+"px");
+  y+=(r.el.offsetHeight||40)+8;
+ }
 }
 function toast(t,opts){
- if(opts&&typeof opts==="object"){
-  var key=opts.key?String(opts.key):"";
-  var rec=key?_toastKeyMap[key]:null;
-  var el=rec?rec.el:$("div",{class:"toast toast-rich"});
-  var msgEl=rec?rec.msgEl:$("span",{class:"toast-msg"});
-  var actsEl=rec?rec.actsEl:$("span",{class:"toast-acts"});
-  var barEl=rec?rec.barEl:$("span",{class:"toast-bar"},$("i"));
-  if(!rec){
-   el.appendChild(msgEl);
-   el.appendChild(actsEl);
-   el.appendChild(barEl);
-   document.body.appendChild(el);
-   rec={el:el,msgEl:msgEl,actsEl:actsEl,barEl:barEl,tm:0,key:key};
-   if(key)_toastKeyMap[key]=rec;
-  }
-  var dismiss=function(){
-   if(rec.tm){clearTimeout(rec.tm);rec.tm=0;}
-   if(rec.key&&_toastKeyMap[rec.key]===rec)delete _toastKeyMap[rec.key];
-   if(rec.el&&rec.el.parentNode)rec.el.remove();
-  };
-  var update=function(nextText,nextOpts){
-   nextOpts=nextOpts||{};
-   msgEl.textContent=String(nextText||"");
-   var actions=Array.isArray(nextOpts.actions)?nextOpts.actions:[];
-   actsEl.textContent="";
-   if(actions.length){
-    actsEl.style.display="inline-flex";
-    actions.forEach(function(act){
-     if(!act||(!act.label&&!act.icon))return;
-     var svg=_toastActSvg(act);
-     var lbl=String(act.label||(act.icon==="eye"?"바로보기":act.icon==="undo"?"되돌리기":""));
-     var props={type:"button",class:"toast-btn"+(svg?" icon":""),"aria-label":lbl,title:lbl,on:{click:function(ev){
-      ev.stopPropagation();
-      if(act.keepOpen!==true)dismiss();
-      if(typeof act.onClick==="function")act.onClick();
-     }}};
-     if(svg)props.innerHTML=svg;
-     else props.textContent=lbl;
-     actsEl.appendChild($("button",props));
-    });
-   }else{
-    actsEl.style.display="none";
-   }
-   if(typeof nextOpts.progress==="number"&&!isNaN(nextOpts.progress)){
-    var p=Math.max(0,Math.min(100,Math.round(nextOpts.progress)));
-    barEl.style.display="block";
-    barEl.firstChild.style.width=p+"%";
-   }else{
-    barEl.style.display="none";
-   }
-   el.classList.toggle("has-acts",actions.length>0);
-   if(rec.tm){clearTimeout(rec.tm);rec.tm=0;}
-   if(!nextOpts.sticky){
-    var dur=typeof nextOpts.duration==="number"?nextOpts.duration:(actions.length?6000:2400);
-    rec.tm=setTimeout(dismiss,dur);
-   }
-  };
-  update(t,opts);
-  return {el:el,update:update,dismiss:dismiss};
+ var o=(opts&&typeof opts==="object")?opts:{};
+ var key=o.key?String(o.key):"";
+ var rec=key?_toastKeyMap[key]:null;
+ if(rec&&rec.dismissed){
+  delete _toastKeyMap[key];
+  rec=null;
  }
- var e=$("div",{class:"toast",textContent:t});
- document.body.appendChild(e);
- setTimeout(function(){if(e.parentNode)e.remove();},2200);
- return {el:e,update:function(nt){e.textContent=String(nt||"");},dismiss:function(){if(e.parentNode)e.remove();}};
+ var el=rec?rec.el:$("div",{class:"toast toast-rich"});
+ var msgEl=rec?rec.msgEl:$("span",{class:"toast-msg"});
+ var actsEl=rec?rec.actsEl:$("span",{class:"toast-acts"});
+ var barEl=rec?rec.barEl:$("span",{class:"toast-bar"},$("i"));
+ var dismiss=function(){
+  if(rec.dismissed)return;
+  rec.dismissed=true;
+  if(rec.tm){clearTimeout(rec.tm);rec.tm=0;}
+  if(rec.key&&_toastKeyMap[rec.key]===rec)delete _toastKeyMap[rec.key];
+  var idx=_toastList.indexOf(rec);
+  if(idx>=0)_toastList.splice(idx,1);
+  if(rec.el){
+   rec.el.classList.remove("show");
+   rec.el.classList.add("leaving");
+   setTimeout(function(){if(rec.el&&rec.el.parentNode)rec.el.remove();},220);
+  }
+  _layoutToasts();
+ };
+ if(!rec){
+  var xBtn=$("button",{type:"button",class:"toast-x","aria-label":"닫기",textContent:"×",on:{click:function(ev){
+   ev.stopPropagation();
+   dismiss();
+  }}});
+  el.appendChild(msgEl);
+  el.appendChild(actsEl);
+  el.appendChild(xBtn);
+  el.appendChild(barEl);
+  rec={el:el,msgEl:msgEl,actsEl:actsEl,xBtn:xBtn,barEl:barEl,tm:0,key:key,dismissed:false,sticky:false};
+  if(key)_toastKeyMap[key]=rec;
+  while(_toastList.length>=5){
+   var dropIdx=-1;
+   for(var k=0;k<_toastList.length;k++){
+    if(!_toastList[k].sticky){dropIdx=k;break;}
+   }
+   if(dropIdx<0)dropIdx=0;
+   _toastList[dropIdx]._dismiss();
+  }
+  rec._dismiss=dismiss;
+  _toastList.push(rec);
+  document.body.appendChild(el);
+ }
+ var update=function(nextText,nextOpts){
+  if(rec.dismissed)return;
+  nextOpts=(nextOpts&&typeof nextOpts==="object")?nextOpts:{};
+  rec.sticky=!!nextOpts.sticky;
+  msgEl.textContent=String(nextText||"");
+  var actions=Array.isArray(nextOpts.actions)?nextOpts.actions:[];
+  actsEl.textContent="";
+  var actCnt=0;
+  if(actions.length){
+   actions.forEach(function(act){
+    if(!act||(!act.label&&!act.icon))return;
+    var lbl=_toastActLabel(act);
+    if(!lbl)return;
+    actCnt++;
+    actsEl.appendChild($("button",{type:"button",class:"toast-btn",textContent:lbl,on:{click:function(ev){
+     ev.stopPropagation();
+     if(act.keepOpen!==true)dismiss();
+     if(typeof act.onClick==="function")act.onClick();
+    }}}));
+   });
+  }
+  actsEl.style.display=actCnt?"inline-flex":"none";
+  if(typeof nextOpts.progress==="number"&&!isNaN(nextOpts.progress)){
+   var p=Math.max(0,Math.min(100,Math.round(nextOpts.progress)));
+   barEl.style.display="block";
+   barEl.firstChild.style.width=p+"%";
+  }else{
+   barEl.style.display="none";
+  }
+  el.classList.toggle("has-acts",actCnt>0);
+  if(rec.tm){clearTimeout(rec.tm);rec.tm=0;}
+  if(!rec.sticky){
+   var dur=typeof nextOpts.duration==="number"?nextOpts.duration:(actCnt?6000:2600);
+   rec.tm=setTimeout(dismiss,dur);
+  }
+  _layoutToasts();
+ };
+ update(t,o);
+ if(!el.classList.contains("show")){
+  requestAnimationFrame(function(){
+   if(rec.dismissed)return;
+   el.classList.add("show");
+   _layoutToasts();
+  });
+ }
+ return {el:el,update:update,dismiss:dismiss};
 }
 function askConfirm(msg,onOk,okTxt,onCancel){
  var ov=$("div",{class:"dd-crop-ov",style:"z-index:9999",on:{click:function(e){if(e.target===ov){ov.remove();if(onCancel)onCancel();}}}},
@@ -1352,8 +1390,39 @@ function syncHeaderPopovers(instant){
  if(jobOpen)document.body.appendChild($("div",{class:"cfg-backdrop",on:{click:function(){cfgOpen=false;bgJobsOpen=false;syncHeaderPopovers();}}}));
  syncCfgDrawer(instant);
 }
+function openBgJobsQueue(){
+ if(!bgJobs.length){
+  if(typeof toast==="function")toast("진행 중인 작업이 없어요");
+  return;
+ }
+ var hasOverlay=!!(stack.length||document.querySelector(".ff-reader-ov,.sheet-bg"));
+ var jw=el("hd-job-wrap");
+ if(!hasOverlay&&user&&jw&&jw.offsetParent!==null){
+  cfgOpen=false;bgJobsOpen=true;syncHeaderPopovers();
+  return;
+ }
+ var existing=document.getElementById("bg-job-modal-ov");
+ if(existing)existing.remove();
+ var ov=$("div",{id:"bg-job-modal-ov",class:"job-modal-ov",on:{click:function(e){if(e.target===ov)ov.remove();}}});
+ var box=buildBgJobsPopover();
+ box.classList.add("floating");
+ ov.appendChild(box);
+ document.body.appendChild(ov);
+}
 function syncBgJobsUi(){
  if(!bgJobs.length)bgJobsOpen=false;
+ var modalOv=document.getElementById("bg-job-modal-ov");
+ if(modalOv){
+  if(!bgJobs.length){modalOv.remove();}
+  else{
+   var prevBox=modalOv.querySelector(".job-pop"),sc=prevBox?prevBox.scrollTop:0;
+   var nextBox=buildBgJobsPopover();
+   nextBox.classList.add("floating");
+   modalOv.textContent="";
+   modalOv.appendChild(nextBox);
+   if(sc)nextBox.scrollTop=sc;
+  }
+ }
  var hd=el("hd"),jw=el("hd-job-wrap");
  if(!hd||!jw)return;
  fillJobWrap(jw);

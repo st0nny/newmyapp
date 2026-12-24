@@ -1089,18 +1089,45 @@ var _qtSeq=0;
 function runQuickTask(title,workerFn){
  var key="qt_"+(++_qtSeq);
  var lblBase=String(title||"작업");
- var tRef=(typeof toast==="function")?toast(lblBase+" 중…",{key:key,sticky:true,progress:5}):null;
+ var job={
+  id:"job_"+(++_bgJobSeq)+"_"+Date.now().toString(36),
+  title:lblBase,
+  pct:5,
+  label:"준비 중…",
+  status:"running",
+  createdAt:Date.now(),
+  _quick:true,
+  _keepInQueue:false
+ };
+ bgJobs.unshift(job);
+ if(typeof syncBgJobsUi==="function")syncBgJobsUi();
+ var qActs=[{label:"대기열",onClick:function(){
+  job._keepInQueue=true;
+  if(typeof openBgJobsQueue==="function")openBgJobsQueue();
+ }}];
+ var tRef=(typeof toast==="function")?toast(lblBase+" 중…",{key:key,sticky:true,progress:5,actions:qActs}):null;
  var prog=function(pct,label){
-  if(!tRef||typeof tRef.update!=="function")return;
   var p=(typeof pct==="number"&&!isNaN(pct))?Math.max(0,Math.min(100,Math.round(pct))):undefined;
   var msg=String(label||lblBase+" 중…");
+  if(p!==undefined)job.pct=p;
+  if(label)job.label=String(label);
+  if(typeof syncBgJobsUi==="function")syncBgJobsUi();
+  if(!tRef||typeof tRef.update!=="function")return;
   if(p!==undefined&&p<100&&msg.indexOf("%")<0)msg=msg+" "+p+"%";
-  tRef.update(msg,{sticky:true,progress:p});
+  tRef.update(msg,{sticky:true,progress:p,actions:qActs});
  };
  Promise.resolve().then(function(){
   return workerFn(prog);
  }).then(function(doneMsg){
   if(tRef&&typeof tRef.dismiss==="function")tRef.dismiss();
+  if(job._keepInQueue){
+   job.status="done";job.pct=100;
+   job.label=(typeof doneMsg==="string"&&doneMsg)?doneMsg:"완료";
+  }else{
+   bgJobs=bgJobs.filter(function(j){return j.id!==job.id;});
+   if(!bgJobs.length)bgJobsOpen=false;
+  }
+  if(typeof syncBgJobsUi==="function")syncBgJobsUi();
   if(typeof toast==="function"&&doneMsg)toast(doneMsg);
   renderIfIdle();
  }).catch(function(err){
@@ -1109,6 +1136,13 @@ function runQuickTask(title,workerFn){
    handleFirestoreError(err,"write","quick_task");
   }
   var errMsg=(typeof isFirestoreQuotaError==="function"&&isFirestoreQuotaError(err))?"일일 할당량 초과":((err&&err.message)||"오류");
+  if(job._keepInQueue){
+   job.status="error";job.label="실패 · "+errMsg;
+  }else{
+   bgJobs=bgJobs.filter(function(j){return j.id!==job.id;});
+   if(!bgJobs.length)bgJobsOpen=false;
+  }
+  if(typeof syncBgJobsUi==="function")syncBgJobsUi();
   if(typeof toast==="function")toast(lblBase+" 실패 · "+errMsg);
   renderIfIdle();
  });
