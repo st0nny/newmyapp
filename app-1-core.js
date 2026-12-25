@@ -1026,6 +1026,79 @@ function init(){
  });
 }
 
+var _manualSyncBusy=false;
+async function manualSyncAll(btnEl){
+ if(_manualSyncBusy)return;
+ if(!user||user._cached){toast("잠시 후 다시 시도해 주세요");return;}
+ if(user.uid==="local"||!fdb||!store){toast("로그인 후 동기화할 수 있어요");return;}
+ if(typeof navigator!=="undefined"&&navigator.onLine===false){toast("오프라인 상태예요");return;}
+ _manualSyncBusy=true;
+ if(btnEl){btnEl.classList.add("spin");btnEl.disabled=true;}
+ _fsQuotaExceeded=false;
+ if(typeof _ffD1PausedUntil!=="undefined")_ffD1PausedUntil=0;
+ try{
+  try{await fdb.enableNetwork();}catch(e){}
+  flushPendingWrites();
+  var uid=user.uid,syncStart=Date.now(),hasSince=_itemsSyncTs>0;
+  var itemsProm=(function(){
+   var qRef=hasSince?store.where("updatedAt",">",Math.max(1,_itemsSyncTs-15000)):store;
+   return qRef.get({source:"server"}).then(function(sn){
+    if(_storeListeningUid!==uid)return;
+    var maxDocTs=Math.max(_itemsSyncTs,syncStart),changed=false;
+    if(hasSince){
+     sn.docs.forEach(function(docSnap){
+      var d=docSnap.data(),did=docSnap.id;
+      if(!d||d._deleted){
+       if(Object.prototype.hasOwnProperty.call(_itemsById,did)){delete _itemsById[did];changed=true;}
+      }else{
+       if(!d.id)d.id=did;
+       _itemsById[did]=d;
+       changed=true;
+      }
+      var ut=Number(d&&d.updatedAt)||0;
+      if(ut>maxDocTs)maxDocTs=ut;
+     });
+    }else{
+     var nextMap={};
+     sn.docs.forEach(function(docSnap){
+      var d=docSnap.data();
+      if(!d||d._deleted)return;
+      if(!d.id)d.id=docSnap.id;
+      var ut=Number(d.updatedAt)||0;
+      if(ut>maxDocTs)maxDocTs=ut;
+      nextMap[docSnap.id]=d;
+     });
+     _itemsById=nextMap;
+     changed=true;
+    }
+    if(changed)rebuildItemsFromMap();
+    if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
+    _itemsSyncTs=maxDocTs;
+    persistItemsV2Cache(uid);
+   });
+  })();
+  var ffProm=(typeof ffLoadIndex==="function")?ffLoadIndex("delta"):Promise.resolve();
+  await Promise.all([itemsProm,ffProm]);
+  _netFromCache=false;
+  refreshNetStatus(false);
+  renderIfIdle();
+  toast("동기화를 완료했어요");
+ }catch(err){
+  if(isFirestoreQuotaError(err)){
+   handleFirestoreError(err,"list","manual_sync");
+   toast("일일 할당량 초과로 동기화할 수 없어요");
+  }else if(isFirestorePermissionError(err)){
+   handleFirestoreError(err,"list","manual_sync");
+   toast("권한 확인이 필요해요");
+  }else{
+   toast("동기화에 실패했어요");
+  }
+ }finally{
+  _manualSyncBusy=false;
+  if(btnEl){btnEl.classList.remove("spin");btnEl.disabled=false;}
+ }
+}
+
 /* background jobs */
 var bgJobs=[],bgJobsOpen=false,_bgJobSeq=0;
 function renderIfIdle(){

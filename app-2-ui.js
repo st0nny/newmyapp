@@ -16,7 +16,13 @@ var cur={
  days:{y:new Date().getFullYear(),m:new Date().getMonth()},
  dlog:{y:new Date().getFullYear(),m:new Date().getMonth()}
 };
-var sel={media:null,todo:today(),days:today()};
+var sel={media:today(),todo:today(),days:today()};
+function resetCalState(target){
+ var n=new Date(),y=n.getFullYear(),m=n.getMonth(),t=today();
+ if(!target||target==="media"){cur.media={y:y,m:m};sel.media=t;}
+ if(!target||target==="todo"){cur.todo={y:y,m:m};sel.todo=t;}
+ if(!target||target==="days"){cur.days={y:y,m:m};sel.days=t;cur.dlog={y:y,m:m};}
+}
 var ms={view:"캘린더",tab:"평가한",grp:"전체",sort:"최근에 담은 순"};
 var bmTimer=null,cfgOpen=false,cfgTab="common",cfgLastPage="";
 
@@ -548,9 +554,11 @@ function ffFanficBaseUrl(){
   var spg=(typeof ffSearchPage!=="undefined"&&ffSearchPage>1)?ffSearchPage:0;
   var sq=ffBuildQuery([
    ["q",q&&String(q).trim()?q:""],["p",spg?String(spg):""],
-   ["sort",(cfg.sort&&cfg.sort!=="최신순")?cfg.sort:""],["deep",cfg.deep?"1":""],
+   ["sort",(cfg.sort&&cfg.sort!=="최신순")?cfg.sort:""],
    ["series",(cfg.series&&cfg.series!=="전체")?cfg.series:""],["adult",(cfg.adult&&cfg.adult!=="전체")?cfg.adult:""],
-   ["cp",cfg.cps||[]],["top",cfg.top||[]],["bottom",cfg.bottom||[]],["work",cfg.work||[]]
+   ["cp",cfg.cps||[]],["top",cfg.top||[]],["bottom",cfg.bottom||[]],["work",cfg.work||[]],
+   ["cpm",(cfg.modes&&cfg.modes.cps)||""],["topm",(cfg.modes&&cfg.modes.top)||""],
+   ["botm",(cfg.modes&&cfg.modes.bottom)||""],["workm",(cfg.modes&&cfg.modes.work)||""]
   ]);
   return NAMES.fanfic+"/search"+sq;
  }
@@ -563,7 +571,9 @@ function ffFanficBaseUrl(){
  var bq=ffBuildQuery([
   ["sub",bsub],["p",bpg?String(bpg):""],["sort",curSort!=="최신순"?curSort:""],
   ["adult",(fObj.adult&&fObj.adult!=="전체")?fObj.adult:""],["r",rKeys.length?rKeys.join(","):""],
-  ["cp",fObj.cps||[]],["top",fObj.top||[]],["bottom",fObj.bottom||[]],["work",fObj.work||[]]
+  ["cp",fObj.cps||[]],["top",fObj.top||[]],["bottom",fObj.bottom||[]],["work",fObj.work||[]],
+  ["cpm",(fObj.modes&&fObj.modes.cps)||""],["topm",(fObj.modes&&fObj.modes.top)||""],
+  ["botm",(fObj.modes&&fObj.modes.bottom)||""],["workm",(fObj.modes&&fObj.modes.work)||""]
  ]);
  return NAMES.fanfic+bq;
 }
@@ -601,7 +611,7 @@ function curPath(){
   if(ms.view==="보관함")sub="library";
   else if(ms.view==="검색")sub="search";
   else if(ms.view==="기록"){
-   var qsub=qtTab==="검색"?"search":qtTab==="명대사"?(qBook?"lines/b-"+encodeURIComponent(qBook):"lines"):(qArchive?(qBook?"archive/b-"+encodeURIComponent(qBook):"archive"):(qBook?"b-"+encodeURIComponent(qBook):""));
+   var qsub=qtTab==="검색"?"search":qtTab==="대사집"?(qBook?"lines/b-"+encodeURIComponent(qBook):"lines"):(qArchive?(qBook?"archive/b-"+encodeURIComponent(qBook):"archive"):(qBook?"b-"+encodeURIComponent(qBook):""));
    sub="quotes"+(qsub?"/"+qsub:"");
   }
  }
@@ -617,8 +627,8 @@ function curPath(){
 function histKey(){
  if(page==="home")return "home";
  if(page==="mark"&&bt==="서랍"&&bf)return "mark/f:"+bf;
- if(page==="media"&&ms.view==="기록"&&(qtTab==="책장"||qtTab==="명대사")){
-  if(qtTab==="명대사")return "media/quotes/lines"+(qBook?"/b:"+qBook:"");
+ if(page==="media"&&ms.view==="기록"&&(qtTab==="책장"||qtTab==="대사집")){
+  if(qtTab==="대사집")return "media/quotes/lines"+(qBook?"/b:"+qBook:"");
   if(qArchive&&qBook)return "media/quotes/archive/b:"+qBook;
   if(qArchive)return "media/quotes/archive";
   if(qBook)return "media/quotes/b:"+qBook;
@@ -673,8 +683,15 @@ function restoreFromHistState(st){
   if(typeof ffSearchPage!=="undefined")ffSearchPage=Math.max(1,Number(st.ff.searchPage)||1);
   if(st.ff.sort&&typeof ffNormSort==="function")ffSort=ffNormSort(st.ff.sort);
   if(st.ff.seriesSort&&typeof ffNormSeriesSort==="function")ffSeriesSort=ffNormSeriesSort(st.ff.seriesSort);
-  if(st.ff.filter&&typeof ffFilter!=="undefined")Object.assign(ffFilter,{open:false,ratings:{},cps:[],top:[],bottom:[],work:[],adult:"전체"},ffCloneObj(st.ff.filter));
-  if(st.ff.searchCfg&&typeof ffSearchCfg!=="undefined")Object.assign(ffSearchCfg,{sort:"최신순",open:false,deep:false,series:"전체",adult:"전체",cps:[],top:[],bottom:[],work:[]},ffCloneObj(st.ff.searchCfg));
+  var defModes={cps:"",top:"",bottom:"",work:""};
+  if(st.ff.filter&&typeof ffFilter!=="undefined"){
+   Object.assign(ffFilter,{open:false,ratings:{},cps:[],top:[],bottom:[],work:[],modes:Object.assign({},defModes),adult:"전체"},ffCloneObj(st.ff.filter));
+   ffFilter.modes=Object.assign({},defModes,ffFilter.modes||{});
+  }
+  if(st.ff.searchCfg&&typeof ffSearchCfg!=="undefined"){
+   Object.assign(ffSearchCfg,{sort:"최신순",open:false,series:"전체",adult:"전체",cps:[],top:[],bottom:[],work:[],modes:Object.assign({},defModes)},ffCloneObj(st.ff.searchCfg));
+   ffSearchCfg.modes=Object.assign({},defModes,ffSearchCfg.modes||{});
+  }
  }
  var target=Array.isArray(st.stack)?st.stack:[];
  if(stack.length>target.length){
@@ -721,7 +738,7 @@ function applyRoute(){
    var qSub2=seg[2]||"",qSub3=seg[3]||"";
    if(qSub2==="search"){qtTab="검색";qArchive=false;qBook=null;}
    else if(qSub2==="lines"){
-    qtTab="명대사";qArchive=false;qBook=null;
+    qtTab="대사집";qArchive=false;qBook=null;
     if(qSub3.indexOf("b-")===0){try{qBook=decodeURIComponent(qSub3.slice(2));}catch(e){qBook=qSub3.slice(2);}}
    }else if(qSub2==="archive"){
     qtTab="책장";qArchive=true;qBook=null;
@@ -747,7 +764,7 @@ function applyRoute(){
   if(sub==="search"){qtTab="검색";qArchive=false;qBook=null;}
   else if(sub==="settings"){qtTab="책장";qArchive=false;qBook=null;cfgOpen=true;cfgTab="service";cfgLastPage="media";}
   else if(sub==="lines"){
-   qtTab="명대사";qArchive=false;qBook=null;
+   qtTab="대사집";qArchive=false;qBook=null;
    if(sub2.indexOf("b-")===0){try{qBook=decodeURIComponent(sub2.slice(2));}catch(e){qBook=sub2.slice(2);}}
   }else if(sub==="archive"){
    qtTab="책장";qArchive=true;qBook=null;
@@ -765,6 +782,14 @@ function applyRoute(){
    var hasAny=function(keys){return keys.some(function(k){return sp.has(k);});};
    var pNum=Math.max(1,parseInt(sp.get("p")||"1",10)||1);
    var cpList=cleanArr(sp.getAll("cp")),topList=cleanArr(sp.getAll("top")),botList=cleanArr(sp.getAll("bottom")),workList=cleanArr(sp.getAll("work"));
+   var normMode=function(v){return (v==="excl"||v==="empty")?v:"";};
+   var modesObj={
+    cps:normMode(sp.get("cpm")||""),
+    top:normMode(sp.get("topm")||""),
+    bottom:normMode(sp.get("botm")||""),
+    work:normMode(sp.get("workm")||"")
+   };
+   var hasEmptyMode=!!(modesObj.cps==="empty"||modesObj.top==="empty"||modesObj.bottom==="empty"||modesObj.work==="empty");
    var adultVal=sp.get("adult")||"전체";
    if(adultVal!=="일반"&&adultVal!=="성인물")adultVal="전체";
    if(sub==="tags"){
@@ -777,9 +802,8 @@ function applyRoute(){
     var sSort=(sp.get("sort")&&typeof ffNormSort==="function")?ffNormSort(sp.get("sort")):"최신순";
     var serVal=sp.get("series")||"전체";
     if(serVal!=="단편"&&serVal!=="시리즈")serVal="전체";
-    var deepVal=sp.get("deep")==="1";
-    var openSearchFlt=deepVal||serVal!=="전체"||adultVal!=="전체"||!!(cpList.length||topList.length||botList.length||workList.length);
-    Object.assign(ffSearchCfg,{sort:sSort,open:openSearchFlt,deep:deepVal,series:serVal,adult:adultVal,cps:cpList,top:topList,bottom:botList,work:workList});
+    var openSearchFlt=serVal!=="전체"||adultVal!=="전체"||hasEmptyMode||!!(cpList.length||topList.length||botList.length||workList.length);
+    Object.assign(ffSearchCfg,{sort:sSort,open:openSearchFlt,series:serVal,adult:adultVal,cps:cpList,top:topList,bottom:botList,work:workList,modes:modesObj});
    }else if(sub==="settings"){
     ffTab="백업";cfgOpen=true;cfgTab="service";cfgLastPage="fanfic";
    }else if(sub==="cp"){
@@ -818,8 +842,8 @@ function applyRoute(){
      if(ffBackup.sub==="시리즈"&&typeof ffNormSeriesSort==="function")ffSeriesSort=ffNormSeriesSort(sp.get("sort"));
      else if(typeof ffNormSort==="function")ffSort=ffNormSort(sp.get("sort"));
     }
-    var hasFlt=hasAny(["adult","r","cp","top","bottom","work"]);
-    Object.assign(ffFilter,{open:hasFlt,ratings:rMap,cps:cpList,top:topList,bottom:botList,work:workList,adult:adultVal});
+    var hasFlt=hasEmptyMode||hasAny(["adult","r","cp","top","bottom","work"]);
+    Object.assign(ffFilter,{open:hasFlt,ratings:rMap,cps:cpList,top:topList,bottom:botList,work:workList,modes:modesObj,adult:adultVal});
    }
   }
  }
@@ -848,7 +872,7 @@ function syncUrl(explicitPush){
   lastHistKey=nextKey;lastHistPage=nextPage;lastBaseKey=nextBaseKey;_lastSyncedSig=initSig;
   return false;
  }
- var isDrillIn=(nextPage==="mark"&&bt==="서랍"&&bf&&nextKey!==lastHistKey)||(nextPage==="media"&&ms.view==="기록"&&(qtTab==="책장"||qtTab==="명대사")&&(qArchive||qBook)&&nextKey!==lastHistKey)||(nextPage==="fanfic"&&nextBaseKey!==lastBaseKey&&stack.length===0);
+ var isDrillIn=(nextPage==="mark"&&bt==="서랍"&&bf&&nextKey!==lastHistKey)||(nextPage==="media"&&ms.view==="기록"&&(qtTab==="책장"||qtTab==="대사집")&&(qArchive||qBook)&&nextKey!==lastHistKey)||(nextPage==="fanfic"&&nextBaseKey!==lastBaseKey&&stack.length===0);
  var baseJump=!!(explicitPush===true||_forceNextPush||(nextPage!==lastHistPage&&stack.length===0)||isDrillIn);
  _forceNextPush=false;
  var pushed=false;
@@ -901,9 +925,11 @@ window.addEventListener("popstate",function(e){
   }
   return;
  }
+ var prevPagePop=page;
  var st=(e&&e.state&&e.state.__ph)?e.state.__ph:null;
  if(st){
   restoreFromHistState(st);
+  if(page!==prevPagePop&&(page==="home"||prevPagePop==="home"))resetCalState(page==="home"?"":page);
   _inPopstate=true;render();_inPopstate=false;
   return;
  }
@@ -917,6 +943,7 @@ window.addEventListener("popstate",function(e){
  }
  sheetHistDepth=0;
  applyRoute();
+ if(page!==prevPagePop&&(page==="home"||prevPagePop==="home"))resetCalState(page==="home"?"":page);
  _inPopstate=true;render();_inPopstate=false;
 });
 
@@ -939,7 +966,7 @@ function swipe(dir,inCal){
    }
   }else if(ms.view==="기록"){
    if(qBook||qArchive)return;
-   if(!tabMove(["책장","명대사","검색"],function(){return qtTab;},function(c){qtTab=c;if(c!=="검색"){qBook=null;qArchive=false;qBookEnteredFromShelf=false;qArchiveEnteredFromShelf=false;}},dir))tabMove(W4,function(){return ms.view;},setW,dir);
+   if(!tabMove(["책장","대사집","검색"],function(){return qtTab;},function(c){qtTab=c;if(c!=="검색"){qBook=null;qArchive=false;qBookEnteredFromShelf=false;qArchiveEnteredFromShelf=false;}},dir))tabMove(W4,function(){return ms.view;},setW,dir);
   }else tabMove(W4,function(){return ms.view;},setW,dir);
  }else if(page==="mark"){
   tabMove(["서랍","검색"],function(){return bt;},function(c){bt=c;q="";bf=null;bfEnteredFromDrawer=false;},dir);
@@ -1144,7 +1171,7 @@ function fillCfgDrawer(drawerEl,resetScroll){
    mediaSettings(svcWrap);
    if(typeof quotesSettings==="function"){
     svcWrap.appendChild($("div",{style:"margin-top:18px;padding-top:14px;border-top:1px solid var(--bd)"},
-     $("div",{style:"font-size:12px;font-weight:800;color:var(--sub);margin-bottom:8px",textContent:"기록 · 명대사 설정"})
+     $("div",{style:"font-size:12px;font-weight:800;color:var(--sub);margin-bottom:8px",textContent:"기록 · 대사집 설정"})
     ));
     quotesSettings(svcWrap);
    }
@@ -1158,8 +1185,11 @@ function fillCfgDrawer(drawerEl,resetScroll){
   if(resetScroll)bodyEl.scrollTop=0;
   return;
  }
- var accAct=null;
+ var accAct=null,syncBtn=null;
  if(user&&user.uid!=="local"&&auth){
+  syncBtn=$("button",{type:"button",class:"cfg-acc-act sync"+((typeof _manualSyncBusy!=="undefined"&&_manualSyncBusy)?" spin":""),title:"동기화","aria-label":"동기화",disabled:!!(typeof _manualSyncBusy!=="undefined"&&_manualSyncBusy),innerHTML:'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>',on:{click:function(){
+   if(typeof manualSyncAll==="function")manualSyncAll(syncBtn);
+  }}});
   accAct=$("button",{type:"button",class:"cfg-acc-act",title:"로그아웃","aria-label":"로그아웃",innerHTML:'<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',on:{click:function(){
    if(user._cached){toast("동기화 중이에요. 잠시 후 다시 시도하세요");return;}
    cfgOpen=false;syncHeaderPopovers(true);
@@ -1174,7 +1204,8 @@ function fillCfgDrawer(drawerEl,resetScroll){
   $("div",{class:"cfg-acc-info"},
    $("div",{class:"cfg-acc-mail",textContent:accLabel}),
    $("div",{id:"st",class:"cfg-acc-st"+(isOffline?" offline":""),textContent:subLabel})
-  ),accAct
+  ),
+  (syncBtn||accAct)?$("div",{class:"cfg-acc-acts"},syncBtn,accAct):null
  ));
  bodyEl.appendChild($("div",{class:"cfg-sec"},
   $("div",{class:"cfg-lbl"},$("span",{textContent:"화면 테마"})),
@@ -1845,7 +1876,7 @@ function renderBottomBar(){
     if(page==="media"){
      if(ms.view==="기록"){
       if(qtTab==="책장")push({t:"form",k:"quote",id:null,scope:"book",bookId:(qBook&&qBook!=="__etc")?qBook:""});
-      else if(qtTab==="명대사")push({t:"form",k:"quote",id:null,scope:"media",bookId:(qBook&&qBook!=="__etc")?qBook:""});
+      else if(qtTab==="대사집")push({t:"form",k:"quote",id:null,scope:"media",bookId:(qBook&&qBook!=="__etc")?qBook:""});
       else push({t:"qpick"});
      }else if(ms.view==="보관함"&&ms.grp!=="인물"){
       var stVal=ms.tab==="보고싶어요"?"보고싶어요":ms.tab==="보는중"?"보는 중":"봤어요";
@@ -1888,7 +1919,7 @@ function renderBottomBar(){
  }
 }
 function sheetEl(m,i,top){
- if((m.t==="form"||m.t==="ffform"||m.t==="ffbatch"||m.t==="ffimgcheck"||m.t==="ffdupcheck"||m.t==="ffseriesedit"||m.t==="ffseriesmanage"||m.t==="ffsplit"||m.t==="ffimgmanage"||m.t==="ffbodymig")&&m._ov&&!m._waitingLoad){m._ov.style.zIndex=50+i*2;return m._ov;}
+ if((m.t==="form"||m.t==="ffform"||m.t==="ffbatch"||m.t==="ffimgcheck"||m.t==="ffdupcheck"||m.t==="ffautoclean"||m.t==="ffseriesedit"||m.t==="ffseriesmanage"||m.t==="ffsplit"||m.t==="ffimgmanage"||m.t==="ffbodymig")&&m._ov&&!m._waitingLoad){m._ov.style.zIndex=50+i*2;return m._ov;}
  if(m.t==="ffread")return ffReaderOverlay(m,i);
  if(m.t==="ffedit")return ffBodyEditorOverlay(m,i);
  if(m.t==="ffmsplit")return ffManualSplitOverlay(m,i);
@@ -1913,7 +1944,7 @@ function sheetEl(m,i,top){
   case "ffview":body=ffViewSheet(m);break;case "ffform":body=ffFormSheet(m);break;case "ffbatch":body=ffBatchSheet(m);break;
   case "ffseries":body=ffSeriesSheet(m);break;case "ffseriesedit":body=ffSeriesEditSheet(m);break;case "ffseriesmanage":body=ffSeriesManageSheet(m);break;
   case "ffsplit":body=ffSplitSheet(m);break;case "ffcpview":body=ffCpViewSheet(it,m);break;case "ffcpform":body=ffCpFormSheet(it,m);break;
-  case "ffimgcheck":body=ffImageCheckSheet(m);break;case "ffdupcheck":body=ffDupCheckSheet(m);break;case "ffimgmanage":body=ffImageManageSheet(m);break;case "ffbulk":body=ffBulkSheet(m);break;case "ffbodymig":body=ffBodyMigrationSheet(m);break;
+  case "ffimgcheck":body=ffImageCheckSheet(m);break;case "ffdupcheck":body=ffDupCheckSheet(m);break;case "ffautoclean":body=ffAutoCleanSheet(m);break;case "fftagrename":body=ffTagRenameSheet(m);break;case "ffimgmanage":body=ffImageManageSheet(m);break;case "ffbulk":body=ffBulkSheet(m);break;case "ffbodymig":body=ffBodyMigrationSheet(m);break;
   default:body=m.k==="media"?mediaForm(it,m):m.k==="mark"?markForm(it,m):m.k==="folder"?folderForm(it):m.k==="milvac"?milVacForm(it,m):m.k==="quote"?quoteForm(it,m):m.k==="dday"?ddayForm(it,m):m.k==="ddlog"?ddLogForm(it,m):m.k==="calevent"?calEventForm(it,m):todoForm(it,m);
  }
  var sh=$("div",{class:"sheet"+((m.t==="pick"||m.t==="qpick"||m.t==="ddpick")?" mini":"")+(m.t==="memo"?" memo":"")+(m.t==="wreg"?" half":"")+((m.t==="calday"||m.t==="calitem")?" cal-day-sheet":"")}),grab=$("div",{class:"grab",title:"클릭하거나 아래로 내려서 닫기"});
@@ -1991,7 +2022,7 @@ function sheetEl(m,i,top){
   sh.addEventListener("touchend",endPull,{passive:true});
   sh.addEventListener("touchcancel",endPull,{passive:true});
  })();
- if((m.t==="form"||m.t==="ffform"||m.t==="ffbatch"||m.t==="ffimgcheck"||m.t==="ffdupcheck"||m.t==="ffseriesedit"||m.t==="ffseriesmanage"||m.t==="ffsplit"||m.t==="ffimgmanage"||m.t==="ffbodymig")&&!m._waitingLoad)m._ov=ov;
+ if((m.t==="form"||m.t==="ffform"||m.t==="ffbatch"||m.t==="ffimgcheck"||m.t==="ffdupcheck"||m.t==="ffautoclean"||m.t==="ffseriesedit"||m.t==="ffseriesmanage"||m.t==="ffsplit"||m.t==="ffimgmanage"||m.t==="ffbodymig")&&!m._waitingLoad)m._ov=ov;
  return ov;
 }
 function render(){
@@ -2020,10 +2051,11 @@ function render(){
  else{
   hd.appendChild($("button",{class:"back",textContent:"←",on:{click:function(){
    if(page==="mark"&&bt==="서랍"&&bf){stack=[];cfgOpen=false;bgJobsOpen=false;leaveMarkFolder();return;}
-   if(page==="media"&&ms.view==="기록"&&(qtTab==="책장"||qtTab==="명대사")){
+   if(page==="media"&&ms.view==="기록"&&(qtTab==="책장"||qtTab==="대사집")){
     if(qBook){stack=[];cfgOpen=false;bgJobsOpen=false;leaveQuoteBook();return;}
     if(qArchive){stack=[];cfgOpen=false;bgJobsOpen=false;leaveQuoteArchive();return;}
    }
+   resetCalState();
    cfgOpen=false;bgJobsOpen=false;page="home";q="";stack=[];render();
   }}}));
   hd.appendChild($("h1",{textContent:NAMES[page]}));
@@ -2100,7 +2132,7 @@ function homeView(v){
   hero.appendChild(weatherStrip());
   body.appendChild(hero);
   var makeHomeTile=function(b){
-   return $("button",{class:"htile",on:{click:function(){page=b[0];q="";if(b[0]==="todo"){tv="할 일";}else if(b[0]==="media"){ms.view="캘린더";}else if(b[0]==="mark"){bt="서랍";bf=null;bfEnteredFromDrawer=false;}else if(b[0]==="military"){milTab="홈";var p=getPinnedSched();if(p)milSelSched=p.id;}else if(b[0]==="days"){ddTab="캘린더";}else if(b[0]==="fanfic"){ffTab="백업";}render();}}},
+   return $("button",{class:"htile",on:{click:function(){resetCalState(b[0]);page=b[0];q="";if(b[0]==="todo"){tv="할 일";}else if(b[0]==="media"){ms.view="캘린더";}else if(b[0]==="mark"){bt="서랍";bf=null;bfEnteredFromDrawer=false;}else if(b[0]==="military"){milTab="홈";var p=getPinnedSched();if(p)milSelSched=p.id;}else if(b[0]==="days"){ddTab="캘린더";}else if(b[0]==="fanfic"){ffTab="백업";}render();}}},
     $("span",{class:"e",style:"background:"+b[2]+";color:"+b[3],innerHTML:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+b[4]+'</svg>'}),
     $("span",{class:"l",textContent:b[1]}));
   };
@@ -2153,7 +2185,7 @@ function homeView(v){
   var wcard=$("div",{class:"hcard"},
    $("div",{class:"hcard-hd"},
     $("div",{class:"hcard-t"},"시청 중",w.length?$("span",{class:"hcard-cnt",textContent:String(w.length)}):null),
-    $("button",{type:"button",class:"hcard-more",textContent:"보관함 ›",on:{click:function(){page="media";q="";ms.view="보관함";ms.tab="보는중";render();}}})
+    $("button",{type:"button",class:"hcard-more",textContent:"보관함 ›",on:{click:function(){resetCalState("media");page="media";q="";ms.view="보관함";ms.tab="보는중";render();}}})
    )
   );
   var wlist=$("div",{class:"hw-list"});

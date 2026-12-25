@@ -1583,6 +1583,7 @@ function mediaForm(x,m){
    });
   };
 
+  var needCredits=!(genresTok.values().length||dirTok.values().length||wrTok.values().length||castTok.values().length||subCastTok.values().length||guestCastTok.values().length);
   if(r.media_type==="tv"){
    try{
     var tv=await tmdbTvDetail(r.id);
@@ -1593,12 +1594,14 @@ function mediaForm(x,m){
      if(tvMeta.runtimeMin>0)autoRtMin=tvMeta.runtimeMin;
      if(tvMeta.episodeRunMin>0)autoEpMin=tvMeta.episodeRunMin;
      if(tvMeta.episodes>0)autoEps=tvMeta.episodes;
-     genresTok.add(tvMeta.genres);
-     dirTok.add(tvMeta.directors);
-     wrTok.add(tvMeta.writers);
-     castTok.add(tvMeta.cast);
+     if(needCredits){
+      genresTok.add(tvMeta.genres);
+      dirTok.add(tvMeta.directors);
+      wrTok.add(tvMeta.writers);
+      castTok.add(tvMeta.cast);
+     }
      drawRtInfo();
-     toast("크레딧·장르·연도·러닝타임을 불러왔어요");
+     toast(needCredits?"크레딧·장르·연도·러닝타임을 불러왔어요":"연도·러닝타임을 불러왔어요");
     }
     seasons=((tv&&tv.seasons)||[]).filter(function(sn){return sn.season_number>0||sn.poster_path;});
     if(initSeason!=null){
@@ -1622,12 +1625,14 @@ function mediaForm(x,m){
      if(mvMeta.year&&!yearInp.value.trim())yearInp.value=mvMeta.year;
      if(mvMeta.runtimeMin>0)autoRtMin=mvMeta.runtimeMin;
      autoEpMin=0;autoEps=0;
-     genresTok.add(mvMeta.genres);
-     dirTok.add(mvMeta.directors);
-     wrTok.add(mvMeta.writers);
-     castTok.add(mvMeta.cast);
+     if(needCredits){
+      genresTok.add(mvMeta.genres);
+      dirTok.add(mvMeta.directors);
+      wrTok.add(mvMeta.writers);
+      castTok.add(mvMeta.cast);
+     }
      drawRtInfo();
-     toast("크레딧·장르·연도·러닝타임을 불러왔어요");
+     toast(needCredits?"크레딧·장르·연도·러닝타임을 불러왔어요":"연도·러닝타임을 불러왔어요");
     }
    }catch(err){}
   }
@@ -2152,10 +2157,10 @@ function wregSheet(m){
  var draw=function(){
   wrap.textContent="";
   if(sel0){
-   var noteInp=$("input",{type:"text",placeholder:"예: 1~4화, 1:20:00 (선택)",style:"margin-bottom:10px"});
+   var noteInp=$("input",{type:"text",placeholder:"예: 1~4화, 1:20:00 · 선택 입력"});
    var meta=[mediaDisplayType(sel0),sel0.status==="봤어요"?"평가함":sel0.status];
    if(sel0.rating>0)meta.push("★"+sel0.rating.toFixed(1));
-   wrap.appendChild($("div",{class:"dh",style:"margin-bottom:10px"},
+   wrap.appendChild($("div",{class:"dh",style:"margin-bottom:8px"},
     btn("‹",function(){sel0=null;draw();},"ghost"),
     $("div",{class:"dt",textContent:dlabel(m.date)})
    ));
@@ -2167,7 +2172,7 @@ function wregSheet(m){
     )
    ));
    wrap.appendChild(clr(noteInp));
-   wrap.appendChild($("div",{style:"margin-top:8px"},
+   wrap.appendChild($("div",{class:"wreg-acts"},
     $("button",{type:"button",class:"pk",on:{click:function(){register(false,noteInp.value);}}},icon("play","#6a6cf0"),$("span",{textContent:"시청일 기록"})),
     $("button",{type:"button",class:"pk",on:{click:function(){register(true,noteInp.value);}}},icon("repeat","#00b87c"),$("span",{textContent:"재감상 기록"}))
    ));
@@ -3129,34 +3134,34 @@ function book3dEl(poster,title,cnt){
  );
 }
 var VHS_THEMES={
- "영화":{shell:"#1d2028",accent:"#f59e0b"},
- "드라마":{shell:"#1c2638",accent:"#38bdf8"},
- "애니":{shell:"#241f36",accent:"#a78bfa"},
- "예능":{shell:"#1b2a26",accent:"#34d399"},
- "다큐":{shell:"#262320",accent:"#d97706"},
- "웹툰":{shell:"#2c1f29",accent:"#fb7185"},
- "기타":{shell:"#23262d",accent:"#94a3b8"}
+ "영화":{shell:"#1c2333",accent:"#c92a22",fg:"#ffffff"},
+ "드라마":{shell:"#1c2436",accent:"#26a0d8",fg:"#0f172a"},
+ "애니":{shell:"#221f35",accent:"#8b5cf6",fg:"#ffffff"},
+ "예능":{shell:"#1c2436",accent:"#e59624",fg:"#ffffff"},
+ "다큐":{shell:"#23232a",accent:"#0d9488",fg:"#ffffff"},
+ "웹툰":{shell:"#281f2c",accent:"#e11d48",fg:"#ffffff"},
+ "기타":{shell:"#20242e",accent:"#64748b",fg:"#ffffff"}
 };
 function vhs3dEl(poster,title,cnt,mtype){
  var th=VHS_THEMES[mtype]||VHS_THEMES["기타"];
- var lblStyle="--vhs-sh:"+th.shell+";--vhs-ac:"+th.accent;
+ var lblStyle="--vhs-sh:"+th.shell+";--vhs-ac:"+th.accent+";--vhs-fg:"+th.fg;
  return $("div",{class:"q-vhs-stage",style:lblStyle},
   $("div",{class:"q-vhs3d"},
    $("div",{class:"q-vhs-back"}),
-   $("div",{class:"q-vhs-side"}),
    $("div",{class:"q-vhs-body"},
-    $("div",{class:"q-vhs-lip"}),
-    $("div",{class:"q-vhs-face"},
-     $("div",{class:"q-vhs-reel"},$("i")),
-     $("div",{class:"q-vhs-label"},
-      $("div",{class:"q-vhs-stripe",textContent:mtype||"영상"}),
-      $("div",{class:"q-vhs-poster"},
-       (poster&&!isDataSaver())?optImg({src:poster,alt:""},$("span",{class:"q-vhs-pt",textContent:title})):$("span",{class:"q-vhs-pt",textContent:title})
-      )
-     ),
-     $("div",{class:"q-vhs-reel"},$("i"))
+    $("div",{class:"q-vhs-spine"},
+     $("span",{class:"q-vhs-notch"}),
+     $("div",{class:"q-vhs-spine-lbl"},$("span",{textContent:mtype||"영상"}))
     ),
-    cnt!=null?$("span",{class:"q-cnt vhs",textContent:"💬 "+cnt}):null
+    $("div",{class:"q-vhs-ribs"}),
+    $("div",{class:"q-vhs-front"},
+     $("div",{class:"q-vhs-reel top"}),
+     $("div",{class:"q-vhs-reel bot"}),
+     $("div",{class:"q-vhs-poster"},
+      (poster&&!isDataSaver())?optImg({src:poster,alt:""},$("span",{class:"q-vhs-pt",textContent:title})):$("span",{class:"q-vhs-pt",textContent:title}),
+      cnt!=null?$("span",{class:"q-cnt vhs",textContent:"💬 "+cnt}):null
+     )
+    )
    ),
    $("div",{class:"q-vhs-shadow"})
   )
@@ -3205,12 +3210,13 @@ function quotesSettings(v){
 function quotesView(v){
  var books=watchedBooks(),allM=qAllMedia();
  var qs=itemsOf("quote");
- if(qtTab!=="책장"&&qtTab!=="명대사"&&qtTab!=="검색")qtTab="책장";
+ if(qtTab==="명대사")qtTab="대사집";
+ if(qtTab!=="책장"&&qtTab!=="대사집"&&qtTab!=="검색")qtTab="책장";
 
- var isLines=qtTab==="명대사";
+ var isLines=qtTab==="대사집";
  var mMapAll={};allM.forEach(function(b){mMapAll[b.id]=b;});
 
- var qTabs=tabs(["책장","명대사","검색"],function(){return qtTab;},function(c){
+ var qTabs=tabs(["책장","대사집","검색"],function(){return qtTab;},function(c){
   qtTab=c;
   if(c!=="검색"){qBook=null;qArchive=false;qBookEnteredFromShelf=false;qArchiveEnteredFromShelf=false;}
  });
@@ -3230,7 +3236,7 @@ function quotesView(v){
    if(!res.length){listEl.appendChild($("div",{class:"empty",textContent:"검색 결과가 없어요"}));return;}
    res.forEach(function(x){listEl.appendChild(quoteCardEl(x,mMapAll[x.bookId]));});
   };
-  var inp=$("input",{placeholder:"구절, 명대사, 화자, 작품명, 페이지 검색",value:qSearch,style:"width:100%"});
+  var inp=$("input",{placeholder:"구절, 대사, 화자, 작품명, 페이지 검색",value:qSearch,style:"width:100%"});
   inp.addEventListener("compositionend",function(){qSearch=inp.value;draw();});
   inp.addEventListener("input",function(){qSearch=inp.value;draw();});
   var sw=clr(inp);sw.style.marginBottom="10px";
@@ -3248,12 +3254,12 @@ function quotesView(v){
    if(qBook==="__etc")return !mMapAll[x.bookId];
    return x.bookId===qBook;
   });
-  var backLabel=(!bkIsLine&&qArchive)?"← 보관함으로":(bkIsLine?"← 명대사로":"← 책장으로");
+  var backLabel=(!bkIsLine&&qArchive)?"← 보관함으로":(bkIsLine?"← 대사집으로":"← 책장으로");
   v.appendChild($("div",{class:"row",style:"margin-bottom:10px;justify-content:space-between;align-items:center"},
    btn(backLabel,leaveQuoteBook,"ghost"),
    $("div",{class:"row",style:"gap:6px"},
     bk?btn("작품 상세",function(){push({t:"view",id:bk.id});},"ghost"):null,
-    btn(bkIsLine?"+ 명대사 추가":"+ 구절 추가",function(){push({t:"form",k:"quote",id:null,bookId:bk?bk.id:"",scope:bkIsLine?"media":"book"});},"btn")
+    btn(bkIsLine?"+ 대사 추가":"+ 구절 추가",function(){push({t:"form",k:"quote",id:null,bookId:bk?bk.id:"",scope:bkIsLine?"media":"book"});},"btn")
    )
   ));
   if(bk){
@@ -3262,11 +3268,11 @@ function quotesView(v){
     bk.poster?optImg({src:bk.poster,alt:"",style:"width:54px;height:78px;border-radius:8px;object-fit:cover;flex:none;box-shadow:var(--sh);cursor:zoom-in",on:{click:function(){openImagePopup(bk.poster);}}},bkPh):bkPh,
     $("div",{style:"flex:1;min-width:0"},
      $("div",{style:"font-size:15px;font-weight:800",textContent:bk.title}),
-     $("div",{class:"s",style:"margin-top:3px",textContent:(bkIsLine&&bk.mtype?(bk.mtype+" · "):"")+(bk.rating?"★ "+bk.rating.toFixed(1)+" · ":"")+(bk.status==="보는 중"?"보는 중 · ":"")+(bkIsLine?"명대사 ":"구절 ")+bqs.length+"개"})
+     $("div",{class:"s",style:"margin-top:3px",textContent:(bkIsLine&&bk.mtype?(bk.mtype+" · "):"")+(bk.rating?"★ "+bk.rating.toFixed(1)+" · ":"")+(bk.status==="보는 중"?"보는 중 · ":"")+(bkIsLine?"대사 ":"구절 ")+bqs.length+"개"})
     )
    ));
   }
-  if(!bqs.length)v.appendChild($("div",{class:"empty",textContent:bkIsLine?"아직 저장된 명대사가 없어요. + 버튼으로 인상 깊은 대사를 남겨보세요":"아직 저장된 구절이 없어요. + 버튼으로 인상 깊은 문장을 남겨보세요"}));
+  if(!bqs.length)v.appendChild($("div",{class:"empty",textContent:bkIsLine?"아직 저장된 대사가 없어요. + 버튼으로 인상 깊은 대사를 남겨보세요":"아직 저장된 구절이 없어요. + 버튼으로 인상 깊은 문장을 남겨보세요"}));
   else bqs.forEach(function(x){
    var cardCtx=bk?{id:bk.id,title:bk.title,mtype:bk.mtype,_hideSrc:true}:(bkIsLine?{mtype:"기타",_hideSrc:true}:null);
    v.appendChild(quoteCardEl(x,cardCtx));
@@ -3324,12 +3330,12 @@ function quotesView(v){
   }}),["메모순","메모적은순","별점높은순","별점낮은순","읽은순","오래읽은순","가나다순","역가나다순"],qtSort);
  };
  var renderShelfGrid=function(target,listItems,asVhs){
-  var cols=asVhs?2:3;
+  var cols=3;
   var sw=$("div",{class:"q-shelf-wrap"+(asVhs?" is-vhs":"")});
   for(var i=0;i<listItems.length;i+=cols){
    var chunk=listItems.slice(i,i+cols);
-   var rowBooks=$("div",{class:"q-tier-books"+(asVhs?" c2":"")});
-   var rowLabels=$("div",{class:"q-tier-labels"+(asVhs?" c2":"")});
+   var rowBooks=$("div",{class:"q-tier-books"});
+   var rowLabels=$("div",{class:"q-tier-labels"});
    chunk.forEach(function(it){
     var openBook=function(){qBookEnteredFromShelf=true;qBook=it.id;render();};
     var objEl=asVhs?vhs3dEl(it.poster,it.title,it.cnt,it.mtype):book3dEl(it.poster,it.etc?"기타 구절":it.title,it.cnt);
@@ -3346,8 +3352,8 @@ function quotesView(v){
   v.appendChild($("div",{class:"cnt"},$("span",{textContent:quotedMedia.length+"편"}),qtSortSel()));
   if(!quotedMedia.length){
    v.appendChild($("div",{class:"empty",style:"padding:28px 0 18px"},
-    $("div",{style:"margin-bottom:12px",textContent:"아직 기록한 명대사가 없어요.\n+ 버튼으로 영화·드라마·애니 등의 명대사를 남겨보세요."}),
-    btn("+ 명대사 기록하기",function(){push({t:"form",k:"quote",id:null,scope:"media"});},"btn")
+    $("div",{style:"margin-bottom:12px",textContent:"아직 기록한 대사가 없어요.\n+ 버튼으로 영화·드라마·애니 등의 대사를 남겨보세요."}),
+    btn("+ 대사 기록하기",function(){push({t:"form",k:"quote",id:null,scope:"media"});},"btn")
    ));
    return;
   }
@@ -3446,8 +3452,8 @@ function qPickSheet(){
    stack.pop();push({t:"form",k:"quote",id:null,bookId:(qBook&&qBook!=="__etc"&&qtTab==="책장")?qBook:"",scope:"book"});
   }}},icon("note","#8b5cf6"),$("span",{textContent:"책에 구절 메모하기"})),
   $("button",{type:"button",class:"pk",on:{click:function(){
-   stack.pop();push({t:"form",k:"quote",id:null,bookId:(qBook&&qBook!=="__etc"&&qtTab==="명대사")?qBook:"",scope:"media"});
-  }}},icon("star","#3182f6"),$("span",{textContent:"콘텐츠 명대사 기록하기"}))
+   stack.pop();push({t:"form",k:"quote",id:null,bookId:(qBook&&qBook!=="__etc"&&(qtTab==="대사집"||qtTab==="명대사"))?qBook:"",scope:"media"});
+  }}},icon("star","#3182f6"),$("span",{textContent:"콘텐츠 대사 기록하기"}))
  );
 }
 function qMediaPickSheet(m){
@@ -3518,7 +3524,7 @@ function quoteForm(x,m){
  var selectedId=e.bookId||(m&&m.bookId)||"";
  var getSelObj=function(){var hit0=itemById(selectedId);return (hit0&&hit0.kind==="media")?hit0:null;};
  var selObj=getSelObj();
- var isMediaScope=selObj?(selObj.mtype!=="책"):((m&&m.scope==="media")||!!(e.isLine||e.speaker||e.avatar)||(qtTab==="명대사"&&!selectedId));
+ var isMediaScope=selObj?(selObj.mtype!=="책"):((m&&m.scope==="media")||!!(e.isLine||e.speaker||e.avatar)||((qtTab==="대사집"||qtTab==="명대사")&&!selectedId));
  var speakerVal=e.speaker||"";
  var avatarVal=e.avatar||"";
  var manualAvatar=!!e.avatar;
@@ -3712,10 +3718,10 @@ function quoteForm(x,m){
 
  var syncMode=function(){
   hdWrap.textContent="";
-  hdWrap.appendChild(hdr("취소",x?(isMediaScope?"명대사 수정":"구절 수정"):(isMediaScope?"명대사 기록하기":"책에 메모하기"),"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}));
+  hdWrap.appendChild(hdr("취소",x?(isMediaScope?"대사 수정":"구절 수정"):(isMediaScope?"대사 기록하기":"책에 메모하기"),"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}));
   txt.placeholder=isMediaScope?"기억에 남는 대사를 적어보세요":"인상 깊게 읽은 구절을 적어보세요";
   pg.placeholder=isMediaScope?"회차 · 시간":"페이지";
-  var tl=txtFldWrap.querySelector(".qfp-lbl");if(tl)tl.textContent=isMediaScope?"명대사":"구절";
+  var tl=txtFldWrap.querySelector(".qfp-lbl");if(tl)tl.textContent=isMediaScope?"대사":"구절";
   var pl=pgFldWrap.querySelector(".qfp-lbl");if(pl)pl.textContent=isMediaScope?"회차 / 시간":"페이지";
   var sl=swFldWrap.querySelector(".qfp-lbl");if(sl)sl.textContent=isMediaScope?"말풍선 색":"메모지 색";
   lineExtraWrap.style.display=isMediaScope?"":"none";
