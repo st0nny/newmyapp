@@ -1233,7 +1233,8 @@ function milVacForm(x,m){
 }
 
 function milSlotSheet(m){
- var cfg=getMilCfg(),sc=cfg.schedules.filter(function(s){return s.id===m.schedId;})[0]||getPinnedSched()||cfg.schedules[0];
+ var cfg=JSON.parse(JSON.stringify(getMilCfg())),sc=cfg.schedules.filter(function(s){return s.id===m.schedId;})[0]||getPinnedSched()||cfg.schedules[0];
+ if(sc&&cfg.schedules.indexOf(sc)<0)sc=cfg.schedules[0];
  var sl=m.slot||{},origType=m.dayType||"weekday",dayType=origType;
  var title=$("input",{placeholder:"일과명",required:true,value:sl.title||""});
  var st=time24(sl.start||m.prefStart||"09:00");
@@ -1299,7 +1300,7 @@ function milSlotSheet(m){
   var obj={id:sl.id||nid(),title:title.value.trim(),start:st.value,end:en.value,color:slotColor||"",alerts:selAlerts.slice(),alertMin:selAlerts.length?selAlerts[0]:null};
   var idx=list.findIndex(function(r){return r.id===obj.id;});
   if(idx>=0)list[idx]=obj;else list.push(obj);
-  stack.pop();saveMilCfg(cfg);
+  finish(Object.assign({id:"mil_cfg",kind:"mil_cfg",created:cfg.created||Date.now()},cfg));
  }}},
   hdr("취소","일과 "+(sl.id?"수정":"추가"),"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   dtRow,
@@ -1312,13 +1313,13 @@ function milSlotSheet(m){
   alBox,
   sl.id?$("div",{class:"fbx"},btn("이 일과 삭제",function(){
    sc[origType]=(sc[origType]||[]).filter(function(r){return r.id!==sl.id;});
-   stack.pop();saveMilCfg(cfg);
+   finish(Object.assign({id:"mil_cfg",kind:"mil_cfg",created:cfg.created||Date.now()},cfg));
   },"ghost red")):null
  );
  return form;
 }
 function milTypeSheet(m){
- var cfg=getMilCfg(),ex=m.schedId?cfg.schedules.filter(function(s){return s.id===m.schedId;})[0]:null;
+ var cfg=JSON.parse(JSON.stringify(getMilCfg())),ex=m.schedId?cfg.schedules.filter(function(s){return s.id===m.schedId;})[0]:null;
  var nm=$("input",{placeholder:"일과 타입 이름",required:true,value:ex?ex.name:""});
  var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
@@ -1328,7 +1329,7 @@ function milTypeSheet(m){
    cfg.schedules.forEach(function(s){s.pinned=false;});
    cfg.schedules.push(ns);milSelSched=ns.id;
   }
-  stack.pop();saveMilCfg(cfg);
+  finish(Object.assign({id:"mil_cfg",kind:"mil_cfg",created:cfg.created||Date.now()},cfg));
  }}},
   hdr("취소",ex?"일과 타입 이름 변경":"새 일과 타입 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fld("타입 이름",clr(nm))
@@ -1336,7 +1337,7 @@ function milTypeSheet(m){
  return form;
 }
 function milDaySheet(m){
- var cfg=getMilCfg(),ex=m.item||null;
+ var cfg=JSON.parse(JSON.stringify(getMilCfg())),ex=m.item||null;
  var t=$("input",{placeholder:"디데이 이름",required:true,value:ex?ex.title:""});
  var d=$("input",{type:"date",required:true,value:ex?ex.date:today()});
  var form=$("form",{class:"card",on:{submit:function(ev){
@@ -1344,13 +1345,13 @@ function milDaySheet(m){
   var obj={id:ex?ex.id:nid(),title:t.value.trim(),date:d.value};
   var idx=cfg.milDays.findIndex(function(r){return r.id===obj.id;});
   if(idx>=0)cfg.milDays[idx]=obj;else cfg.milDays.push(obj);
-  stack.pop();saveMilCfg(cfg);
+  finish(Object.assign({id:"mil_cfg",kind:"mil_cfg",created:cfg.created||Date.now()},cfg));
  }}},
   hdr("취소",ex?"군 디데이 수정":"군 디데이 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fld("이름",clr(t)),fld("날짜",d),
   ex?$("div",{class:"fbx"},btn("삭제하기",function(){
    cfg.milDays=cfg.milDays.filter(function(r){return r.id!==ex.id;});
-   stack.pop();saveMilCfg(cfg);
+   finish(Object.assign({id:"mil_cfg",kind:"mil_cfg",created:cfg.created||Date.now()},cfg));
   },"ghost red")):null
  );
  return form;
@@ -1442,8 +1443,8 @@ function getMilPlan(){
  if(!Array.isArray(p.postList))p.postList=[];
  return p;
 }
-function saveMilPlan(p){
- var obj={
+function buildMilPlanObj(p){
+ return {
   id:"mil_plan",
   kind:"mil_plan",
   welfare:Array.isArray(p.welfare)?p.welfare:[],
@@ -1453,7 +1454,9 @@ function saveMilPlan(p){
   postList:Array.isArray(p.postList)?p.postList:[],
   created:p.created||Date.now()
  };
- save(obj);
+}
+function saveMilPlan(p){
+ save(buildMilPlanObj(p));
 }
 function milFmtRate(n){
  return (Math.round((Number(n)||0)*100)/100).toFixed(2).replace(/\.?0+$/,"");
@@ -1992,7 +1995,7 @@ function milWelfareSheet(m){
 
  var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
-  var nextPlan=getMilPlan();
+  var nextPlan=JSON.parse(JSON.stringify(getMilPlan()));
   var cleanConds=condDraft.filter(function(c){return c.title.trim();}).map(function(c){
    var tgt=Math.max(0,parseInt(c.target,10)||0);
    var cnt=Math.max(0,parseInt(c.count,10)||0);
@@ -2022,7 +2025,7 @@ function milWelfareSheet(m){
   };
   var idx=nextPlan.savings.findIndex(function(r){return r.id===obj.id;});
   if(idx>=0)nextPlan.savings[idx]=obj;else nextPlan.savings.push(obj);
-  stack.pop();saveMilPlan(nextPlan);
+  finish(buildMilPlanObj(nextPlan));
  }}},
   hdr("취소",ex?"군적금 수정":"군적금 추가","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   presetRow,
@@ -2038,9 +2041,9 @@ function milWelfareSheet(m){
   fld("메모",clr(note,true)),
   ex?$("div",{class:"fbx"},btn("삭제하기",function(){
    askConfirm("이 군적금 항목을 삭제할까요?",function(){
-    var nextPlan=getMilPlan();
+    var nextPlan=JSON.parse(JSON.stringify(getMilPlan()));
     nextPlan.savings=nextPlan.savings.filter(function(r){return r.id!==ex.id;});
-    stack.pop();saveMilPlan(nextPlan);
+    finish(buildMilPlanObj(nextPlan));
    });
   },"ghost red")):null
  );
@@ -2061,7 +2064,7 @@ function milPlanItemSheet(m){
  var title=(vacId?"휴가 할 일 ":(isPre?"전역 대비 할 일 ":"하고 싶은 일 "))+(ex?"수정":"추가");
  var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
-  var nextPlan=getMilPlan();
+  var nextPlan=JSON.parse(JSON.stringify(getMilPlan()));
   var obj={
    id:ex?ex.id:nid(),
    text:tx.value.trim(),
@@ -2081,7 +2084,7 @@ function milPlanItemSheet(m){
    var idx=nextPlan[listKey].findIndex(function(r){return r.id===obj.id;});
    if(idx>=0)nextPlan[listKey][idx]=obj;else nextPlan[listKey].unshift(obj);
   }
-  stack.pop();saveMilPlan(nextPlan);
+  finish(buildMilPlanObj(nextPlan));
  }}},
   hdr("취소",title,"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
   fld("내용",clr(tx)),
@@ -2089,7 +2092,7 @@ function milPlanItemSheet(m){
   fld("메모",clr(note,true)),
   ex?$("div",{class:"fbx"},btn("삭제하기",function(){
    askConfirm("이 항목을 삭제할까요?",function(){
-    var nextPlan=getMilPlan();
+    var nextPlan=JSON.parse(JSON.stringify(getMilPlan()));
     if(vacId){
      var vp=nextPlan.vacPlans[vacId]||{note:"",items:[]};
      vp.items=(vp.items||[]).filter(function(r){return r.id!==ex.id;});
@@ -2097,7 +2100,7 @@ function milPlanItemSheet(m){
     }else{
      nextPlan[listKey]=(nextPlan[listKey]||[]).filter(function(r){return r.id!==ex.id;});
     }
-    stack.pop();saveMilPlan(nextPlan);
+    finish(buildMilPlanObj(nextPlan));
    });
   },"ghost red")):null
  );

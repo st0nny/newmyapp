@@ -605,12 +605,10 @@ function calRenderPill(x,extraCls){
  }
  if(l==="dday"){
   var dc=x.color||"#ec4899";
-  var dLbl=(x.emoji?(x.emoji+" "):"")+(x.text||"");
-  return $("div",{class:"pill"+(extraCls?" "+extraCls:""),style:"background:"+dc+";color:"+fg(dc)},$("span",{textContent:dLbl}));
+  return $("div",{class:"pill"+(extraCls?" "+extraCls:""),style:"background:"+dc+";color:"+fg(dc)},$("span",{textContent:x.text||""}));
  }
  var cc=calEventColorOf(x);
- var pre=(!extraCls&&x.time)?(x.time+" "):"";
- return $("div",{class:"pill"+(extraCls?" "+extraCls:""),style:"background:"+cc+";color:"+fg(cc)},$("span",{textContent:pre+x.text}));
+ return $("div",{class:"pill"+(extraCls?" "+extraCls:""),style:"background:"+cc+";color:"+fg(cc)},$("span",{textContent:x.text}));
 }
 function calEventRowEl(x){
  var c=calEventColorOf(x);

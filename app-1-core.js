@@ -149,7 +149,7 @@ function fsQuotaAbortError(){
  err.code="resource-exhausted";
  return err;
 }
-function setStatus(s){stText=s;var e=document.getElementById("st");if(e){e.textContent=s;e.classList.toggle("offline",!!(isOffline||_fsQuotaExceeded));}}
+function setStatus(s){stText=s;var e=document.getElementById("st");if(e){e.textContent=s;e.classList.toggle("offline",!!(isOffline||_fsQuotaExceeded||_authNetBlocked));}}
 function refreshNetStatus(fromCache){
  if(typeof fromCache==="boolean")_netFromCache=fromCache;
  isOffline=(typeof navigator!=="undefined"&&navigator.onLine===false);
@@ -157,6 +157,7 @@ function refreshNetStatus(fromCache){
  if(user.uid==="local"){setStatus(isOffline?"오프라인":"연결됨 · 로컬 모드");return;}
  if(_fsQuotaExceeded){setStatus("일일 할당량 초과 · 캐시 사용 중");return;}
  if(isOffline){setStatus("오프라인 · 연결 시 자동 동기화");return;}
+ if(_authNetBlocked){setStatus("오프라인 · 연결 대기 중");return;}
  if(user._cached||_netFromCache){setStatus("동기화 중…");return;}
  setStatus("연결됨");
 }
@@ -528,6 +529,16 @@ function cleanDoc(o){
  }
  return o;
 }
+var _inFlightItemWrites={};
+function markItemWriteStart(id){
+ if(!id)return;
+ _inFlightItemWrites[id]=(_inFlightItemWrites[id]||0)+1;
+}
+function markItemWriteDone(id){
+ if(!id||!_inFlightItemWrites[id])return;
+ _inFlightItemWrites[id]=Math.max(0,_inFlightItemWrites[id]-1);
+ if(!_inFlightItemWrites[id])delete _inFlightItemWrites[id];
+}
 function writeStoreDoc(op,id,docVal){
  if(!store)return Promise.resolve();
  var remoteActive=isRemoteCloud();
@@ -538,6 +549,7 @@ function writeStoreDoc(op,id,docVal){
  var p="users/"+(user&&user.uid||"")+"/items/"+id;
  try{
   var pr;
+  markItemWriteStart(id);
   if(op==="del"){
    pr=remoteActive
     ?store.doc(id).set({id:id,_deleted:true,updatedAt:Date.now()})
@@ -553,8 +565,11 @@ function writeStoreDoc(op,id,docVal){
   return Promise.resolve(pr).catch(function(err){
    handleFirestoreError(err,op==="del"?"delete":"write",p);
    if(!isFirestoreQuotaError(err)&&op!=="del")setStatus("저장 실패");
+  }).finally(function(){
+   markItemWriteDone(id);
   });
  }catch(err){
+  markItemWriteDone(id);
   handleFirestoreError(err,op==="del"?"delete":"write",p);
   if(!isFirestoreQuotaError(err)&&op!=="del")setStatus("저장 실패");
   return Promise.resolve();
@@ -616,12 +631,16 @@ function saveMany(arr){
   }else if(isRemoteCloud()&&fdb&&cleaned.length>1){
    var p="users/"+(user&&user.uid||"")+"/items";
    for(var bi=0;bi<cleaned.length;bi+=400){
-    var sl=cleaned.slice(bi,bi+400),b=fdb.batch();
-    sl.forEach(function(it){b.set(store.doc(it.id),it);});
-    b.commit().catch(function(err){
-     handleFirestoreError(err,"write",p);
-     if(!isFirestoreQuotaError(err))setStatus("저장 실패");
-    });
+    (function(sl){
+     var b=fdb.batch();
+     sl.forEach(function(it){markItemWriteStart(it.id);b.set(store.doc(it.id),it);});
+     b.commit().catch(function(err){
+      handleFirestoreError(err,"write",p);
+      if(!isFirestoreQuotaError(err))setStatus("저장 실패");
+     }).finally(function(){
+      sl.forEach(function(it){markItemWriteDone(it.id);});
+     });
+    })(cleaned.slice(bi,bi+400));
    }
   }else{
    cleaned.forEach(function(it){writeStoreDoc("set",it.id,it);});
@@ -648,12 +667,14 @@ async function saveManyChunked(arr,onProg){
   rebuildItemsFromMap();
   if(store&&isRemoteCloud()&&fdb){
    var b=fdb.batch();
-   cleanedPart.forEach(function(it){b.set(store.doc(it.id),it);});
+   cleanedPart.forEach(function(it){markItemWriteStart(it.id);b.set(store.doc(it.id),it);});
    try{await b.commit();}
    catch(err){
     handleFirestoreError(err,"write","users/"+(user&&user.uid||"")+"/items");
     if(isFirestoreQuotaError(err))throw fsQuotaAbortError();
     setStatus("저장 실패");
+   }finally{
+    cleanedPart.forEach(function(it){markItemWriteDone(it.id);});
    }
   }else if(store&&typeof store.setMany==="function"){
    await store.setMany(cleanedPart).catch(function(){setStatus("저장 실패");});
@@ -687,9 +708,13 @@ function delMany(ids){
    var p="users/"+(user&&user.uid||"")+"/items";
    var delTs=Date.now();
    for(var bi=0;bi<ids.length;bi+=400){
-    var sl=ids.slice(bi,bi+400),b=fdb.batch();
-    sl.forEach(function(id){b.set(store.doc(id),{id:id,_deleted:true,updatedAt:delTs});});
-    b.commit().catch(function(err){handleFirestoreError(err,"delete",p);});
+    (function(sl){
+     var b=fdb.batch();
+     sl.forEach(function(id){markItemWriteStart(id);b.set(store.doc(id),{id:id,_deleted:true,updatedAt:delTs});});
+     b.commit().catch(function(err){handleFirestoreError(err,"delete",p);}).finally(function(){
+      sl.forEach(function(id){markItemWriteDone(id);});
+     });
+    })(ids.slice(bi,bi+400));
    }
   }else{
    ids.forEach(function(id){writeStoreDoc("del",id);});
@@ -766,21 +791,110 @@ function bootFromCache(){
   }
  },60);
 }
+var _authNetBlocked=false,_authRetryTimer=null,_authRetryDelay=4000,_authTokenWaiter=null;
+function isAuthNetBlocked(){return !!_authNetBlocked;}
+function isNetworkOrAuthErr(err){
+ if(!err)return false;
+ var code=String(err.code||"").toLowerCase(),msg=String(err.message||"").toLowerCase();
+ return code==="auth/network-request-failed"||code==="unavailable"||code==="failed-precondition"||
+  msg.indexOf("network-request-failed")>=0||msg.indexOf("fetching auth token failed")>=0||
+  msg.indexOf("network autherror")>=0||msg.indexOf("could not reach cloud firestore")>=0||
+  msg.indexOf("client is offline")>=0||msg.indexOf("failed to fetch")>=0;
+}
+function clearAuthRetry(){
+ if(_authRetryTimer){clearTimeout(_authRetryTimer);_authRetryTimer=null;}
+}
+function scheduleAuthRetry(targetUid){
+ clearAuthRetry();
+ if(!targetUid||_storeListeningUid!==targetUid||_fsQuotaExceeded)return;
+ if(typeof navigator!=="undefined"&&navigator.onLine===false)return;
+ var delay=_authRetryDelay;
+ _authRetryDelay=Math.min(60000,Math.round(_authRetryDelay*1.7));
+ _authRetryTimer=setTimeout(function(){
+  _authRetryTimer=null;
+  attemptReconnect(targetUid);
+ },delay);
+}
+function ensureAuthTokenReady(u){
+ var cur=u||(auth&&auth.currentUser)||null;
+ if(!cur||!user||user.uid==="local")return Promise.resolve(false);
+ if(typeof navigator!=="undefined"&&navigator.onLine===false){
+  _authNetBlocked=true;
+  return Promise.resolve(false);
+ }
+ if(_authTokenWaiter)return _authTokenWaiter;
+ _authTokenWaiter=Promise.resolve().then(function(){
+  return cur.getIdToken(false);
+ }).then(function(){
+  _authNetBlocked=false;
+  _authRetryDelay=4000;
+  clearAuthRetry();
+  return true;
+ }).catch(function(err){
+  if(isNetworkOrAuthErr(err)){
+   _authNetBlocked=true;
+   if(fdb){try{fdb.disableNetwork().catch(function(){});}catch(e){}}
+  }
+  return false;
+ }).finally(function(){
+  _authTokenWaiter=null;
+ });
+ return _authTokenWaiter;
+}
+async function attemptReconnect(targetUid){
+ var uidVal=targetUid||_storeListeningUid;
+ if(!uidVal||_storeListeningUid!==uidVal||!user||user.uid!==uidVal||user.uid==="local"||_fsQuotaExceeded)return;
+ if(typeof navigator!=="undefined"&&navigator.onLine===false)return;
+ var ok=await ensureAuthTokenReady(auth&&auth.currentUser);
+ if(!ok){
+  refreshNetStatus(true);
+  scheduleAuthRetry(uidVal);
+  return;
+ }
+ if(fdb){try{await fdb.enableNetwork();}catch(e){}}
+ flushPendingWrites();
+ if(!_storeUnsub&&!_storeBootingUid&&typeof _retryStoreListen==="function"){
+  try{_retryStoreListen();}catch(e){}
+ }
+ if(typeof ffSyncIndexIfNeeded==="function")ffSyncIndexIfNeeded();
+}
 window.addEventListener("online",function(){
  var wasOff=isOffline;
  refreshNetStatus();
  if(_fsQuotaExceeded)return;
- if(fdb){try{fdb.enableNetwork().catch(function(){});}catch(e){}}
- if(_storeListeningUid&&!_storeUnsub&&!_storeBootingUid&&typeof _retryStoreListen==="function"){
-  try{_retryStoreListen();}catch(e){}
+ if(_storeListeningUid){
+  _authRetryDelay=4000;
+  attemptReconnect(_storeListeningUid);
  }
- if(typeof ffSyncIndexIfNeeded==="function")ffSyncIndexIfNeeded();
  if(wasOff)toast("다시 연결되었어요");
  if(page==="home"&&!stack.length&&!q){wxLoad();render();}
 });
 window.addEventListener("offline",function(){
+ clearAuthRetry();
  refreshNetStatus();
  if(fdb){try{fdb.disableNetwork().catch(function(){});}catch(e){}}
+});
+var _lastHiddenAt=0,_lastResumeSyncAt=0;
+document.addEventListener("visibilitychange",function(){
+ if(document.visibilityState==="hidden"){
+  _lastHiddenAt=Date.now();
+  return;
+ }
+ if(document.visibilityState==="visible"&&!_fsQuotaExceeded&&_storeListeningUid){
+  if(_authNetBlocked||(!_storeUnsub&&!_storeBootingUid)){
+   _authRetryDelay=4000;
+   attemptReconnect(_storeListeningUid);
+   return;
+  }
+  var nowTs=Date.now();
+  if(_lastHiddenAt&&(nowTs-_lastHiddenAt)>=15000&&(nowTs-_lastResumeSyncAt)>=45000&&canSyncRemoteNow()){
+   _lastResumeSyncAt=nowTs;
+   syncItemsDeltaNow();
+   if(typeof ffIndexLoadedUid!=="undefined"&&ffIndexLoadedUid===_storeListeningUid&&typeof ffLoadIndex==="function"){
+    ffLoadIndex("delta");
+   }
+  }
+ }
 });
 var _ffPreloadedUid=null,_storeListeningUid=null,_storeBootingUid=null,_retryStoreListen=null;
 function init(){
@@ -790,6 +904,7 @@ function init(){
  }
  if(!firebase.apps||!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
  auth=firebase.auth();fdb=firebase.firestore();
+ try{if(firebase.firestore&&typeof firebase.firestore.setLogLevel==="function")firebase.firestore.setLogLevel("silent");}catch(e){}
  try{fdb.settings({experimentalAutoDetectLongPolling:true,ignoreUndefinedProperties:true});}catch(e){}
  try{
   fdb.enablePersistence({synchronizeTabs:true}).catch(function(err){
@@ -802,9 +917,10 @@ function init(){
   user=u;
   if(!u){
    if(_storeUnsub){try{_storeUnsub();}catch(e){}_storeUnsub=null;}
+   clearAuthRetry();_authNetBlocked=false;_authRetryDelay=4000;
    _storeListeningUid=null;_storeBootingUid=null;_ffPreloadedUid=null;_netFromCache=false;_retryStoreListen=null;
    _itemsSyncTs=0;_itemsById={};_itemsByKind={};_itemsVersion++;
-   ffResetCache();
+   if(typeof ffResetCache==="function")ffResetCache();
    try{localStorage.removeItem(BOOT_USER_KEY);}catch(e){}
    pendingWrites=[];store=null;items=[];
    if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
@@ -816,19 +932,19 @@ function init(){
    return;
   }
   if(_storeUnsub){try{_storeUnsub();}catch(e){}_storeUnsub=null;}
+  clearAuthRetry();_authNetBlocked=false;_authRetryDelay=4000;
   var listenUid=u.uid;
   _storeListeningUid=listenUid;
   _storeBootingUid=listenUid;
   _itemsSyncTs=0;_itemsById={};_itemsByKind={};
-  if(ffIndexLoadedUid!==listenUid){
+  if(typeof ffIndexLoadedUid==="undefined"||ffIndexLoadedUid!==listenUid){
    if(typeof ffPrepareUid==="function")ffPrepareUid(listenUid);
-   else ffResetCache();
+   else if(typeof ffResetCache==="function")ffResetCache();
   }
   try{localStorage.setItem(BOOT_USER_KEY,JSON.stringify({uid:listenUid,email:u.email||""}));}catch(e){}
   _netFromCache=true;
   refreshNetStatus(true);
   store=fdb.collection("users").doc(listenUid).collection("items");
-  flushPendingWrites();
 
   var renderAfterItemsSync=function(fromCache){
    if(_storeListeningUid!==listenUid)return;
@@ -837,13 +953,13 @@ function init(){
    refreshNetStatus(fromCache);
    var fa=document.activeElement;if(!_todoDragging&&!(fa&&(fa.form||(fa.classList&&fa.classList.contains("qi"))||(fa.closest&&fa.closest(".sheet"))))&&!(document.querySelector(".sheet form")&&(formDirty||stack.some(function(m){return m&&(m.auto||m.t==="form");}))))render();afterLoad();
    if(window.__phNative&&__phNative.applyPendingWhenReady)__phNative.applyPendingWhenReady();
-   if(!fromCache&&!_fsQuotaExceeded){
+   if(!fromCache&&!_fsQuotaExceeded&&!_authNetBlocked){
     if(typeof ffSyncIndexIfNeeded==="function")ffSyncIndexIfNeeded();
     if(_ffPreloadedUid!==listenUid){
      _ffPreloadedUid=listenUid;
      if(typeof ffLoadIndex==="function")ffLoadIndex(false);
     }
-   }else if(_ffPreloadedUid!==listenUid&&(isOffline||_fsQuotaExceeded)){
+   }else if(_ffPreloadedUid!==listenUid&&(isOffline||_fsQuotaExceeded||_authNetBlocked)){
     _ffPreloadedUid=listenUid;
     if(typeof ffLoadIndex==="function")ffLoadIndex(false);
    }
@@ -851,30 +967,38 @@ function init(){
 
   var onSnapErr=function(err){
    if(_storeListeningUid!==listenUid)return;
-   handleFirestoreError(err,"list","users/"+listenUid+"/items");
    if(isFirestoreQuotaError(err)){
+    handleFirestoreError(err,"list","users/"+listenUid+"/items");
     setStatus("일일 할당량 초과 · 캐시 사용 중");
     if(_ffPreloadedUid!==listenUid){
      _ffPreloadedUid=listenUid;
      if(typeof ffLoadIndex==="function")ffLoadIndex(false);
     }
    }else if(isFirestorePermissionError(err)){
+    handleFirestoreError(err,"list","users/"+listenUid+"/items");
     setStatus("권한 오류 · 보안 규칙 확인");
+   }else if(isNetworkOrAuthErr(err)){
+    _authNetBlocked=true;
+    if(_storeUnsub){try{_storeUnsub();}catch(e){}_storeUnsub=null;}
+    if(fdb){try{fdb.disableNetwork().catch(function(){});}catch(e){}}
+    setStatus("오프라인 · 연결 대기 중");
+    scheduleAuthRetry(listenUid);
    }else{
+    handleFirestoreError(err,"list","users/"+listenUid+"/items");
     setStatus("오프라인 · 연결 지연 중");
    }
   };
 
   var backfillLegacyUpdatedAt=function(list){
-   if(!list||!list.length||_fsQuotaExceeded||isOffline)return;
+   if(!list||!list.length||_fsQuotaExceeded||isOffline||_authNetBlocked)return;
    (async function(){
     for(var i=0;i<list.length;i+=300){
-     if(_storeListeningUid!==listenUid||_fsQuotaExceeded||!fdb)return;
+     if(_storeListeningUid!==listenUid||_fsQuotaExceeded||_authNetBlocked||!fdb)return;
      var sl=list.slice(i,i+300),b=fdb.batch();
      sl.forEach(function(it){b.set(store.doc(it.id),{updatedAt:it.updatedAt},{merge:true});});
      try{await b.commit();}
      catch(err){
-      handleFirestoreError(err,"write","users/"+listenUid+"/items");
+      if(!isNetworkOrAuthErr(err))handleFirestoreError(err,"write","users/"+listenUid+"/items");
       return;
      }
     }
@@ -916,6 +1040,11 @@ function init(){
 
   bootCacheRead(bootSyncKey(listenUid)).then(function(v2){
    if(_storeListeningUid!==listenUid)return;
+   var startDeltaListener=function(){
+    if(_storeListeningUid!==listenUid||!store||_storeUnsub)return;
+    var sinceTs=Math.max(1,_itemsSyncTs-SYNC_OVERLAP_MS);
+    _storeUnsub=store.where("updatedAt",">",sinceTs).onSnapshot(onDeltaSnap,onSnapErr);
+   };
    if(v2&&v2.v===2&&Number(v2.lastSyncTs)>0&&Array.isArray(v2.items)){
     _itemsById={};_itemsByKind={};
     v2.items.forEach(function(x){if(x&&x.id&&!x._deleted)_itemsById[x.id]=x;});
@@ -923,9 +1052,19 @@ function init(){
     _itemsSyncTs=Number(v2.lastSyncTs)||0;
     if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
     render();
-    var sinceTs=Math.max(1,_itemsSyncTs-15000);
+    _retryStoreListen=startDeltaListener;
     _storeBootingUid=null;
-    _storeUnsub=store.where("updatedAt",">",sinceTs).onSnapshot(onDeltaSnap,onSnapErr);
+    ensureAuthTokenReady(u).then(function(tokenOk){
+     if(_storeListeningUid!==listenUid)return;
+     if(!tokenOk){
+      renderAfterItemsSync(true);
+      scheduleAuthRetry(listenUid);
+      return;
+     }
+     if(!_fsQuotaExceeded&&fdb){try{fdb.enableNetwork().catch(function(){});}catch(e){}}
+     flushPendingWrites();
+     startDeltaListener();
+    });
     return;
    }
    var attachFullListener=function(){
@@ -955,53 +1094,15 @@ function init(){
       if(nb2.length)backfillLegacyUpdatedAt(nb2);
       renderAfterItemsSync(false);
       if(_storeUnsub){try{_storeUnsub();}catch(e){}}
-      _storeUnsub=store.where("updatedAt",">",Math.max(1,_itemsSyncTs-15000)).onSnapshot(onDeltaSnap,onSnapErr);
+      _retryStoreListen=startDeltaListener;
+      _storeUnsub=store.where("updatedAt",">",Math.max(1,_itemsSyncTs-SYNC_OVERLAP_MS)).onSnapshot(onDeltaSnap,onSnapErr);
      }else{
       renderAfterItemsSync(fc);
      }
     },onSnapErr);
    };
-   _retryStoreListen=attachFullListener;
-
-   var syncStart=Date.now();
-   store.get().then(function(sn){
-    if(_storeListeningUid!==listenUid)return;
-    var fromCache=!!(sn.metadata&&sn.metadata.fromCache);
-    var nextMap={},needBackfill=[],maxDocTs=syncStart;
-    sn.docs.forEach(function(docSnap){
-     var d=docSnap.data();
-     if(!d||d._deleted)return;
-     if(!d.id)d.id=docSnap.id;
-     if(typeof d.updatedAt!=="number"){
-      var fbTs=Number(d.created)||(syncStart-30000);
-      d=Object.assign({},d,{updatedAt:fbTs});
-      needBackfill.push({id:docSnap.id,updatedAt:fbTs});
-     }
-     var ut=Number(d.updatedAt)||0;
-     if(ut>maxDocTs)maxDocTs=ut;
-     nextMap[docSnap.id]=d;
-    });
-    _itemsById=nextMap;
-    rebuildItemsFromMap();
-    _storeBootingUid=null;
-    if(!fromCache&&!_fsQuotaExceeded){
-     _itemsSyncTs=Math.max(syncStart,maxDocTs);
-     persistItemsV2Cache(listenUid);
-     if(needBackfill.length)backfillLegacyUpdatedAt(needBackfill);
-     renderAfterItemsSync(false);
-     var deltaSince=Math.max(1,_itemsSyncTs-15000);
-     _storeUnsub=store.where("updatedAt",">",deltaSince).onSnapshot(onDeltaSnap,onSnapErr);
-    }else{
-     renderAfterItemsSync(fromCache);
-     attachFullListener();
-    }
-   }).catch(function(err){
-    _storeBootingUid=null;
-    if(isFirestoreQuotaError(err)||isFirestorePermissionError(err)){
-     onSnapErr(err);
-     return;
-    }
-    store.get({source:"cache"}).then(function(csn){
+   var readFirestoreCache=function(){
+    return store.get({source:"cache"}).then(function(csn){
      if(_storeListeningUid!==listenUid)return;
      var cm={};
      csn.docs.forEach(function(docSnap){
@@ -1016,17 +1117,243 @@ function init(){
      }
      renderAfterItemsSync(true);
      setStatus("오프라인 · 연결 대기 중");
-     attachFullListener();
-    }).catch(function(){
-     onSnapErr(err);
-     attachFullListener();
     });
+   };
+   var loadInitialStore=function(){
+    if(_storeListeningUid!==listenUid||!store)return;
+    var syncStart=Date.now();
+    store.get().then(function(sn){
+     if(_storeListeningUid!==listenUid)return;
+     var fromCache=!!(sn.metadata&&sn.metadata.fromCache);
+     var nextMap={},needBackfill=[],maxDocTs=syncStart;
+     sn.docs.forEach(function(docSnap){
+      var d=docSnap.data();
+      if(!d||d._deleted)return;
+      if(!d.id)d.id=docSnap.id;
+      if(typeof d.updatedAt!=="number"){
+       var fbTs=Number(d.created)||(syncStart-30000);
+       d=Object.assign({},d,{updatedAt:fbTs});
+       needBackfill.push({id:docSnap.id,updatedAt:fbTs});
+      }
+      var ut=Number(d.updatedAt)||0;
+      if(ut>maxDocTs)maxDocTs=ut;
+      nextMap[docSnap.id]=d;
+     });
+     _itemsById=nextMap;
+     rebuildItemsFromMap();
+     _storeBootingUid=null;
+     if(!fromCache&&!_fsQuotaExceeded){
+      _itemsSyncTs=Math.max(syncStart,maxDocTs);
+      persistItemsV2Cache(listenUid);
+      if(needBackfill.length)backfillLegacyUpdatedAt(needBackfill);
+      renderAfterItemsSync(false);
+      _retryStoreListen=startDeltaListener;
+      startDeltaListener();
+     }else{
+      renderAfterItemsSync(fromCache);
+      _retryStoreListen=attachFullListener;
+      attachFullListener();
+     }
+    }).catch(function(err){
+     _storeBootingUid=null;
+     if(isFirestoreQuotaError(err)||isFirestorePermissionError(err)){
+      onSnapErr(err);
+      return;
+     }
+     if(isNetworkOrAuthErr(err)){
+      _authNetBlocked=true;
+      if(fdb){try{fdb.disableNetwork().catch(function(){});}catch(e){}}
+     }
+     readFirestoreCache().then(function(){
+      if(_authNetBlocked)scheduleAuthRetry(listenUid);
+      else{
+       _retryStoreListen=attachFullListener;
+       attachFullListener();
+      }
+     }).catch(function(){
+      onSnapErr(err);
+      if(!_authNetBlocked){
+       _retryStoreListen=attachFullListener;
+       attachFullListener();
+      }
+     });
+    });
+   };
+   _retryStoreListen=loadInitialStore;
+   ensureAuthTokenReady(u).then(function(tokenOk){
+    if(_storeListeningUid!==listenUid)return;
+    if(!tokenOk){
+     _storeBootingUid=null;
+     readFirestoreCache().catch(function(){}).then(function(){
+      renderAfterItemsSync(true);
+      setStatus("오프라인 · 연결 대기 중");
+      scheduleAuthRetry(listenUid);
+     });
+     return;
+    }
+    if(!_fsQuotaExceeded&&fdb){try{fdb.enableNetwork().catch(function(){});}catch(e){}}
+    flushPendingWrites();
+    loadInitialStore();
    });
   });
  });
 }
 
+var SYNC_OVERLAP_MS=600000;
 var _manualSyncBusy=false;
+var _singleItemSyncInflight={},_singleItemSyncAt={};
+var _itemsDeltaInflight=null,_itemsDeltaSyncAt=0;
+
+function canSyncRemoteNow(){
+ return !!(user&&!user._cached&&user.uid!=="local"&&isRemoteCloud()&&fdb&&store&&!_fsQuotaExceeded&&!_authNetBlocked&&(typeof navigator==="undefined"||navigator.onLine!==false));
+}
+function withSyncTimeout(promise,ms){
+ var lim=ms||3000;
+ return Promise.race([
+  promise,
+  new Promise(function(resolve){setTimeout(function(){resolve({changed:false,deleted:false,timedOut:true});},lim);})
+ ]);
+}
+function syncSingleItemNow(docId,opts){
+ opts=opts||{};
+ var curLocal=docId?_itemsById[docId]:null;
+ var curTs=(curLocal&&!curLocal._deleted)?(Number(curLocal.updatedAt)||0):0;
+ if(!docId||!canSyncRemoteNow()){
+  return Promise.resolve({changed:false,deleted:false,skipped:true,doc:curLocal||null,updatedAt:curTs});
+ }
+ if(_inFlightItemWrites[docId]||pendingWrites.some(function(w){return w&&w.id===docId;})){
+  return Promise.resolve({changed:false,deleted:false,skipped:true,doc:curLocal||null,updatedAt:curTs});
+ }
+ if(!opts.force&&_singleItemSyncInflight[docId])return _singleItemSyncInflight[docId];
+ if(!opts.force&&_singleItemSyncAt[docId]&&(Date.now()-_singleItemSyncAt[docId])<3500){
+  return Promise.resolve({changed:false,deleted:false,recent:true,doc:curLocal||null,updatedAt:curTs});
+ }
+ var listenUid=_storeListeningUid;
+ var req=store.doc(docId).get({source:"server"}).then(function(sn){
+  if(_storeListeningUid!==listenUid)return {changed:false,deleted:false};
+  _singleItemSyncAt[docId]=Date.now();
+  if(_inFlightItemWrites[docId])return {changed:false,deleted:false,doc:_itemsById[docId]||null,updatedAt:curTs};
+  var d=(sn&&sn.exists&&sn.data)?sn.data():null;
+  if(!sn||!sn.exists||!d||d._deleted){
+   var hadLocal=!!(_itemsById[docId]&&!_itemsById[docId]._deleted);
+   if(hadLocal){
+    delete _itemsById[docId];
+    rebuildItemsFromMap();
+    if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
+    scheduleBootCache();
+   }
+   return {changed:hadLocal,deleted:true,updatedAt:Number(d&&d.updatedAt)||Date.now()};
+  }
+  if(!d.id)d.id=docId;
+  var prev=_itemsById[docId]||null;
+  var prevTs=(prev&&!prev._deleted)?(Number(prev.updatedAt)||0):0;
+  var nextTs=Number(d.updatedAt)||0;
+  var diff=!prev||prev._deleted||nextTs!==prevTs;
+  if(diff){
+   _itemsById[docId]=d;
+   rebuildItemsFromMap();
+   if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
+   scheduleBootCache();
+  }
+  return {changed:diff,deleted:false,doc:d,updatedAt:nextTs};
+ }).catch(function(err){
+  if(isFirestoreQuotaError(err)||isFirestorePermissionError(err)){
+   handleFirestoreError(err,"get","users/"+(user&&user.uid||"")+"/items/"+docId);
+  }
+  return {changed:false,deleted:false,error:err,doc:_itemsById[docId]||null,updatedAt:curTs};
+ });
+ var wrapped=withSyncTimeout(req,opts.timeoutMs||3000).finally(function(){
+  if(_singleItemSyncInflight[docId]===wrapped)delete _singleItemSyncInflight[docId];
+ });
+ _singleItemSyncInflight[docId]=wrapped;
+ return wrapped;
+}
+function syncItemsDeltaNow(opts){
+ opts=opts||{};
+ if(!canSyncRemoteNow()||!_itemsSyncTs){
+  return Promise.resolve({changed:false,deleted:false,skipped:true});
+ }
+ if(!opts.force&&_itemsDeltaInflight)return _itemsDeltaInflight;
+ if(!opts.force&&_itemsDeltaSyncAt&&(Date.now()-_itemsDeltaSyncAt)<3500){
+  return Promise.resolve({changed:false,deleted:false,recent:true});
+ }
+ var listenUid=_storeListeningUid,syncStart=Date.now();
+ var req=store.where("updatedAt",">",Math.max(1,_itemsSyncTs-SYNC_OVERLAP_MS)).get({source:"server"}).then(function(sn){
+  if(_storeListeningUid!==listenUid)return {changed:false,deleted:false};
+  _itemsDeltaSyncAt=Date.now();
+  var maxDocTs=Math.max(_itemsSyncTs,syncStart),changed=false;
+  sn.docs.forEach(function(docSnap){
+   var d=docSnap.data(),did=docSnap.id;
+   if(_inFlightItemWrites[did])return;
+   if(!d||d._deleted){
+    if(_itemsById[did]&&!_itemsById[did]._deleted){delete _itemsById[did];changed=true;}
+    var dut=Number(d&&d.updatedAt)||0;
+    if(dut>maxDocTs)maxDocTs=dut;
+    return;
+   }
+   if(!d.id)d.id=did;
+   var prev=_itemsById[did]||null;
+   var prevTs=(prev&&!prev._deleted)?(Number(prev.updatedAt)||0):0;
+   var nextTs=Number(d.updatedAt)||0;
+   if(!prev||prev._deleted||nextTs!==prevTs){
+    _itemsById[did]=d;
+    changed=true;
+   }
+   if(nextTs>maxDocTs)maxDocTs=nextTs;
+  });
+  if(changed){
+   rebuildItemsFromMap();
+   if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
+  }
+  _itemsSyncTs=maxDocTs;
+  persistItemsV2Cache(listenUid);
+  return {changed:changed,deleted:false};
+ }).catch(function(err){
+  if(isFirestoreQuotaError(err)||isFirestorePermissionError(err)){
+   handleFirestoreError(err,"list","users/"+(user&&user.uid||"")+"/items");
+  }
+  return {changed:false,deleted:false,error:err};
+ });
+ var wrapped=withSyncTimeout(req,opts.timeoutMs||3500).finally(function(){
+  if(_itemsDeltaInflight===wrapped)delete _itemsDeltaInflight;
+ });
+ _itemsDeltaInflight=wrapped;
+ return wrapped;
+}
+function getEditSyncSpec(m){
+ if(!m||!m.t)return null;
+ if((m.t==="form"||m.t==="memo"||m.t==="subs"||m.t==="pct"||m.t==="alerts")&&m.id){
+  return {scope:"item",id:m.id};
+ }
+ if(m.t==="milslot"||m.t==="miltyp"||m.t==="milday"){
+  return {scope:"item",id:"mil_cfg"};
+ }
+ if(m.t==="milwelfare"||m.t==="milplanitem"){
+  return {scope:"item",id:"mil_plan"};
+ }
+ if(m.t==="wreg"||m.t==="wpersonedit"||m.t==="wbulk"||m.t==="tagedit"||m.t==="calfolder"||m.t==="ddfolder"){
+  return {scope:"items_delta"};
+ }
+ if(m.t.indexOf("ff")===0&&typeof ffGetEditSyncSpec==="function"){
+  return ffGetEditSyncSpec(m);
+ }
+ return null;
+}
+function syncBeforeEdit(m){
+ var spec=getEditSyncSpec(m);
+ if(!spec)return Promise.resolve({changed:false,deleted:false,skipped:true});
+ if(spec.scope==="item"){
+  return syncSingleItemNow(spec.id);
+ }
+ if(spec.scope==="items_delta"){
+  return syncItemsDeltaNow();
+ }
+ if(typeof ffSyncBeforeEdit==="function"){
+  return ffSyncBeforeEdit(m,spec);
+ }
+ return Promise.resolve({changed:false,deleted:false,skipped:true});
+}
+
 async function manualSyncAll(btnEl){
  if(_manualSyncBusy)return;
  if(!user||user._cached){toast("잠시 후 다시 시도해 주세요");return;}
@@ -1037,11 +1364,20 @@ async function manualSyncAll(btnEl){
  _fsQuotaExceeded=false;
  if(typeof _ffD1PausedUntil!=="undefined")_ffD1PausedUntil=0;
  try{
+  var tokenOk=await ensureAuthTokenReady(auth&&auth.currentUser);
+  if(!tokenOk){
+   refreshNetStatus(true);
+   toast("네트워크 연결을 확인해 주세요");
+   return;
+  }
   try{await fdb.enableNetwork();}catch(e){}
   flushPendingWrites();
+  _singleItemSyncAt={};
+  _itemsDeltaSyncAt=0;
+  if(typeof ffResetNovelCheckedAt==="function")ffResetNovelCheckedAt();
   var uid=user.uid,syncStart=Date.now(),hasSince=_itemsSyncTs>0;
   var itemsProm=(function(){
-   var qRef=hasSince?store.where("updatedAt",">",Math.max(1,_itemsSyncTs-15000)):store;
+   var qRef=hasSince?store.where("updatedAt",">",Math.max(1,_itemsSyncTs-86400000)):store;
    return qRef.get({source:"server"}).then(function(sn){
     if(_storeListeningUid!==uid)return;
     var maxDocTs=Math.max(_itemsSyncTs,syncStart),changed=false;
@@ -1074,6 +1410,7 @@ async function manualSyncAll(btnEl){
     if(changed)rebuildItemsFromMap();
     if(typeof ffInvalidateItemsCache==="function")ffInvalidateItemsCache();
     _itemsSyncTs=maxDocTs;
+    _itemsDeltaSyncAt=Date.now();
     persistItemsV2Cache(uid);
    });
   })();

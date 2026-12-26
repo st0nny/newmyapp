@@ -1293,8 +1293,8 @@ function mediaView(v){
    fw
   ));
  }
- if(!list.length)v.appendChild($("div",{class:"empty",textContent:"아직 없어요"}));
- else mountPaged(v,list,function(){return $("div",{class:"grid"});},function(x){return gridItem(x,ms.tab);},{pageSize:48});
+ if(!list.length){v.appendChild($("div",{class:"empty",textContent:"아직 없어요"}));wSyncBulkBar();return;}
+ mountPaged(v,list,function(){return $("div",{class:"grid"});},function(x){return gridItem(x,ms.tab);},{pageSize:48});
 }
 function pickSheet(m){
  return $("div",null,$("div",{class:"sh",textContent:"어떻게 추가할까요?"}),...[["star","#f5a623","평가하기","봤어요"],["play","#6a6cf0","보는 중","보는 중"],["bookmark","#2a9d8f","보고싶어요","보고싶어요"]].map(function(p){
@@ -2204,7 +2204,7 @@ function wregSheet(m){
    hits.forEach(function(x){
     var meta=[mediaDisplayType(x),x.status==="봤어요"?"평가함":x.status];
     var rTxt=x.rating>0?"★"+x.rating.toFixed(1):(x.status==="보는 중"?"보는 중":x.status==="보고싶어요"?"보고싶어요":"평가 전");
-    listBox.appendChild($("button",{type:"button",class:"wsr-row",on:{click:function(){sel0=x;draw();}}},
+    listBox.appendChild($("button",{type:"button",class:"wsr-row",on:{click:function(){sel0=x;if(m){m._baseUpdatedAt=Number(x.updatedAt)||0;m._baseDocExists=true;if(!m._checkedAt)m._checkedAt=Date.now();}draw();}}},
      x.poster?$("img",{class:"wsr-p",src:x.poster,alt:"",loading:"lazy"}):$("div",{class:"wsr-p",textContent:mediaIcon(x)}),
      $("div",{class:"wsr-b"},
       $("div",{class:"wsr-t",textContent:x.title}),
@@ -3134,33 +3134,37 @@ function book3dEl(poster,title,cnt){
  );
 }
 var VHS_THEMES={
- "영화":{shell:"#1c2333",accent:"#c92a22",fg:"#ffffff"},
- "드라마":{shell:"#1c2436",accent:"#26a0d8",fg:"#0f172a"},
- "애니":{shell:"#221f35",accent:"#8b5cf6",fg:"#ffffff"},
- "예능":{shell:"#1c2436",accent:"#e59624",fg:"#ffffff"},
- "다큐":{shell:"#23232a",accent:"#0d9488",fg:"#ffffff"},
- "웹툰":{shell:"#281f2c",accent:"#e11d48",fg:"#ffffff"},
- "기타":{shell:"#20242e",accent:"#64748b",fg:"#ffffff"}
+ "영화":{shell:"#1d2538",accent:"#cf3028",fg:"#ffffff"},
+ "드라마":{shell:"#1d2538",accent:"#2ea6df",fg:"#0f172a"},
+ "애니":{shell:"#232038",accent:"#8b5cf6",fg:"#ffffff"},
+ "예능":{shell:"#1d2538",accent:"#eb9b28",fg:"#111827"},
+ "다큐":{shell:"#22262e",accent:"#0d9488",fg:"#ffffff"},
+ "웹툰":{shell:"#29202e",accent:"#e11d48",fg:"#ffffff"},
+ "기타":{shell:"#202632",accent:"#64748b",fg:"#ffffff"}
 };
+var VHS_REEL_SVG='<svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#101520"/><circle cx="50" cy="50" r="39" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="10"/><circle cx="50" cy="50" r="24" fill="#cfd6e2"/><circle cx="50" cy="50" r="21" fill="none" stroke="#182030" stroke-width="3" stroke-dasharray="7 4"/><circle cx="50" cy="50" r="15" fill="#141a28"/><circle cx="50" cy="50" r="8" fill="#dfe5f0"/><circle cx="50" cy="50" r="4" fill="#101520"/></svg>';
 function vhs3dEl(poster,title,cnt,mtype){
  var th=VHS_THEMES[mtype]||VHS_THEMES["기타"];
  var lblStyle="--vhs-sh:"+th.shell+";--vhs-ac:"+th.accent+";--vhs-fg:"+th.fg;
  return $("div",{class:"q-vhs-stage",style:lblStyle},
   $("div",{class:"q-vhs3d"},
    $("div",{class:"q-vhs-back"}),
-   $("div",{class:"q-vhs-body"},
-    $("div",{class:"q-vhs-spine"},
-     $("span",{class:"q-vhs-notch"}),
-     $("div",{class:"q-vhs-spine-lbl"},$("span",{textContent:mtype||"영상"}))
-    ),
+   $("div",{class:"q-vhs-right"}),
+   $("div",{class:"q-vhs-top"}),
+   $("div",{class:"q-vhs-bottom"}),
+   $("div",{class:"q-vhs-spine"},
+    $("span",{class:"q-vhs-notch"}),
+    $("div",{class:"q-vhs-spine-lbl"},$("span",{textContent:mtype||"영상"}))
+   ),
+   $("div",{class:"q-vhs-front"},
     $("div",{class:"q-vhs-ribs"}),
-    $("div",{class:"q-vhs-front"},
-     $("div",{class:"q-vhs-reel top"}),
-     $("div",{class:"q-vhs-reel bot"}),
+    $("div",{class:"q-vhs-face"},
+     $("div",{class:"q-vhs-win top"},$("div",{class:"q-vhs-reel",innerHTML:VHS_REEL_SVG})),
+     $("div",{class:"q-vhs-win bot"},$("div",{class:"q-vhs-reel",innerHTML:VHS_REEL_SVG})),
      $("div",{class:"q-vhs-poster"},
-      (poster&&!isDataSaver())?optImg({src:poster,alt:""},$("span",{class:"q-vhs-pt",textContent:title})):$("span",{class:"q-vhs-pt",textContent:title}),
-      cnt!=null?$("span",{class:"q-cnt vhs",textContent:"💬 "+cnt}):null
-     )
+      (poster&&!isDataSaver())?optImg({src:poster,alt:title||""},$("span",{class:"q-vhs-pt",textContent:title})):$("span",{class:"q-vhs-pt",textContent:title})
+     ),
+     cnt!=null?$("span",{class:"q-cnt vhs",textContent:"💬 "+cnt}):null
     )
    ),
    $("div",{class:"q-vhs-shadow"})

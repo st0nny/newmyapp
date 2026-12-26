@@ -662,7 +662,7 @@ function memoSheet(m){
  var x=itemById(m.id);
  if(!x)return $("div");
  var ta=$("textarea",{placeholder:"메모",value:x.memo||"",style:"min-height:140px;width:100%"});
- return $("div",null,hdr("취소","메모","완료",pop,function(){x.memo=ta.value.trim();stack.pop();save(x);}),clr(ta,true));
+ return $("div",null,hdr("취소","메모","완료",pop,function(){var next=Object.assign({},x,{memo:ta.value.trim()});finish(next);}),clr(ta,true));
 }
 function todoForm(x,m){
  var e=x||{},t0=e.tag||(m&&m.tag)||"",box=x?!e.due:!!(m&&m.date==="");
@@ -846,20 +846,22 @@ function alertsSheet(m){
  draw();
  return $("div",null,
   hdr("취소","알림 설정","저장",pop,function(){
-   x.time=stInp.value;
-   x.alerts=normRows(sList);
-   x.sent=[];
+   var next=Object.assign({},x,{
+    time:stInp.value,
+    alerts:normRows(sList),
+    sent:[]
+   });
    if(isRange){
-    x.endTime=enInp.value;
-    x.endAlerts=normRows(eList);
-    x.endSent=[];
+    next.endTime=enInp.value;
+    next.endAlerts=normRows(eList);
+    next.endSent=[];
     var uniq=dList.filter(Boolean).filter(function(v,i,s){return s.indexOf(v)===i;}).sort();
-    x.dailyAlerts=uniq;
+    next.dailyAlerts=uniq;
     var ds={};
     uniq.forEach(function(t){if(x.dailySent&&x.dailySent[t])ds[t]=x.dailySent[t];});
-    x.dailySent=ds;
+    next.dailySent=ds;
    }
-   stack.pop();save(x);
+   finish(next);
   }),
   isRange?tabBar:null,
   body
@@ -872,7 +874,10 @@ function pctSheet(m){
  sl.addEventListener("input",function(){p=+sl.value;fillPill(pill,p,c);});
  var qk=$("div",{class:"chips",style:"margin-top:10px"});
  [0,25,50,75,100].forEach(function(n){qk.appendChild($("span",{class:"chip",textContent:n+"%",on:{click:function(){p=n;sl.value=n;fillPill(pill,p,c);}}}));});
- return $("div",null,hdr("취소",u.t,"저장",pop,function(){u.p=p;u.done=p>=100;stack.pop();save(x);}),$("div",{style:"text-align:center;margin:14px 0"},pill),sl,qk);
+ return $("div",null,hdr("취소",u.t,"저장",pop,function(){
+  var nextSubs=(x.subs||[]).map(function(s0,si){return si===m.i?Object.assign({},s0,{p:p,done:p>=100}):s0;});
+  finish(Object.assign({},x,{subs:nextSubs}));
+ }),$("div",{style:"text-align:center;margin:14px 0"},pill),sl,qk);
 }
 function calcSheet(m){
  var mode="회차",val=null,box=$("div"),out=$("div",{class:"calc-res",textContent:"—"}),mb=$("div",{class:"chips"});
