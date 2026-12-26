@@ -2,7 +2,7 @@
 var NAMES={media:"watched",mark:"bookmark",todo:"todo",military:"military",days:"calendar",fanfic:"fanfic"};
 var COLORS=["#c8304a","#f5a800","#1ec84b","#2b7de9","#7c4dff","#ff7fa0","#7b6f8c"];
 var page="home",stack=[],tv="할 일",tcol={},tord={},lastLen=0,_todoDragging=false;
-var milTab="홈",milSelSched=null,milVacTopTab="휴가 종합",milVacManageSub="전체",milVacUseSub="전체",milTimer=null;
+var milTab="홈",milLifeTab="일과",milSelSched=null,milVacTopTab="휴가 종합",milVacManageSub="전체",milVacUseSub="전체",milTimer=null;
 var qtTab="책장",qBook=null,qArchive=false,qBookEnteredFromShelf=false,qArchiveEnteredFromShelf=false;
 var qtSort=(function(){try{return localStorage.getItem("qtSort")||"메모순";}catch(e){return "메모순";}})();
 var ddTab="캘린더",ddLogTab="목록",ddSort="직접 정렬",ddFolder="미분류";
@@ -684,12 +684,13 @@ function ffFanficBaseUrl(){
  }
  if(ffTab==="설정")ffTab="백업";
  var bsub=(typeof ffBackup!=="undefined"&&ffBackup)?(ffBackup.sub==="단편"?"short":ffBackup.sub==="시리즈"?"series":""):"";
+ var bmode=(!bsub&&typeof ffBackup!=="undefined"&&ffBackup&&ffBackup.allMode==="series")?"series":"";
  var fObj=(typeof ffFilter!=="undefined"&&ffFilter)||{};
  var rKeys=fObj.ratings?Object.keys(fObj.ratings).filter(function(k){return fObj.ratings[k];}):[];
  var curSort=(bsub==="series"?ffSeriesSort:ffSort)||"최신순";
  var bpg=(typeof ffPage!=="undefined"&&ffPage>1)?ffPage:0;
  var bq=ffBuildQuery([
-  ["sub",bsub],["p",bpg?String(bpg):""],["sort",curSort!=="최신순"?curSort:""],
+  ["sub",bsub],["mode",bmode],["p",bpg?String(bpg):""],["sort",curSort!=="최신순"?curSort:""],
   ["adult",(fObj.adult&&fObj.adult!=="전체")?fObj.adult:""],["r",rKeys.length?rKeys.join(","):""],
   ["cp",fObj.cps||[]],["top",fObj.top||[]],["bottom",fObj.bottom||[]],["work",fObj.work||[]],
   ["cpm",(fObj.modes&&fObj.modes.cps)||""],["topm",(fObj.modes&&fObj.modes.top)||""],
@@ -736,7 +737,7 @@ function curPath(){
   }
  }
  if(page==="mark")sub=bt==="검색"?"search":(bf?"f-"+encodeURIComponent(bf):"");
- if(page==="military")sub=milTab==="휴가"?"vacation":milTab==="일과"?"schedule":milTab==="계획"?"plan":"";
+ if(page==="military")sub=milTab==="휴가"?"vacation":milTab==="생활"?(milLifeTab==="식단"?"meal":"schedule"):milTab==="계획"?"plan":"";
  if(page==="days")sub=ddTab==="디데이"?"dday":ddTab==="기록"?"log":"";
  if(page==="fanfic"){
   var sUrl=ffStackUrl();
@@ -765,14 +766,14 @@ function baseHistKey(){
 function buildHistState(depth,urlNorm){
  var st={
   depth:depth||0,url:urlNorm||"",page:page,tv:tv,msView:(ms&&ms.view)||"캘린더",
-  bt:bt,bf:bf,bfFrom:!!bfEnteredFromDrawer,milTab:milTab,
+  bt:bt,bf:bf,bfFrom:!!bfEnteredFromDrawer,milTab:milTab,milLifeTab:milLifeTab,
   milPlanTab:(typeof milPlanTab!=="undefined"?milPlanTab:"휴가 계획"),
   qtTab:qtTab,qBook:qBook,qArchive:!!qArchive,qBookFrom:!!qBookEnteredFromShelf,qArchFrom:!!qArchiveEnteredFromShelf,
   ddTab:ddTab,q:q,stack:ffStackSerialize(stack)
  };
  if(typeof ffTab!=="undefined"){
   st.ff={
-   tab:ffTab,tagSub:ffTagSub,cpGroup:ffCpGroup,backupSub:(ffBackup&&ffBackup.sub)||"전체",
+   tab:ffTab,tagSub:ffTagSub,cpGroup:ffCpGroup,backupSub:(ffBackup&&ffBackup.sub)||"전체",backupAllMode:(ffBackup&&ffBackup.allMode)||"work",
    page:ffPage||1,searchPage:(typeof ffSearchPage!=="undefined"?ffSearchPage:1)||1,
    sort:ffSort,seriesSort:ffSeriesSort,filter:ffCloneObj(ffFilter),searchCfg:ffCloneObj(ffSearchCfg)
   };
@@ -787,7 +788,8 @@ function restoreFromHistState(st){
  bt=st.bt||"서랍";
  bf=st.bf!==undefined?st.bf:null;
  bfEnteredFromDrawer=!!st.bfFrom;
- milTab=st.milTab||"홈";
+ milTab=st.milTab==="일과"?"생활":(st.milTab||"홈");
+ milLifeTab=st.milLifeTab||"일과";
  if(typeof milPlanTab!=="undefined"&&st.milPlanTab)milPlanTab=st.milPlanTab;
  qtTab=st.qtTab||"책장";
  qBook=st.qBook!==undefined?st.qBook:null;
@@ -798,7 +800,7 @@ function restoreFromHistState(st){
  q=typeof st.q==="string"?st.q:"";
  if(st.ff&&typeof ffTab!=="undefined"){
   ffTab=st.ff.tab||"백업";ffTagSub=st.ff.tagSub||"CP";ffCpGroup=st.ff.cpGroup||"전체";
-  if(ffBackup)ffBackup.sub=st.ff.backupSub||"전체";
+  if(ffBackup){ffBackup.sub=st.ff.backupSub||"전체";ffBackup.allMode=st.ff.backupAllMode==="series"?"series":"work";}
   ffPage=Math.max(1,Number(st.ff.page)||1);
   if(typeof ffSearchPage!=="undefined")ffSearchPage=Math.max(1,Number(st.ff.searchPage)||1);
   if(st.ff.sort&&typeof ffNormSort==="function")ffSort=ffNormSort(st.ff.sort);
@@ -875,7 +877,7 @@ function applyRoute(){
   else if(sub==="settings"){bt="서랍";bf=null;cfgOpen=true;cfgTab="service";cfgLastPage="mark";}
   else{bt="서랍";bf=null;if(sub.indexOf("f-")===0){try{bf=decodeURIComponent(sub.slice(2));}catch(e){bf=sub.slice(2);}}}
  }
- else if(seg[0]==="military"){page="military";milTab=sub==="vacation"?"휴가":sub==="schedule"?"일과":sub==="plan"?"계획":"홈";if(sub==="settings"){cfgOpen=true;cfgTab="service";cfgLastPage="military";}}
+ else if(seg[0]==="military"){page="military";if(sub==="vacation")milTab="휴가";else if(sub==="schedule"||sub==="life"){milTab="생활";milLifeTab="일과";}else if(sub==="meal"){milTab="생활";milLifeTab="식단";}else if(sub==="plan")milTab="계획";else milTab="홈";if(sub==="settings"){cfgOpen=true;cfgTab="service";cfgLastPage="military";}}
  else if(seg[0]==="quotes"){
   page="media";ms.view="기록";
   var prevHK=lastHistKey||"";
@@ -959,6 +961,7 @@ function applyRoute(){
    }else{
     ffTab="백업";var bsub=sp.get("sub")||"";
     ffBackup.sub=bsub==="short"?"단편":bsub==="series"?"시리즈":"전체";
+    ffBackup.allMode=(!bsub&&sp.get("mode")==="series")?"series":"work";
     ffPage=pNum;
     var rMap={},rRaw=sp.get("r")||"";
     if(rRaw)rRaw.split(",").forEach(function(rk){rk=rk.trim();if(rk)rMap[rk]=true;});
@@ -1096,10 +1099,12 @@ function swipe(dir,inCal){
  }else if(page==="mark"){
   tabMove(["서랍","검색"],function(){return bt;},function(c){bt=c;q="";bf=null;bfEnteredFromDrawer=false;},dir);
  }else if(page==="military"){
-  var M4=["홈","휴가","일과","계획"],MV3=["휴가 종합","휴가 관리","사용계획"];
-  var setM=function(c){milTab=c;if(c==="일과"){var p=getPinnedSched();if(p)milSelSched=p.id;}};
+  var M4=["홈","휴가","생활","계획"],MV3=["휴가 종합","휴가 관리","사용계획"],ML2=["일과","식단"];
+  var setM=function(c){milTab=c;if(c==="생활"&&milLifeTab==="일과"){var p=getPinnedSched();if(p)milSelSched=p.id;}};
   if(milTab==="휴가"){
    if(!tabMove(MV3,function(){return milVacTopTab;},function(c){milVacTopTab=c;},dir))tabMove(M4,function(){return milTab;},setM,dir);
+  }else if(milTab==="생활"){
+   if(!tabMove(ML2,function(){return milLifeTab;},function(c){milLifeTab=c;if(c==="일과"){var p=getPinnedSched();if(p)milSelSched=p.id;}},dir))tabMove(M4,function(){return milTab;},setM,dir);
   }else if(milTab==="계획"){
    if(!tabMove(["휴가 계획","군 적금","전역 계획"],function(){return milPlanTab;},function(c){milPlanTab=c;},dir))tabMove(M4,function(){return milTab;},setM,dir);
   }else tabMove(M4,function(){return milTab;},setM,dir);
@@ -1967,7 +1972,7 @@ function renderBottomBar(){
   "검색":'<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
   "홈":'<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>',
   "휴가":'<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
-  "일과":'<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
+  "생활":'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   "계획":'<path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12l2 2 4-4"/>',
   "디데이":'<rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 15l2 2 4-4"/>',
   "기록":'<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
@@ -1979,7 +1984,7 @@ function renderBottomBar(){
   :page==="mark"
   ?{list:["서랍","검색"],get:function(){return bt;},set:function(c){bt=c;q="";bf=null;bfEnteredFromDrawer=false;},fab:true}
   :page==="military"
-  ?{list:["홈","휴가","일과","계획"],get:function(){return milTab;},set:function(c){milTab=c;if(c==="일과"){var p=getPinnedSched();if(p)milSelSched=p.id;}},fab:false}
+  ?{list:["홈","휴가","생활","계획"],get:function(){return milTab;},set:function(c){milTab=c;if(c==="생활"&&milLifeTab==="일과"){var p=getPinnedSched();if(p)milSelSched=p.id;}},fab:false}
   :page==="days"
   ?{list:["캘린더","디데이","기록"],get:function(){return ddTab;},set:function(c){ddTab=c;q="";},fab:true}
   :page==="fanfic"
@@ -2069,7 +2074,7 @@ function sheetEl(m,i,top){
   case "wx":case "wxdetail":case "wxweek":body=wxSheet(m);break;case "view":body=mediaCard(it);break;
   case "milslot":body=milSlotSheet(m);break;case "miltyp":body=milTypeSheet(m);break;case "milschedmenu":body=milSchedMenuSheet(m);break;
   case "milschedact":body=milSchedActSheet(m);break;case "milday":body=milDaySheet(m);break;
-  case "milwelfare":body=milWelfareSheet(m);break;case "milplanitem":body=milPlanItemSheet(m);break;
+  case "milwelfare":body=milWelfareSheet(m);break;case "milplanitem":body=milPlanItemSheet(m);break;case "milmealday":body=milMealDaySheet(m);break;case "milmealhl":body=milMealHlSheet(m);break;case "milmealkw":body=milMealKwSheet(m);break;
   case "qpick":body=qPickSheet(m);break;case "qmediapick":body=qMediaPickSheet(m);break;
   case "ddpick":body=ddPickSheet(m);break;case "ddlogday":body=ddLogDaySheet(m);break;
   case "ddview":body=ddayViewSheet(it);break;case "ddfolder":body=ddFolderSheet(m);break;case "calfolder":body=calFolderSheet(m);break;
@@ -2378,8 +2383,8 @@ var WX_PRESETS=[
  {name:"수원",lat:37.2636,lon:127.0286},{name:"제주",lat:33.4996,lon:126.5312}
 ];
 function wxLocSync(){try{var c=JSON.parse(localStorage.getItem("wxloc")||"null");if(c&&c.lat!=null&&c.lon!=null&&c.name)return c;}catch(e){}return WX_PRESETS[0];}
-var WX_CACHE_KEY="ph_wx_cache_v4",WX_TTL=45*60*1000;
-function wxReadCache(L){try{var c=JSON.parse(localStorage.getItem(WX_CACHE_KEY)||"null");if(c&&c.h&&c.h.precipitation&&c.h.cloud_cover&&c.d&&Math.abs(c.lat-L.lat)<0.001&&Math.abs(c.lon-L.lon)<0.001)return c;}catch(e){}return null;}
+var WX_CACHE_KEY="ph_wx_cache_v5",WX_TTL=45*60*1000;
+function wxReadCache(L){try{var c=JSON.parse(localStorage.getItem(WX_CACHE_KEY)||"null");if(c&&c.h&&c.h.precipitation&&c.h.cloud_cover&&c.h.wind_speed_10m&&c.d&&Math.abs(c.lat-L.lat)<0.001&&Math.abs(c.lon-L.lon)<0.001)return c;}catch(e){}return null;}
 function wxWriteCache(L,h,d,utcOff){try{localStorage.setItem(WX_CACHE_KEY,JSON.stringify({lat:L.lat,lon:L.lon,name:L.name,h:h,d:d,utcOffset:utcOff,ts:Date.now()}));}catch(e){}if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync(60);}
 function wxSaveLoc(o){try{localStorage.setItem("wxloc",JSON.stringify(o));localStorage.removeItem(WX_CACHE_KEY);}catch(e){}wxData=null;wxErr="";if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync(60);wxLoad(true);}
 function wxlocSheet(){
@@ -2417,7 +2422,7 @@ function wxLoad(force,onDone){
  }
  wxBusy=true;
  var ok=false,ctl=typeof AbortController!=="undefined"?new AbortController():null,tm=ctl?setTimeout(function(){ctl.abort();},8000):null;
- fetch("https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+"&hourly=temperature_2m,precipitation_probability,precipitation,rain,snowfall,weather_code,cloud_cover&daily=temperature_2m_max,temperature_2m_min&timezone=auto&past_days=1&forecast_days=9",ctl?{signal:ctl.signal}:undefined)
+ fetch("https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+"&hourly=temperature_2m,precipitation_probability,precipitation,rain,snowfall,weather_code,cloud_cover,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&wind_speed_unit=ms&timezone=auto&past_days=1&forecast_days=9",ctl?{signal:ctl.signal}:undefined)
   .then(function(r){return r.json();})
   .then(function(j){if(j&&j.hourly){ok=true;wxData={L:L,h:j.hourly,d:j.daily||null,utcOffset:j.utc_offset_seconds,ts:Date.now(),fromCache:false};wxErr="";wxWriteCache(L,j.hourly,j.daily||null,j.utc_offset_seconds);}else if(!wxData){wxErr="날씨를 불러오지 못했어요";}})
   .catch(function(){if(!wxData)wxErr="날씨를 불러오지 못했어요";})
@@ -2447,6 +2452,7 @@ function wxAnalyze24h(data){
   var snow=(h.snowfall&&h.snowfall[i])||0;
   var code=(h.weather_code&&h.weather_code[i])||0;
   var cloud=(h.cloud_cover&&h.cloud_cover[i]!=null)?Math.round(h.cloud_cover[i]):null;
+  var wind=(h.wind_speed_10m&&h.wind_speed_10m[i]!=null)?Number(h.wind_speed_10m[i]):null;
   if(prob>maxProb)maxProb=prob;
   var tm=times[i]||"",dPart=tm.slice(0,10),hh=tm?parseInt(tm.slice(11,13),10):((locHr+(i-startIdx))%24);
   var dayTag=(dPart&&dPart!==locDay)?"내일 ":"",label=dayTag+hh+"시";
@@ -2469,7 +2475,7 @@ function wxAnalyze24h(data){
    }
    sumSnow+=snow;sumRain+=(rain>0?rain:(isSnowCode?0:prec));
   }
-  var row={idx:i,label:label,hh:hh,dayTag:dayTag,temp:tp!=null?Math.round(tp):0,prob:prob,prec:prec,rain:rain,snow:snow,code:code,cloud:cloud,wet:wet,kind:kind,amt:amt,shortAmt:shortAmt,icon:pIcon};
+  var row={key:tm||String(i),idx:i,label:label,hh:hh,dayTag:dayTag,temp:tp!=null?Math.round(tp):0,prob:prob,prec:prec,rain:rain,snow:snow,code:code,cloud:cloud,wind:wind,wet:wet,kind:kind,amt:amt,shortAmt:shortAmt,icon:pIcon};
   rows.push(row);
   if(wet){
    evHours.push(row);
@@ -2524,16 +2530,57 @@ function wxFooterEl(){
  var tmTxt=ts?((ts.getMonth()+1)+"."+ts.getDate()+". "+pad(ts.getHours())+":"+pad(ts.getMinutes())+(wxData.fromCache?" 캐시됨":" 업데이트")):"--";
  return $("div",{class:"wx-ft"},$("span",{textContent:"best-match • "+tmTxt+" •"}),$("button",{type:"button",class:"wx-ref"+(wxBusy?" spin":""),textContent:wxBusy?"갱신 중…":"갱신하기",on:{click:wxRefreshNow}}));
 }
+var wxFlightMap={};
+function wxPlaneIconSvg(sz){
+ return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>';
+}
 function wxDetailPane(){
  var info=wxAnalyze24h(wxData),allList=$("div",{class:"wx-hr-list"});
- allList.appendChild($("div",{class:"wx-hr-hd"},$("span",{textContent:"시간"}),$("span",{textContent:"강수"}),$("span",{textContent:"구름"}),$("span",{textContent:"기온"})));
  info.rows.forEach(function(r){
   var showAmt=r.amt&&r.amt!==(r.prob+"%");
-  allList.appendChild($("div",{class:"wx-hr-row"+(r.wet?" wet":"")},
-   $("span",{class:"wx-hr-t"},$("span",{textContent:pad(r.hh)+"시"}),(r.dayTag&&r.hh===0)?$("span",{class:"wx-hr-day",textContent:"내일"}):null),
-   $("div",{class:"wx-hr-mid"},$("span",{class:"wx-hr-ic",textContent:r.wet?r.icon:wcode(r.code)}),$("span",{class:"wx-hr-pr",textContent:r.prob+"%"}),showAmt?$("span",{class:"wx-hr-amt",textContent:r.amt}):null),
-   $("span",{class:"wx-hr-cld",textContent:r.cloud!=null?(r.cloud+"%"):"-"}),$("span",{class:"wx-hr-tmp",textContent:r.temp+"°"})
+  var isMult3=(r.hh%3===0);
+  var rowEl=$("div",{class:"wx-hr-row"});
+  var midEl=$("div",{class:"wx-hr-mid"});
+  var rightEl=$("span",{class:"wx-hr-tmp"});
+  var fltBtn=null;
+  var applyMode=function(flight){
+   rowEl.className="wx-hr-row"+(flight?" flight":(r.wet?" wet":""));
+   midEl.textContent="";
+   if(flight){
+    midEl.appendChild($("span",{class:"wx-hr-lbl",textContent:"구름"}));
+    midEl.appendChild($("span",{class:"wx-hr-pr",textContent:r.cloud!=null?(r.cloud+"%"):"-"}));
+    rightEl.className="wx-hr-tmp wind";
+    rightEl.textContent=r.wind!=null?(r.wind.toFixed(1)+"m/s"):"-";
+   }else{
+    midEl.appendChild($("span",{class:"wx-hr-ic",textContent:r.wet?r.icon:wcode(r.code)}));
+    midEl.appendChild($("span",{class:"wx-hr-pr",textContent:r.prob+"%"}));
+    if(showAmt)midEl.appendChild($("span",{class:"wx-hr-amt",textContent:r.amt}));
+    rightEl.className="wx-hr-tmp";
+    rightEl.textContent=r.temp+"°";
+   }
+   if(fltBtn){
+    fltBtn.classList.toggle("on",!!flight);
+    fltBtn.setAttribute("aria-pressed",flight?"true":"false");
+   }
+  };
+  var initFlight=isMult3&&!!wxFlightMap[r.key];
+  if(isMult3){
+   fltBtn=$("button",{type:"button",class:"wx-hr-flt-btn"+(initFlight?" on":""),"aria-label":"구름량 및 풍속 전환","aria-pressed":initFlight?"true":"false",innerHTML:wxPlaneIconSvg(13),on:{click:function(e){
+    e.stopPropagation();
+    var next=!wxFlightMap[r.key];
+    if(next)wxFlightMap[r.key]=1;else delete wxFlightMap[r.key];
+    applyMode(next);
+   }}});
+  }
+  applyMode(initFlight);
+  rowEl.appendChild($("span",{class:"wx-hr-t"},
+   $("span",{textContent:pad(r.hh)+"시"}),
+   (r.dayTag&&r.hh===0)?$("span",{class:"wx-hr-day",textContent:"내일"}):null,
+   fltBtn
   ));
+  rowEl.appendChild(midEl);
+  rowEl.appendChild(rightEl);
+  allList.appendChild(rowEl);
  });
  return allList;
 }
@@ -2698,5 +2745,6 @@ function afterLoad(){
   else if(page==="media")push({t:"pick"});
  }
  if(u||Q.get("new")){try{history.replaceState(null,"",location.pathname);}catch(e){}}
+ if(typeof milMealAutoCheck==="function")milMealAutoCheck();
  if(window.__phNative&&__phNative.onAppReady)__phNative.onAppReady();
 }

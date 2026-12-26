@@ -230,6 +230,7 @@ var VAPID_KEY=APP_CFG.vapidKey||"";
 var API_BASE=(APP_CFG.apiBase||"").replace(/\/+$/,"");
 function apiUrl(p){return API_BASE?(API_BASE+"/"+p.replace(/^\/+/,"")):p;}
 function cloudinaryApiUrl(p){var clean=p.replace(/^\/+/,"");return APP_CFG.hasLocalCloudinary?("/"+clean):apiUrl(clean);}
+function mndMealApiUrl(p){var clean=p.replace(/^\/+/,"");var h=(typeof location!=="undefined"&&location.hostname)||"";var isLocalSrv=/^(localhost|127\.0\.0\.1)$/i.test(h)||/(^|\.)run\.app$/i.test(h);return (APP_CFG.hasLocalMndMeal||APP_CFG.isPreview||isLocalSrv)?("/"+clean):apiUrl(clean);}
 var _cloudUploaded={},_cloudCacheCount=0;
 function isRemoteCloud(){return !!(fdb&&user&&user.uid!=="local"&&auth&&auth.currentUser);}
 function isDataImgUrl(u){return /^data:image\//i.test(String(u||""));}

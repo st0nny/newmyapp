@@ -446,7 +446,7 @@ function homeMilitaryWidget(){
     $("div",{class:"mil-hcell-bar"},milBarIn),
     milSub
    ),
-   $("div",{class:"mil-hcell",on:{click:function(){page="military";q="";milTab="일과";if(pin)milSelSched=pin.id;render();}}},
+   $("div",{class:"mil-hcell",on:{click:function(){page="military";q="";milTab="생활";milLifeTab="일과";if(pin)milSelSched=pin.id;render();}}},
     $("div",{class:"mil-hcell-top"},schTitle,pin?holTag:null),
     $("div",{class:"mil-hcell-bar ac"},schBarIn),
     schSub
@@ -458,8 +458,9 @@ function homeMilitaryWidget(){
 function militaryView(v){
  var cfg=getMilCfg();
  if(milTab==="설정")milTab="홈";
+ if(milTab==="일과"){milTab="생활";milLifeTab="일과";}
  if(milTab==="휴가"){milVacView(v);return;}
- if(milTab==="일과"){milSchedView(v,cfg);return;}
+ if(milTab==="생활"){milLifeView(v,cfg);return;}
  if(milTab==="계획"){milPlanView(v,cfg);return;}
  var met=milMetrics(cfg);
  if(!met){
@@ -517,7 +518,7 @@ function militaryView(v){
  var pin=getPinnedSched();
  if(pin){
   var st=currentSchedState(pin,"auto");
-  v.appendChild($("div",{class:"mil-now",style:"cursor:pointer",on:{click:function(){milTab="일과";milSelSched=pin.id;render();}}},
+  v.appendChild($("div",{class:"mil-now",style:"cursor:pointer",on:{click:function(){milTab="생활";milLifeTab="일과";milSelSched=pin.id;render();}}},
    $("div",{class:"mil-now-top"},
     $("div",{style:"font-size:13px;font-weight:800;color:var(--sub)",textContent:"📌 고정 일과 · "+pin.name+" · "+(st.isHol?"휴일":"평일")}),
     $("span",{class:"hcard-more",textContent:"일과 보기 ›"})
@@ -781,11 +782,10 @@ function milSchedView(v,cfg){
   $("div",{class:"mil-sch-left"},
    $("button",{type:"button",class:"mil-hamb",title:"일과 타입 선택",innerHTML:svg("menu",19),on:{click:function(){push({t:"milschedmenu"});}}}),
    $("div",{class:"mil-sch-title",on:{click:function(){push({t:"milschedmenu"});}}},
-    $("span",{textContent:curS.name}),
-    $("span",{style:"font-size:12px;color:var(--sub);font-weight:700",textContent:"▾"})
+    $("span",{textContent:curS.name})
    )
   ),
-  btn("+ 일과 추가",function(){push({t:"milslot",schedId:curS.id,dayType:st.isHol?"holiday":"weekday"});},"btn")
+  btn("+ 일과 추가",function(){push({t:"milslot",schedId:curS.id,dayType:st.isHol?"holiday":"weekday"});},"mil-ml-flt-btn mil-sch-add-btn")
  ));
 
  var clkEl=$("div",{class:"mil-now-clk",textContent:st.clock});
@@ -908,7 +908,7 @@ function milSchedView(v,cfg){
  v.appendChild($("div",{class:"mil-tl-card"},tlTh,$("div",{class:"mil-tl-grid"},axis,canvas)));
 
  milTimer=setInterval(function(){
-  if(!document.hidden&&page==="military"&&milTab==="일과"&&!stack.length){
+  if(!document.hidden&&page==="military"&&milTab==="생활"&&milLifeTab==="일과"&&!stack.length){
    var s2=currentSchedState(curS,"auto");
    clkEl.textContent=s2.clock;
    titleEl.textContent=s2.cur?s2.cur.title:"현재 진행 중인 일과 없음";
@@ -949,20 +949,18 @@ function milSchedMenuSheet(){
  var w=$("div",null,
   $("div",{class:"sh",textContent:"일과 타입"})
  );
- var listBox=$("div");
+ var listBox=$("div",{class:"mil-type-list"});
+ var dotsSvg='<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
  cfg.schedules.forEach(function(sc){
   var isOn=sc.id===pin.id;
   listBox.appendChild($("div",{class:"mil-type-row drag-row"+(isOn?" on":""),"data-id":sc.id,on:{click:function(){
    cfg.schedules.forEach(function(s){s.pinned=(s.id===sc.id);});
    milSelSched=sc.id;stack.pop();saveMilCfg(cfg);toast("'"+sc.name+"' 적용");
   }}},
-   $("div",{style:"flex:1;min-width:0"},
-    $("div",{style:"font-weight:800;font-size:14.5px",textContent:(isOn?"📌 ":"")+sc.name}),
-    $("div",{class:"s",textContent:"평일 "+(sc.weekday||[]).length+" · 휴일 "+(sc.holiday||[]).length})
-   ),
-   $("button",{type:"button",class:"mil-row-hamb",innerHTML:svg("menu",16),on:{click:function(ev){
+   $("button",{type:"button",class:"mil-row-hamb","aria-label":sc.name+" 관리",innerHTML:dotsSvg,on:{click:function(ev){
     ev.stopPropagation();push({t:"milschedact",schedId:sc.id});
-   }}})
+   }}}),
+   $("div",{class:"mil-type-name",textContent:(isOn?"📌 ":"")+sc.name})
   ));
  });
  attachListDragReorder(listBox,".mil-type-row",function(ids){
@@ -2106,3 +2104,993 @@ function milPlanItemSheet(m){
  );
  return form;
 }
+
+/* === Military Life (일과 / 식단) & 7296 Meal Table === */
+var MIL_MEAL_UNIT="7296";
+var MIL_MEAL_CFG_LS="ph_mil_meal_cfg";
+var MIL_MEAL_TRY_LS="ph_mil_meal_try_v3";
+var MIL_MEAL_HL_LS="ph_mil_meal_hl_v1";
+var milMealSelDate=today();
+var milMealCalYm=today().slice(0,7);
+var milMealFilterOpen=false;
+var milMealBusy=false;
+var milMealErr="";
+var _milMealInflight={};
+var _milMealLastCleanupDay="";
+var _milMealHlMigrated=false;
+var _milMealAddRank=1;
+
+function milMealHlDocId(rank){return "mil_meal_hl_"+rank;}
+function milMealParseKwCsv(raw){
+ var out=[],seen={};
+ String(raw||"").split(/[,，\n]+/).forEach(function(part){
+  var kw=part.replace(/\s+/g," ").trim();
+  if(!kw)return;
+  var low=kw.toLowerCase();
+  if(seen[low])return;
+  seen[low]=true;
+  out.push(kw);
+ });
+ return out;
+}
+function milMealReadHlLs(){
+ try{
+  var o=JSON.parse(localStorage.getItem(MIL_MEAL_HL_LS)||"{}");
+  return {
+   1:milMealParseKwCsv(o&&o["1"]||""),
+   2:milMealParseKwCsv(o&&o["2"]||""),
+   3:milMealParseKwCsv(o&&o["3"]||"")
+  };
+ }catch(e){return {1:[],2:[],3:[]};}
+}
+function milMealWriteHlLs(map){
+ try{
+  localStorage.setItem(MIL_MEAL_HL_LS,JSON.stringify({
+   "1":(map[1]||[]).join(","),
+   "2":(map[2]||[]).join(","),
+   "3":(map[3]||[]).join(",")
+  }));
+ }catch(e){}
+}
+function milMealHlMap(){
+ var d1=itemById(milMealHlDocId(1));
+ var d2=itemById(milMealHlDocId(2));
+ var d3=itemById(milMealHlDocId(3));
+ if(!d1&&!d2&&!d3){
+  var cfg=getMilCfg();
+  var legacy=cfg&&cfg.meal&&Array.isArray(cfg.meal.highlights)?cfg.meal.highlights:[];
+  if(legacy.length){
+   return {1:milMealParseKwCsv(legacy.join(",")),2:[],3:[]};
+  }
+  return milMealReadHlLs();
+ }
+ return {
+  1:d1?milMealParseKwCsv(d1.keywords):[],
+  2:d2?milMealParseKwCsv(d2.keywords):[],
+  3:d3?milMealParseKwCsv(d3.keywords):[]
+ };
+}
+function milMealSaveHlRank(rank,kwList,quiet){
+ var r=(rank===1||rank===2||rank===3)?rank:1;
+ var clean=milMealParseKwCsv((kwList||[]).join(","));
+ var cur=milMealHlMap();
+ cur[r]=clean;
+ milMealWriteHlLs(cur);
+ var prev=itemById(milMealHlDocId(r));
+ var nowTs=Date.now();
+ var doc={
+  id:milMealHlDocId(r),
+  kind:"mil_meal_hl",
+  rank:r,
+  keywords:clean.join(","),
+  created:(prev&&prev.created)||nowTs,
+  updatedAt:nowTs
+ };
+ if(quiet&&typeof saveQuiet==="function")saveQuiet(doc);
+ else save(doc);
+}
+function milMealMigrateLegacyHl(){
+ if(_milMealHlMigrated||!store||(user&&user._cached))return;
+ _milMealHlMigrated=true;
+ var cfg=getMilCfg();
+ var legacy=cfg&&cfg.meal&&Array.isArray(cfg.meal.highlights)?cfg.meal.highlights.filter(Boolean):[];
+ if(!legacy.length)return;
+ var hasAny=!!(itemById(milMealHlDocId(1))||itemById(milMealHlDocId(2))||itemById(milMealHlDocId(3)));
+ if(!hasAny){
+  milMealSaveHlRank(1,legacy,true);
+ }
+ var nextMeal=Object.assign({},cfg.meal);
+ delete nextMeal.highlights;
+ saveMilMealCfg(nextMeal,true);
+}
+function getMealHighlightInfo(name,hlMap){
+ if(!name)return null;
+ var map=hlMap||milMealHlMap();
+ var low=String(name).toLowerCase();
+ for(var r=1;r<=3;r++){
+  var list=map[r]||[];
+  for(var i=0;i<list.length;i++){
+   var kw=list[i];
+   if(kw&&low.indexOf(kw.toLowerCase())>=0)return {rank:r,keyword:kw};
+  }
+ }
+ return null;
+}
+function milMealUpsertKeyword(newKw,newRank,origKw){
+ var kw=String(newKw||"").replace(/[,，\n]+/g," ").replace(/\s+/g," ").trim();
+ var targetRank=(newRank===1||newRank===2||newRank===3)?newRank:1;
+ var orig=String(origKw||"").trim();
+ if(!kw)return false;
+ var map=milMealHlMap();
+ var changedRanks={};
+ var stripLower=function(r,target){
+  if(!target)return;
+  var low=target.toLowerCase();
+  var before=map[r]||[];
+  var after=before.filter(function(x){return x.toLowerCase()!==low;});
+  if(after.length!==before.length){map[r]=after;changedRanks[r]=true;}
+ };
+ for(var r=1;r<=3;r++){
+  if(orig)stripLower(r,orig);
+  if(r!==targetRank)stripLower(r,kw);
+ }
+ var targetList=map[targetRank]||[];
+ var exists=targetList.some(function(x){return x.toLowerCase()===kw.toLowerCase();});
+ if(!exists){
+  targetList.push(kw);
+  map[targetRank]=targetList;
+  changedRanks[targetRank]=true;
+ }
+ var docsToSave=[];
+ var nowTs=Date.now();
+ [1,2,3].forEach(function(rk){
+  if(!changedRanks[rk])return;
+  var prev=itemById(milMealHlDocId(rk));
+  docsToSave.push({
+   id:milMealHlDocId(rk),
+   kind:"mil_meal_hl",
+   rank:rk,
+   keywords:(map[rk]||[]).join(","),
+   created:(prev&&prev.created)||nowTs,
+   updatedAt:nowTs
+  });
+ });
+ milMealWriteHlLs(map);
+ if(docsToSave.length===1)save(docsToSave[0]);
+ else if(docsToSave.length>1)saveMany(docsToSave);
+ return true;
+}
+function milMealRemoveKeyword(kw){
+ var target=String(kw||"").trim();
+ if(!target)return false;
+ var low=target.toLowerCase();
+ var map=milMealHlMap();
+ var docsToSave=[];
+ var nowTs=Date.now();
+ [1,2,3].forEach(function(rk){
+  var before=map[rk]||[];
+  var after=before.filter(function(x){return x.toLowerCase()!==low;});
+  if(after.length!==before.length){
+   map[rk]=after;
+   var prev=itemById(milMealHlDocId(rk));
+   docsToSave.push({
+    id:milMealHlDocId(rk),
+    kind:"mil_meal_hl",
+    rank:rk,
+    keywords:after.join(","),
+    created:(prev&&prev.created)||nowTs,
+    updatedAt:nowTs
+   });
+  }
+ });
+ milMealWriteHlLs(map);
+ if(docsToSave.length===1)save(docsToSave[0]);
+ else if(docsToSave.length>1)saveMany(docsToSave);
+ return docsToSave.length>0;
+}
+function milMealHlCount(hlMap){
+ var m=hlMap||milMealHlMap();
+ return (m[1]||[]).length+(m[2]||[]).length+(m[3]||[]).length;
+}
+function milMealCopyText(text,okMsg){
+ var str=String(text||"");
+ if(!str)return;
+ var done=function(){toast(okMsg||"식단을 복사했어요");};
+ var fallback=function(){
+  try{
+   var ta=document.createElement("textarea");
+   ta.value=str;
+   ta.setAttribute("readonly","");
+   ta.style.position="fixed";
+   ta.style.left="-9999px";
+   ta.style.top="-9999px";
+   document.body.appendChild(ta);
+   ta.select();
+   ta.setSelectionRange(0,str.length);
+   document.execCommand("copy");
+   ta.remove();
+   done();
+  }catch(e){toast("복사에 실패했어요");}
+ };
+ if(typeof navigator!=="undefined"&&navigator.clipboard&&typeof navigator.clipboard.writeText==="function"){
+  navigator.clipboard.writeText(str).then(done).catch(fallback);
+ }else{
+  fallback();
+ }
+}
+function milMealCopyIconSvg(sz){
+ return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+}
+
+function getMilMealCfg(){
+ var cfg=getMilCfg();
+ var ls=null;
+ try{ls=JSON.parse(localStorage.getItem(MIL_MEAL_CFG_LS)||"null");}catch(e){}
+ var src=(cfg&&cfg.meal&&typeof cfg.meal==="object")?cfg.meal:(ls&&typeof ls==="object"?ls:{});
+ var view=(src.view==="cal"||src.view==="week"||src.view==="day")?src.view:"day";
+ var fetchedMonths=(src.fetchedMonths&&typeof src.fetchedMonths==="object")?Object.assign({},src.fetchedMonths):{};
+ return {
+  unit:src.unit||MIL_MEAL_UNIT,
+  view:view,
+  showBrst:src.showBrst!==false,
+  onlyFav:!!src.onlyFav,
+  hideVac:src.hideVac!==false,
+  fetchedMonths:fetchedMonths
+ };
+}
+function saveMilMealCfg(mc,quiet){
+ var clean={
+  unit:mc.unit||MIL_MEAL_UNIT,
+  view:(mc.view==="cal"||mc.view==="week"||mc.view==="day")?mc.view:"day",
+  showBrst:mc.showBrst!==false,
+  onlyFav:!!mc.onlyFav,
+  hideVac:mc.hideVac!==false,
+  fetchedMonths:(mc.fetchedMonths&&typeof mc.fetchedMonths==="object")?Object.assign({},mc.fetchedMonths):{}
+ };
+ try{localStorage.setItem(MIL_MEAL_CFG_LS,JSON.stringify(clean));}catch(e){}
+ var cfg=getMilCfg();
+ var nextCfg=Object.assign({},cfg,{meal:clean});
+ if(quiet&&typeof saveQuiet==="function"){
+  saveQuiet(Object.assign({id:"mil_cfg",kind:"mil_cfg",created:nextCfg.created||Date.now()},nextCfg));
+ }else{
+  saveMilCfg(nextCfg);
+ }
+}
+function getMilMealTryMap(){
+ try{return JSON.parse(localStorage.getItem(MIL_MEAL_TRY_LS)||"{}")||{};}catch(e){return {};}
+}
+function markMilMealTried(ym){
+ try{
+  var m=getMilMealTryMap();
+  m[ym]=Date.now();
+  localStorage.setItem(MIL_MEAL_TRY_LS,JSON.stringify(m));
+ }catch(e){}
+}
+function milMealByDate(){
+ var m={};
+ itemsOf("mil_meal").forEach(function(x){
+  if(x&&x.date&&!x._deleted)m[x.date]=x;
+ });
+ return m;
+}
+function milMealHasMonth(ym){
+ var list=itemsOf("mil_meal");
+ for(var i=0;i<list.length;i++){
+  var x=list[i];
+  if(x&&!x._deleted&&x.date&&x.date.slice(0,7)===ym)return true;
+ }
+ return false;
+}
+function milMealFirstOfNextMonth(ds){
+ var p=(ds||today()).split("-");
+ var y=+p[0],m=+p[1];
+ if(m>=12){y++;m=1;}else{m++;}
+ return y+"-"+pad(m)+"-01";
+}
+function milMealShiftYm(ym,delta){
+ var p=ym.split("-");
+ var y=+p[0],m=+p[1]-1+delta;
+ var dt=new Date(y,m,1);
+ return dt.getFullYear()+"-"+pad(dt.getMonth()+1);
+}
+function milMealWeekStartOf(ds){
+ var d=new Date(ds+"T00:00:00");
+ var s=new Date(d.getFullYear(),d.getMonth(),d.getDate()-d.getDay());
+ return ymd(s.getFullYear(),s.getMonth(),s.getDate());
+}
+function milMealCleanupOld(){
+ if(!store||(user&&user._cached))return 0;
+ var t=today();
+ if(_milMealLastCleanupDay===t)return 0;
+ _milMealLastCleanupDay=t;
+ var cutoff=addDaysStr(t,-1);
+ var expired=[];
+ itemsOf("mil_meal").forEach(function(x){
+  if(x&&x.id&&x.date&&x.date<cutoff)expired.push(x.id);
+ });
+ if(expired.length&&typeof delMany==="function"){
+  delMany(expired);
+ }
+ return expired.length;
+}
+function milMealFetchMonth(ym,opts){
+ opts=opts||{};
+ var force=!!opts.force;
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym||""))return Promise.resolve(false);
+ if(_milMealInflight[ym])return _milMealInflight[ym];
+ var mc=getMilMealCfg();
+ if(!force&&mc.fetchedMonths[ym]&&milMealHasMonth(ym))return Promise.resolve(true);
+ if(!force){
+  var tries=getMilMealTryMap();
+  if(tries[ym]&&(Date.now()-tries[ym])<6*3600*1000)return Promise.resolve(false);
+ }
+ markMilMealTried(ym);
+ milMealBusy=true;
+ milMealErr="";
+ if(!opts.silent&&page==="military"&&milTab==="생활"&&milLifeTab==="식단")render();
+ var rel="api/mnd/meal?unit="+encodeURIComponent(mc.unit||MIL_MEAL_UNIT)+"&ym="+encodeURIComponent(ym)+(force?"&force=1":"");
+ var url=(typeof mndMealApiUrl==="function")?mndMealApiUrl(rel):apiUrl(rel);
+ var p=fetch(url).then(function(r){
+  return r.json().catch(function(){return {ok:false,error:"bad_json"};}).then(function(j){return {ok:r.ok,data:j};});
+ }).then(function(res){
+  var d=res.data||{};
+  if(!res.ok||!d.ok){
+   milMealErr=d.needsKey?"국방부 인증키 설정 후 자동으로 불러옵니다":"식단을 불러오지 못했어요";
+   if(opts.manual)toast(milMealErr);
+   return false;
+  }
+  var days=d.days||{};
+  var keys=Object.keys(days);
+  if(!keys.length){
+   if(opts.manual)toast(ym.replace("-",".")+" 식단이 아직 등록되지 않았어요");
+   return false;
+  }
+  var cutoff=addDaysStr(today(),-1);
+  var nowTs=Date.now();
+  var docs=[];
+  keys.forEach(function(ds){
+   if(ds<cutoff)return;
+   var row=days[ds];
+   docs.push({
+    id:"mil_meal_"+ds,
+    kind:"mil_meal",
+    date:ds,
+    unit:row.unit||mc.unit||MIL_MEAL_UNIT,
+    brst:Array.isArray(row.brst)?row.brst:[],
+    lunc:Array.isArray(row.lunc)?row.lunc:[],
+    dinr:Array.isArray(row.dinr)?row.dinr:[],
+    brstCal:row.brstCal||"",
+    luncCal:row.luncCal||"",
+    dinrCal:row.dinrCal||"",
+    sumCal:row.sumCal||"",
+    created:nowTs,
+    updatedAt:nowTs
+   });
+  });
+  var latestMc=getMilMealCfg();
+  latestMc.fetchedMonths[ym]=nowTs;
+  if(docs.length){
+   saveMany(docs);
+   saveMilMealCfg(latestMc,true);
+  }else{
+   saveMilMealCfg(latestMc,true);
+  }
+  milMealErr="";
+  if(opts.manual)toast(ym.replace("-",".")+" 식단 "+docs.length+"일을 저장했어요");
+  return true;
+ }).catch(function(){
+  milMealErr="식단을 불러오지 못했어요";
+  if(opts.manual)toast(milMealErr);
+  return false;
+ }).finally(function(){
+  delete _milMealInflight[ym];
+  milMealBusy=Object.keys(_milMealInflight).length>0;
+  if(page==="military"&&milTab==="생활"&&milLifeTab==="식단")render();
+ });
+ _milMealInflight[ym]=p;
+ return p;
+}
+function milMealAutoCheck(){
+ if(!store||(user&&user._cached))return;
+ milMealCleanupOld();
+ milMealMigrateLegacyHl();
+ if(typeof navigator!=="undefined"&&navigator.onLine===false)return;
+ var t=today();
+ var curYm=t.slice(0,7);
+ var nextStart=milMealFirstOfNextMonth(t);
+ var nextYm=nextStart.slice(0,7);
+ var daysToNext=diffDaysStr(t,nextStart);
+ var mc=getMilMealCfg();
+ if(!mc.fetchedMonths[curYm]&&!milMealHasMonth(curYm)){
+  milMealFetchMonth(curYm,{silent:true});
+ }
+ if(daysToNext<=7&&!mc.fetchedMonths[nextYm]&&!milMealHasMonth(nextYm)){
+  milMealFetchMonth(nextYm,{silent:true});
+ }
+}
+function milVacOnDate(ds){
+ if(!ds)return null;
+ var uses=itemsOf("mil_vac").map(normMilVac).filter(function(x){return x&&x.vacRole==="use"&&x.date;});
+ for(var i=0;i<uses.length;i++){
+  var u=uses[i];
+  var end=calcMilReturnDate(u.date,u.days)||u.date;
+  if(ds>=u.date&&ds<=end)return u;
+ }
+ return null;
+}
+function milMealNormItem(it){
+ if(it&&typeof it==="object")return {name:String(it.name||"").trim(),cal:Number(it.cal)||0};
+ return {name:String(it||"").trim(),cal:0};
+}
+function milMealShortPick(arr,hlMap){
+ var list=(arr||[]).map(milMealNormItem).filter(function(x){return x.name;});
+ if(!list.length)return null;
+ var best=null;
+ list.forEach(function(x){
+  var hi=getMealHighlightInfo(x.name,hlMap);
+  if(hi&&(!best||hi.rank<best.rank)){
+   best={name:x.name,rank:hi.rank};
+  }
+ });
+ if(best)return best;
+ var skip=/^(쌀밥|밥|잡곡밥|흑미밥|현미밥|차조밥|보리밥|기장밥|콩밥)$/;
+ var picked=list.filter(function(x){return !skip.test(x.name);})[0]||list[0];
+ return {name:picked.name,rank:0};
+}
+function milMealViewIconSvg(mode,sz){
+ if(mode==="cal"){
+  return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><rect x="7" y="14" width="2.5" height="2.5" rx=".5" fill="currentColor" stroke="none"/><rect x="14.5" y="14" width="2.5" height="2.5" rx=".5" fill="currentColor" stroke="none"/></svg>';
+ }
+ if(mode==="week"){
+  return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/></svg>';
+ }
+ return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><line x1="8" y1="9.5" x2="16" y2="9.5"/><line x1="8" y1="14.5" x2="13.5" y2="14.5"/></svg>';
+}
+function milMealHlIconSvg(sz){
+ return '<svg viewBox="0 0 24 24" width="'+sz+'" height="'+sz+'" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l-6 6v3h9l3-3"/><path d="M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>';
+}
+function milMealRenderMealBlock(label,itemsArr,mc,mode,ds,hlMap){
+ var raw=(itemsArr||[]).map(milMealNormItem).filter(function(x){return x.name;});
+ var shown=mc.onlyFav?raw.filter(function(x){return !!getMealHighlightInfo(x.name,hlMap);}):raw;
+ if(!shown.length)return null;
+ var isWk=mode==="wk";
+ var copyBtn=$("button",{type:"button",class:"mil-ml-copy-btn",title:label+" 복사","aria-label":label+" 복사",innerHTML:milMealCopyIconSvg(isWk?11:13),on:{click:function(ev){
+  ev.stopPropagation();
+  var header="["+String(ds||today()).replace(/-/g,".")+" - "+label+"]";
+  var lines=shown.map(function(x){return x.name;});
+  milMealCopyText([header].concat(lines).join("\n"),label+" 식단을 복사했어요");
+ }}});
+ var wrap=$("div",{class:"mil-ml-sec"+(isWk?" wk":"")});
+ wrap.appendChild($("div",{class:"mil-ml-sec-hd"},
+  $("span",{class:"mil-ml-sec-t",textContent:label}),
+  copyBtn
+ ));
+ var chips=$("div",{class:"mil-ml-chips"});
+ shown.forEach(function(it){
+  var hi=getMealHighlightInfo(it.name,hlMap);
+  chips.appendChild($("button",{type:"button",class:"mil-ml-chip",title:hi?"강조 키워드 수정":"강조 키워드 등록",on:{click:function(ev){
+   ev.stopPropagation();
+   push({t:"milmealkw",menu:it.name,keyword:hi?hi.keyword:it.name,origKeyword:hi?hi.keyword:"",rank:hi?hi.rank:1});
+  }}},
+   $("span",{class:"mil-ml-txt"+(hi?(" hl"+hi.rank):""),textContent:it.name})
+  ));
+ });
+ wrap.appendChild(chips);
+ return wrap;
+}
+function milMealRenderVacCard(ds,vac,compact){
+ var end=calcMilReturnDate(vac.date,vac.days)||vac.date;
+ var rng=vac.date===end?fmt(vac.date):(fmt(vac.date)+" ~ "+fmt(end));
+ return $("div",{class:"mil-ml-vac"+(compact?" compact":"")},
+  $("div",{class:"mil-ml-vac-t",textContent:"휴가 · "+(vac.title||vac.vtype||"출타")}),
+  compact?null:$("div",{class:"mil-ml-vac-s",textContent:rng+" · 휴가 설정으로 식단을 숨겼어요"})
+ );
+}
+function milMealKwSheet(m){
+ var menuName=String((m&&m.menu)||"").trim();
+ var origKw=String((m&&m.origKeyword)||"").trim();
+ var curRank=(m&&(m.rank===1||m.rank===2||m.rank===3))?m.rank:1;
+ var inp=$("input",{placeholder:"예: 제육, 돈까스, 미역국",value:String((m&&m.keyword)||menuName||"")});
+ var prevTxt=$("span",{class:"mil-ml-kw-prev-txt"});
+ var segWrap=$("div",{class:"mil-ml-rank-seg"});
+ var syncPreview=function(){
+  var val=inp.value.trim()||menuName||"강조 예시";
+  prevTxt.className="mil-ml-kw-prev-txt hl"+curRank;
+  prevTxt.textContent=val;
+  segWrap.textContent="";
+  [[1,"1순위"],[2,"2순위"],[3,"3순위"]].forEach(function(opt){
+   var on=curRank===opt[0];
+   segWrap.appendChild($("button",{type:"button",class:"mil-ml-rank-btn r"+opt[0]+(on?" on":""),"aria-pressed":on?"true":"false",textContent:opt[1],on:{click:function(){
+    curRank=opt[0];
+    syncPreview();
+   }}}));
+  });
+ };
+ inp.addEventListener("input",syncPreview);
+ var doSave=function(){
+  var val=inp.value.trim();
+  if(!val){toast("키워드를 입력해 주세요");inp.focus();return;}
+  milMealUpsertKeyword(val,curRank,origKw);
+  toast(origKw?"강조 키워드를 수정했어요":"강조 키워드를 등록했어요");
+  pop();
+ };
+ inp.addEventListener("keydown",function(ev){
+  if(ev.key==="Enter"&&!ev.isComposing){ev.preventDefault();doSave();}
+ });
+ syncPreview();
+ var w=$("div",{class:"mil-ml-sheet"},
+  hdr("취소",origKw?"강조 키워드 수정":"강조 키워드 등록","저장",pop,doSave)
+ );
+ if(menuName){
+  w.appendChild($("div",{class:"mil-ml-kw-meta"},
+   $("span",{class:"s",textContent:"선택한 메뉴"}),
+   $("strong",{textContent:menuName})
+  ));
+ }
+ w.appendChild($("div",{class:"fld"},
+  $("div",{class:"s",style:"font-weight:700;margin-bottom:5px",textContent:"키워드"}),
+  inp
+ ));
+ w.appendChild($("div",{class:"fld"},
+  $("div",{class:"s",style:"font-weight:700;margin-bottom:5px",textContent:"우선순위"}),
+  segWrap
+ ));
+ w.appendChild($("div",{class:"mil-ml-kw-prev"},
+  $("span",{class:"s",textContent:"미리보기"}),
+  prevTxt
+ ));
+ var foot=$("div",{class:"mil-ml-sheet-foot"});
+ if(origKw){
+  foot.appendChild(btn("삭제",function(){
+   milMealRemoveKeyword(origKw);
+   toast("강조 키워드를 삭제했어요");
+   pop();
+  },"ghost dg"));
+ }
+ foot.appendChild(btn(origKw?"수정 저장":"강조 등록",doSave,"btn"));
+ w.appendChild(foot);
+ return w;
+}
+function milMealHlSheet(){
+ var w=$("div",{class:"mil-ml-sheet"},
+  hdr("닫기","강조 키워드","",pop,null)
+ );
+ var hlMap=milMealHlMap();
+ var selRank=(_milMealAddRank===1||_milMealAddRank===2||_milMealAddRank===3)?_milMealAddRank:1;
+ var rankSel=$("select",{class:"mil-ml-rank-sel r"+selRank,"aria-label":"순위 선택",onchange:function(){
+  selRank=+this.value||1;
+  _milMealAddRank=selRank;
+  this.className="mil-ml-rank-sel r"+selRank;
+ }});
+ [[1,"1순위"],[2,"2순위"],[3,"3순위"]].forEach(function(opt){
+  var o=$("option",{value:String(opt[0]),textContent:opt[1]});
+  if(opt[0]===selRank)o.selected=true;
+  rankSel.appendChild(o);
+ });
+ var inp=$("input",{placeholder:"키워드 입력, 쉼표로 여러 개 추가"});
+ var doAdd=function(){
+  var parts=milMealParseKwCsv(inp.value);
+  if(!parts.length)return;
+  var map=milMealHlMap();
+  var changedRanks={};
+  parts.forEach(function(kw){
+   var low=kw.toLowerCase();
+   for(var r=1;r<=3;r++){
+    if(r===selRank)continue;
+    var before=map[r]||[];
+    var after=before.filter(function(x){return x.toLowerCase()!==low;});
+    if(after.length!==before.length){map[r]=after;changedRanks[r]=true;}
+   }
+   var curList=map[selRank]||[];
+   if(!curList.some(function(x){return x.toLowerCase()===low;})){
+    curList.push(kw);
+    map[selRank]=curList;
+    changedRanks[selRank]=true;
+   }
+  });
+  var docs=[],nowTs=Date.now();
+  [1,2,3].forEach(function(rk){
+   if(!changedRanks[rk])return;
+   var prev=itemById(milMealHlDocId(rk));
+   docs.push({
+    id:milMealHlDocId(rk),kind:"mil_meal_hl",rank:rk,
+    keywords:(map[rk]||[]).join(","),
+    created:(prev&&prev.created)||nowTs,updatedAt:nowTs
+   });
+  });
+  milMealWriteHlLs(map);
+  if(docs.length===1)save(docs[0]);
+  else if(docs.length>1)saveMany(docs);
+  toast(selRank+"순위 키워드를 추가했어요");
+  render();
+ };
+ inp.addEventListener("keydown",function(ev){
+  if(ev.key==="Enter"&&!ev.isComposing){ev.preventDefault();doAdd();}
+ });
+ w.appendChild($("div",{class:"mil-ml-hl-add"},rankSel,inp,btn("추가",doAdd,"btn sm")));
+
+ var listWrap=$("div",{class:"mil-ml-hl-list"});
+ [1,2,3].forEach(function(rank){
+  var sec=$("div",{class:"mil-ml-hl-sec"});
+  var list=hlMap[rank]||[];
+  sec.appendChild($("div",{class:"mil-ml-hl-hd"},
+   $("span",{class:"mil-ml-hl-badge r"+rank,textContent:rank+"순위"}),
+   $("span",{class:"s",textContent:list.length+"개"})
+  ));
+  var chipWrap=$("div",{class:"mil-ml-kw-chips"});
+  if(!list.length){
+   chipWrap.appendChild($("span",{class:"s",textContent:"등록된 키워드가 없어요"}));
+  }else{
+   list.forEach(function(kw){
+    var pill=$("div",{class:"mil-ml-kw-pill"});
+    pill.appendChild($("button",{type:"button",class:"mil-ml-kw-pill-t",on:{click:function(){
+     push({t:"milmealkw",menu:"",keyword:kw,origKeyword:kw,rank:rank});
+    }}},$("span",{class:"hl"+rank,textContent:kw})));
+    pill.appendChild($("button",{type:"button",class:"mil-ml-kw-pill-x","aria-label":kw+" 삭제",textContent:"×",on:{click:function(ev){
+     ev.stopPropagation();
+     milMealRemoveKeyword(kw);
+     render();
+    }}}));
+    chipWrap.appendChild(pill);
+   });
+  }
+  sec.appendChild(chipWrap);
+  listWrap.appendChild(sec);
+ });
+ w.appendChild(listWrap);
+ w.appendChild($("div",{class:"s",style:"margin-top:4px;text-align:center",textContent:"키워드를 누르면 이름이나 순위를 수정할 수 있어요"}));
+ return w;
+}
+function milMealDaySheet(m){
+ var ds=(m&&m.date)||milMealSelDate||today();
+ var mc=getMilMealCfg();
+ var hlMap=milMealHlMap();
+ var map=milMealByDate();
+ var row=map[ds]||null;
+ var vac=mc.hideVac?milVacOnDate(ds):null;
+ var hol=holidayName(ds);
+ var dt=new Date(ds+"T00:00:00");
+ var dow="일월화수목금토".charAt(dt.getDay());
+ var w=$("div",{class:"mil-ml-sheet"},
+  hdr("닫기",fmt(ds)+" "+dow+"요일","",pop,null)
+ );
+ if(hol){
+  w.appendChild($("div",{class:"mil-ml-hol-line",textContent:hol}));
+ }
+ if(vac){
+  w.appendChild(milMealRenderVacCard(ds,vac,false));
+  return w;
+ }
+ if(!row){
+  var cutoff=addDaysStr(today(),-1);
+  w.appendChild($("div",{class:"empty",style:"padding:24px 0",textContent:ds<cutoff?"지난 식단은 자동 정리되었어요":"저장된 식단이 없어요"}));
+  if(ds>=cutoff){
+   w.appendChild($("div",{style:"display:flex;justify-content:center;padding-bottom:8px"},btn("이 달 식단 불러오기",function(){milMealFetchMonth(ds.slice(0,7),{force:true,manual:true});pop();},"btn")));
+  }
+  return w;
+ }
+ var list=[];
+ if(mc.showBrst)list.push(milMealRenderMealBlock("조식",row.brst,mc,"day",ds,hlMap));
+ list.push(milMealRenderMealBlock("중식",row.lunc,mc,"day",ds,hlMap));
+ list.push(milMealRenderMealBlock("석식",row.dinr,mc,"day",ds,hlMap));
+ list=list.filter(Boolean);
+ if(!list.length){
+  w.appendChild($("div",{class:"empty",style:"padding:24px 0",textContent:mc.onlyFav?"강조된 메뉴가 없는 날이에요":"표시할 식단이 없어요"}));
+ }else{
+  list.forEach(function(el){w.appendChild(el);});
+ }
+ return w;
+}
+function milMealBuildFilterPanel(mc){
+ var panel=$("div",{class:"mil-ml-flt-panel"});
+ var makeToggleRow=function(label,val,onToggle){
+  var sw=$("button",{type:"button",class:"mil-ml-tog"+(val?" on":""),"aria-pressed":val?"true":"false",on:{click:onToggle}},
+   $("i")
+  );
+  return $("div",{class:"mil-ml-flt-row",on:{click:onToggle}},
+   $("span",{class:"mil-ml-flt-lbl",textContent:label}),
+   sw
+  );
+ };
+ panel.appendChild(makeToggleRow("조식 표시",mc.showBrst,function(ev){
+  if(ev)ev.stopPropagation();
+  var n=getMilMealCfg();n.showBrst=!n.showBrst;saveMilMealCfg(n,false);
+ }));
+ panel.appendChild(makeToggleRow("강조된 메뉴만 보기",mc.onlyFav,function(ev){
+  if(ev)ev.stopPropagation();
+  var n=getMilMealCfg();n.onlyFav=!n.onlyFav;saveMilMealCfg(n,false);
+ }));
+ panel.appendChild(makeToggleRow("휴가일 식단 숨기기",mc.hideVac,function(ev){
+  if(ev)ev.stopPropagation();
+  var n=getMilMealCfg();n.hideVac=!n.hideVac;saveMilMealCfg(n,false);
+ }));
+ return panel;
+}
+function milMealMaxDate(t){
+ var nextStart=milMealFirstOfNextMonth(t||today());
+ var p=nextStart.split("-");
+ var y=+p[0],m=+p[1];
+ var last=new Date(y,m,0).getDate();
+ return y+"-"+pad(m)+"-"+pad(last);
+}
+function attachMilMealSwipe(el,onPrev,onNext){
+ if(!el)return;
+ var x0=0,y0=0,t0=0,active=false;
+ el.addEventListener("touchstart",function(ev){
+  if(!ev.touches||ev.touches.length!==1)return;
+  var tg=ev.target;
+  if(tg&&/^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName))return;
+  x0=ev.touches[0].clientX;
+  y0=ev.touches[0].clientY;
+  t0=Date.now();
+  active=true;
+ },{passive:true});
+ el.addEventListener("touchend",function(ev){
+  if(!active||!ev.changedTouches||!ev.changedTouches.length)return;
+  active=false;
+  var dx=ev.changedTouches[0].clientX-x0;
+  var dy=ev.changedTouches[0].clientY-y0;
+  var dt=Date.now()-t0;
+  if(dt>700||Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy)*1.4)return;
+  if(dx>0){if(typeof onPrev==="function")onPrev();}
+  else{if(typeof onNext==="function")onNext();}
+ },{passive:true});
+ el.addEventListener("touchcancel",function(){active=false;},{passive:true});
+}
+function milMealBuildNavActions(mc,todayLbl,onToday,canPrev,onPrev,canNext,onNext){
+ var hlBtn=$("button",{type:"button",class:"mil-ml-flt-btn",on:{click:function(){
+  push({t:"milmealhl"});
+ }}},
+  $("span",{class:"ii",innerHTML:milMealHlIconSvg(11)}),
+  $("span",{textContent:"강조"})
+ );
+ var activeFltCnt=(mc.showBrst?0:1)+(mc.onlyFav?1:0)+(mc.hideVac?0:1);
+ var fltBtn=$("button",{type:"button",class:"mil-ml-flt-btn"+(milMealFilterOpen||activeFltCnt>0?" on":""),on:{click:function(){
+  milMealFilterOpen=!milMealFilterOpen;
+  render();
+ }}},
+  $("span",{class:"ii",innerHTML:filterIconSvg(11)}),
+  $("span",{textContent:"필터"}),
+  activeFltCnt>0?$("span",{class:"mil-ml-flt-cnt",textContent:String(activeFltCnt)}):null
+ );
+ return $("div",{class:"mil-ml-nav-r"},
+  hlBtn,
+  fltBtn,
+  onToday?$("button",{type:"button",class:"cb tdy",textContent:todayLbl,on:{click:onToday}}):null,
+  canPrev?$("button",{type:"button",class:"cb",textContent:"‹",on:{click:onPrev}}):null,
+  canNext?$("button",{type:"button",class:"cb",textContent:"›",on:{click:onNext}}):null
+ );
+}
+function milMealRenderCal(v,mc,map,hlMap){
+ var t=today();
+ var cutoff=addDaysStr(t,-1);
+ var minYm=cutoff.slice(0,7);
+ var maxYm=milMealFirstOfNextMonth(t).slice(0,7);
+ if(milMealCalYm<minYm)milMealCalYm=minYm;
+ if(milMealCalYm>maxYm)milMealCalYm=maxYm;
+ var p=milMealCalYm.split("-"),y=+p[0],m=+p[1]-1;
+ var canPrev=milMealCalYm>minYm;
+ var canNext=milMealCalYm<maxYm;
+ var goPrev=function(){if(!canPrev)return;milMealCalYm=milMealShiftYm(milMealCalYm,-1);render();};
+ var goNext=function(){if(!canNext)return;milMealCalYm=milMealShiftYm(milMealCalYm,1);render();};
+ var goToday=milMealCalYm!==t.slice(0,7)?function(){milMealCalYm=t.slice(0,7);milMealSelDate=t;render();}:null;
+ var nav=$("div",{class:"cn mil-ml-nav"},
+  $("div",{class:"mil-ml-nav-l"},
+   $("div",{class:"cl mil-ml-ntitle",textContent:y+"년 "+(m+1)+"월"})
+  ),
+  milMealBuildNavActions(mc,"오늘",goToday,canPrev,goPrev,canNext,goNext)
+ );
+ v.appendChild(nav);
+ if(milMealFilterOpen)v.appendChild(milMealBuildFilterPanel(mc));
+
+ if(!milMealHasMonth(milMealCalYm)){
+  v.appendChild($("div",{class:"mil-ml-empty-card"},
+   $("div",{class:"s",textContent:milMealBusy?"식단을 불러오는 중…":(milMealErr||"이 달 식단이 아직 저장되지 않았어요")}),
+   !milMealBusy?btn("불러오기",function(){milMealFetchMonth(milMealCalYm,{force:true,manual:true});},"btn sm"):null
+  ));
+ }
+
+ var grid=$("div",{class:"mil-ml-cal"});
+ ["일","월","화","수","목","금","토"].forEach(function(dw,i){
+  grid.appendChild($("div",{class:"mil-ml-dow"+(i===0?" sun":i===6?" sat":""),textContent:dw}));
+ });
+ var firstDow=new Date(y,m,1).getDay();
+ var lastDay=new Date(y,m+1,0).getDate();
+ for(var e=0;e<firstDow;e++)grid.appendChild($("div",{class:"mil-ml-cell empty"}));
+ for(var d=1;d<=lastDay;d++){
+  (function(dayNum){
+   var ds=ymd(y,m,dayNum);
+   var dow=(firstDow+dayNum-1)%7;
+   var hol=holidayName(ds);
+   var isSun=dow===0||!!hol,isSat=dow===6&&!hol;
+   var isToday=ds===t;
+   var vac=mc.hideVac?milVacOnDate(ds):null;
+   var row=map[ds]||null;
+   var cell=$("button",{type:"button",class:"mil-ml-cell"+(isToday?" today":"")+(vac?" vac":""),on:{click:function(){
+    milMealSelDate=ds;
+    push({t:"milmealday",date:ds});
+   }}});
+   cell.appendChild($("div",{class:"mil-ml-dn"+(isSun?" sun":isSat?" sat":""),textContent:String(dayNum)}));
+   if(vac){
+    cell.appendChild($("div",{class:"mil-ml-cbadge",textContent:"휴가"}));
+   }else if(row){
+    var body=$("div",{class:"mil-ml-cbody"});
+    var mealGroups=[];
+    if(mc.showBrst)mealGroups.push(row.brst);
+    mealGroups.push(row.lunc);
+    mealGroups.push(row.dinr);
+    mealGroups.forEach(function(arr){
+     var items=(arr||[]).map(milMealNormItem).filter(function(x){return x.name;});
+     if(mc.onlyFav){
+      items=items.filter(function(x){return !!getMealHighlightInfo(x.name,hlMap);});
+     }
+     if(!items.length)return;
+     var pill=$("div",{class:"mil-ml-cpill"});
+     items.forEach(function(it){
+      var hi=getMealHighlightInfo(it.name,hlMap);
+      pill.appendChild($("div",{class:"mil-ml-cln"},
+       $("span",{class:hi?("mil-ml-txt hl"+hi.rank):"mil-ml-txt",textContent:it.name})
+      ));
+     });
+     body.appendChild(pill);
+    });
+    if(body.childNodes.length)cell.appendChild(body);
+   }
+   grid.appendChild(cell);
+  })(d);
+ }
+ attachMilMealSwipe(grid,goPrev,goNext);
+ v.appendChild(grid);
+}
+function milMealRenderWeek(v,mc,map,hlMap){
+ var t=today();
+ var cutoff=addDaysStr(t,-1);
+ var maxDate=milMealMaxDate(t);
+ var minWeekStart=milMealWeekStartOf(cutoff);
+ var maxWeekStart=milMealWeekStartOf(maxDate);
+ if(milMealWeekStartOf(milMealSelDate)<minWeekStart)milMealSelDate=cutoff;
+ if(milMealWeekStartOf(milMealSelDate)>maxWeekStart)milMealSelDate=maxDate;
+ var startDs=milMealWeekStartOf(milMealSelDate);
+ var endDs=addDaysStr(startDs,6);
+ var sp0=startDs.split("-"),sp1=endDs.split("-");
+ var thisWeekStart=milMealWeekStartOf(t);
+ var canPrev=addDaysStr(startDs,-1)>=cutoff;
+ var canNext=addDaysStr(startDs,7)<=maxWeekStart;
+ var goPrev=function(){if(!canPrev)return;milMealSelDate=addDaysStr(startDs,-7);render();};
+ var goNext=function(){if(!canNext)return;milMealSelDate=addDaysStr(startDs,7);render();};
+ var goToday=startDs!==thisWeekStart?function(){milMealSelDate=t;render();}:null;
+ var nav=$("div",{class:"cn mil-ml-nav"},
+  $("div",{class:"mil-ml-nav-l"},
+   $("div",{class:"cl mil-ml-ntitle",textContent:(+sp0[1])+"."+(+sp0[2])+" ~ "+(+sp1[1])+"."+(+sp1[2])})
+  ),
+  milMealBuildNavActions(mc,"이번 주",goToday,canPrev,goPrev,canNext,goNext)
+ );
+ v.appendChild(nav);
+ if(milMealFilterOpen)v.appendChild(milMealBuildFilterPanel(mc));
+
+ var list=$("div",{class:"mil-ml-wk"});
+ for(var i=0;i<7;i++){
+  var ds=addDaysStr(startDs,i);
+  var dt=new Date(ds+"T00:00:00");
+  var dow="일월화수목금토".charAt(dt.getDay());
+  var hol=holidayName(ds);
+  var isSun=dt.getDay()===0||!!hol,isSat=dt.getDay()===6&&!hol;
+  var vac=mc.hideVac?milVacOnDate(ds):null;
+  var row=map[ds]||null;
+  var card=$("div",{class:"mil-ml-wk-card"+(ds===t?" today":"")});
+  var hd=$("div",{class:"mil-ml-wk-hd"},
+   $("span",{class:"mil-ml-wk-d"+(isSun?" sun":isSat?" sat":""),textContent:(dt.getMonth()+1)+"."+dt.getDate()+" "+dow}),
+   hol?$("span",{class:"mil-ml-hol-tag",textContent:hol}):null,
+   ds===t?$("span",{class:"mil-ml-today-tag",textContent:"오늘"}):null
+  );
+  card.appendChild(hd);
+  if(vac){
+   card.appendChild(milMealRenderVacCard(ds,vac,true));
+  }else if(!row){
+   card.appendChild($("div",{class:"mil-ml-wk-empty",textContent:ds<cutoff?"지난 식단 정리됨":"식단 정보 없음"}));
+  }else{
+   var secs=[];
+   if(mc.showBrst)secs.push(milMealRenderMealBlock("조식",row.brst,mc,"wk",ds,hlMap));
+   secs.push(milMealRenderMealBlock("중식",row.lunc,mc,"wk",ds,hlMap));
+   secs.push(milMealRenderMealBlock("석식",row.dinr,mc,"wk",ds,hlMap));
+   secs=secs.filter(Boolean);
+   if(!secs.length){
+    card.appendChild($("div",{class:"mil-ml-wk-empty",textContent:mc.onlyFav?"강조된 메뉴 없음":"식단 정보 없음"}));
+   }else{
+    var cols=$("div",{class:"mil-ml-wk-cols c"+secs.length});
+    secs.forEach(function(el){cols.appendChild(el);});
+    card.appendChild(cols);
+   }
+  }
+  list.appendChild(card);
+ }
+ attachMilMealSwipe(list,goPrev,goNext);
+ v.appendChild(list);
+}
+function milMealRenderDay(v,mc,map,hlMap){
+ var t=today();
+ var cutoff=addDaysStr(t,-1);
+ var maxDate=milMealMaxDate(t);
+ if(!milMealSelDate||milMealSelDate<cutoff)milMealSelDate=cutoff;
+ if(milMealSelDate>maxDate)milMealSelDate=maxDate;
+ var ds=milMealSelDate;
+ var dt=new Date(ds+"T00:00:00");
+ var dow="일월화수목금토".charAt(dt.getDay());
+ var hol=holidayName(ds);
+ var isSun=dt.getDay()===0||!!hol,isSat=dt.getDay()===6&&!hol;
+ var canPrev=ds>cutoff;
+ var canNext=ds<maxDate;
+ var goPrev=function(){if(!canPrev)return;milMealSelDate=addDaysStr(ds,-1);render();};
+ var goNext=function(){if(!canNext)return;milMealSelDate=addDaysStr(ds,1);render();};
+ var goToday=ds!==t?function(){milMealSelDate=t;render();}:null;
+ var nav=$("div",{class:"cn mil-ml-nav"},
+  $("div",{class:"mil-ml-nav-l"},
+   $("div",{class:"cl mil-ml-ntitle day"+(isSun?" sun":isSat?" sat":""),textContent:fmt(ds)+" "+dow}),
+   hol?$("span",{class:"mil-ml-hol-tag",textContent:hol}):null
+  ),
+  milMealBuildNavActions(mc,"오늘",goToday,canPrev,goPrev,canNext,goNext)
+ );
+ v.appendChild(nav);
+ if(milMealFilterOpen)v.appendChild(milMealBuildFilterPanel(mc));
+
+ var wrap=$("div",{class:"mil-ml-day-wrap"});
+ var vac=mc.hideVac?milVacOnDate(ds):null;
+ var row=map[ds]||null;
+ if(vac){
+  wrap.appendChild(milMealRenderVacCard(ds,vac,false));
+ }else if(!row){
+  wrap.appendChild($("div",{class:"mil-ml-empty-card"},
+   $("div",{class:"s",textContent:milMealBusy?"식단을 불러오는 중…":(milMealErr||"저장된 식단이 없어요")}),
+   !milMealBusy?btn("불러오기",function(){milMealFetchMonth(ds.slice(0,7),{force:true,manual:true});},"btn sm"):null
+  ));
+ }else{
+  var secs=[];
+  if(mc.showBrst)secs.push(milMealRenderMealBlock("조식",row.brst,mc,"day",ds,hlMap));
+  secs.push(milMealRenderMealBlock("중식",row.lunc,mc,"day",ds,hlMap));
+  secs.push(milMealRenderMealBlock("석식",row.dinr,mc,"day",ds,hlMap));
+  secs=secs.filter(Boolean);
+  if(!secs.length){
+   wrap.appendChild($("div",{class:"mil-ml-empty-card"},
+    $("div",{class:"s",textContent:mc.onlyFav?"강조된 메뉴가 없는 날이에요":"표시할 식단이 없어요"})
+   ));
+  }else{
+   secs.forEach(function(el){wrap.appendChild(el);});
+  }
+ }
+ attachMilMealSwipe(wrap,goPrev,goNext);
+ v.appendChild(wrap);
+}
+function milMealView(v){
+ milMealAutoCheck();
+ var mc=getMilMealCfg();
+ var hlMap=milMealHlMap();
+ var map=milMealByDate();
+
+ var sw=$("div",{class:"ff-mode-sw mil-ml-sw"});
+ [["cal","캘린더뷰"],["week","주간뷰"],["day","일일뷰"]].forEach(function(it){
+  var on=mc.view===it[0];
+  sw.appendChild($("button",{type:"button",class:"ff-mode-btn"+(on?" on":""),title:it[1],"aria-label":it[1],"aria-pressed":on?"true":"false",innerHTML:milMealViewIconSvg(it[0],15),on:{click:function(){
+   if(mc.view===it[0])return;
+   var n=getMilMealCfg();
+   n.view=it[0];
+   saveMilMealCfg(n,false);
+  }}}));
+ });
+
+ v.appendChild($("div",{class:"mil-ml-top"},sw));
+
+ if(mc.view==="cal")milMealRenderCal(v,mc,map,hlMap);
+ else if(mc.view==="week")milMealRenderWeek(v,mc,map,hlMap);
+ else milMealRenderDay(v,mc,map,hlMap);
+}
+function milLifeView(v,cfg){
+ if(milLifeTab!=="일과"&&milLifeTab!=="식단")milLifeTab="일과";
+ v.appendChild(tabs(["일과","식단"],function(){return milLifeTab;},function(c){
+  milLifeTab=c;
+  if(c==="일과"){var p=getPinnedSched();if(p)milSelSched=p.id;}
+ }));
+ if(milLifeTab==="식단"){milMealView(v,cfg);return;}
+ milSchedView(v,cfg);
+}
+
+

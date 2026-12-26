@@ -198,7 +198,7 @@ app.get("/config.js", (req, res) => {
   const apiBase = (process.env.API_BASE || fallbackApiBase || "").trim();
   const previewBuildTime = getPreviewBuildTime(fallbackBuildTime);
   if (!process.env.FIREBASE_API_KEY) {
-    const extra = { hasLocalCloudinary, isPreview: true, buildTime: previewBuildTime };
+    const extra = { hasLocalCloudinary, hasLocalMndMeal: true, isPreview: true, buildTime: previewBuildTime };
     if (apiBase) extra.apiBase = apiBase;
     const patched = `${rawLocal}\nwindow.__APP_CONFIG__ = Object.assign({}, window.__APP_CONFIG__ || {}, ${JSON.stringify(extra)});\n`;
     res.setHeader("Content-Type", "application/javascript; charset=UTF-8");
@@ -221,6 +221,7 @@ app.get("/config.js", (req, res) => {
     hasTmdb: Boolean(process.env.TMDB_API_KEY),
     hasKakao: Boolean(process.env.KAKAO_REST_API_KEY),
     hasLocalCloudinary,
+    hasLocalMndMeal: true,
     isPreview: true,
     buildTime: previewBuildTime,
   };
@@ -411,6 +412,251 @@ app.get("/api/kakao/books", async (req, res) => {
   } catch (err) {
     res.status(502).json({ error: "Failed to reach Kakao Book API", documents: [] });
   }
+});
+
+const MND_INF_IDS = {
+  "7296": { infId: "OA-9584", dsId: "TB_MNDT_DATEBYMLSVC_7296", service: "DS_TB_MNDT_DATEBYMLSVC_7296" },
+};
+const mndMealCache = new Map();
+const MND_CACHE_TTL = 30 * 60 * 1000;
+
+function parseIbSheetJson(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  // Quote unquoted JS object keys and strip trailing commas without eval.
+  let out = "";
+  let inStr = false;
+  let quote = "";
+  let esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      out += ch;
+      if (esc) {
+        esc = false;
+      } else if (ch === "\\") {
+        esc = true;
+      } else if (ch === quote) {
+        inStr = false;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inStr = true;
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === "{" || ch === ",") {
+      out += ch;
+      let j = i + 1;
+      while (j < s.length && /\s/.test(s[j])) {
+        out += s[j];
+        j++;
+      }
+      if (j < s.length && (s[j] === "]" || s[j] === "}")) {
+        // drop trailing comma
+        if (ch === ",") out = out.slice(0, out.lastIndexOf(","));
+        i = j - 1;
+        continue;
+      }
+      const m = s.slice(j).match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:/);
+      if (m) {
+        out += '"' + m[1] + '":';
+        i = j + m[0].length - 1;
+        continue;
+      }
+      i = j - 1;
+      continue;
+    }
+    out += ch;
+  }
+  return JSON.parse(out);
+}
+
+function cleanMealName(raw) {
+  return String(raw || "")
+    .replace(/\(\s*(?:수의계약|수의|다수공급자|완|백색우유\([^)]*\))\s*\)/g, (m) =>
+      m.indexOf("백색우유") >= 0 ? "" : ""
+    )
+    .replace(/(?:\(\s*\d{1,2}\s*\))+$/g, "")
+    .replace(/\(\s*\d{1,2}\s*\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function cleanMealCal(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const m = s.match(/[\d.]+/);
+  if (!m) return "";
+  const n = Math.round(parseFloat(m[0]));
+  return Number.isFinite(n) && n > 0 ? `${n}kcal` : "";
+}
+
+function groupMndRowsByDate(rows, ym, unit) {
+  const days = {};
+  const byDateRaw = new Map();
+  for (const r of rows) {
+    const dm = String((r && r.dates) || "").match(/(\d{4}-\d{2}-\d{2})/);
+    if (!dm) continue;
+    const ds = dm[1];
+    if (ym && !ds.startsWith(ym)) continue;
+    if (!byDateRaw.has(ds)) byDateRaw.set(ds, []);
+    byDateRaw.get(ds).push(r);
+  }
+  for (const [ds, list] of byDateRaw.entries()) {
+    list.sort((a, b) => (Number(a.RN) || 0) - (Number(b.RN) || 0));
+    const brst = [];
+    const lunc = [];
+    const dinr = [];
+    const seenB = new Set();
+    const seenL = new Set();
+    const seenD = new Set();
+    let brstCalSum = 0;
+    let luncCalSum = 0;
+    let dinrCalSum = 0;
+    let sumCal = "";
+    const pushItem = (arr, seen, rawName, rawCal) => {
+      const nm = cleanMealName(rawName);
+      if (!nm) return 0;
+      const calNum = parseFloat(String(rawCal || "").replace(/[^0-9.]/g, "")) || 0;
+      if (!seen.has(nm)) {
+        seen.add(nm);
+        arr.push({ name: nm, cal: calNum > 0 ? Math.round(calNum) : 0 });
+      }
+      return calNum;
+    };
+    for (const r of list) {
+      brstCalSum += pushItem(brst, seenB, r.brst, r.brst_cal);
+      luncCalSum += pushItem(lunc, seenL, r.lunc, r.lunc_cal);
+      dinrCalSum += pushItem(dinr, seenD, r.dinr, r.dinr_cal);
+      if (!sumCal && r.sum_cal) sumCal = cleanMealCal(r.sum_cal);
+    }
+    if (!sumCal) {
+      const tot = Math.round(brstCalSum + luncCalSum + dinrCalSum);
+      if (tot > 0) sumCal = `${tot}kcal`;
+    }
+    days[ds] = {
+      date: ds,
+      unit,
+      brst,
+      lunc,
+      dinr,
+      brstCal: brstCalSum > 0 ? `${Math.round(brstCalSum)}kcal` : "",
+      luncCal: luncCalSum > 0 ? `${Math.round(luncCalSum)}kcal` : "",
+      dinrCal: dinrCalSum > 0 ? `${Math.round(dinrCalSum)}kcal` : "",
+      sumCal,
+    };
+  }
+  return days;
+}
+
+async function fetchMndFromOpenApi(apiKey, meta, ym) {
+  const baseUrl = `https://openapi.mnd.go.kr/${encodeURIComponent(apiKey)}/json/${meta.service}`;
+  const headRes = await fetch(`${baseUrl}/1/1/`, { signal: AbortSignal.timeout(8000) });
+  if (!headRes.ok) throw new Error(`openapi_${headRes.status}`);
+  const headJson = await headRes.json();
+  const block = headJson && headJson[meta.service];
+  const total = Number(block && block.list_total_count) || 0;
+  if (!total) throw new Error("openapi_empty");
+  const start = Math.max(1, total - 1200);
+  const allRows = [];
+  for (let s = start; s <= total; s += 500) {
+    const e = Math.min(total, s + 499);
+    const r = await fetch(`${baseUrl}/${s}/${e}/`, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) continue;
+    const j = await r.json();
+    const rows = (j && j[meta.service] && j[meta.service].row) || [];
+    if (Array.isArray(rows)) allRows.push(...rows);
+  }
+  const days = groupMndRowsByDate(allRows, ym, meta.dsId.split("_").pop());
+  if (!Object.keys(days).length) throw new Error("openapi_no_ym_rows");
+  return days;
+}
+
+async function fetchMndFromSheet(meta, ym, unit) {
+  const allRows = [];
+  let total = 0;
+  for (let page = 1; page <= 5; page++) {
+    const body = new URLSearchParams({
+      onepagerow: "500",
+      ibpage: String(page),
+      infId: meta.infId,
+      dsId: meta.dsId,
+      filterCol: "dates",
+      txtFilter: ym,
+    });
+    const res = await fetch("https://opendata.mnd.go.kr/openinf/sheetexec.jsp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "User-Agent": "Mozilla/5.0 (compatible; powerHOME/1.0)",
+        Referer: `https://opendata.mnd.go.kr/openinf/sheetview2.jsp?infId=${meta.infId}`,
+      },
+      body: body.toString(),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) throw new Error(`opendata_${res.status}`);
+    const text = await res.text();
+    const parsed = parseIbSheetJson(text);
+    if (!parsed || !Array.isArray(parsed.DATA)) throw new Error("opendata_bad_payload");
+    total = Number(parsed.TOTAL) || parsed.DATA.length;
+    allRows.push(...parsed.DATA);
+    if (allRows.length >= total || parsed.DATA.length < 500) break;
+  }
+  return groupMndRowsByDate(allRows, ym, unit);
+}
+
+app.get("/api/mnd/meal", async (req, res) => {
+  const unit = String(req.query.unit || "7296").trim();
+  const ym = String(req.query.ym || "").trim();
+  const force = req.query.force === "1";
+  if (!/^\d{4,6}$/.test(unit) || !MND_INF_IDS[unit]) {
+    return res.status(400).json({ ok: false, error: "Unsupported unit" });
+  }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) {
+    return res.status(400).json({ ok: false, error: "Invalid ym format" });
+  }
+  const cacheKey = `${unit}:${ym}`;
+  const cached = mndMealCache.get(cacheKey);
+  if (!force && cached && Date.now() - cached.ts < MND_CACHE_TTL) {
+    return res.json(cached.payload);
+  }
+  const meta = MND_INF_IDS[unit];
+  const apiKey = (process.env.MND_API_KEY || "").trim();
+  let source = "";
+  let days = null;
+  let lastErr = null;
+  if (apiKey) {
+    try {
+      days = await fetchMndFromOpenApi(apiKey, meta, ym);
+      source = "openapi";
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!days) {
+    try {
+      days = await fetchMndFromSheet(meta, ym, unit);
+      source = "opendata";
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (!days) {
+    return res.status(502).json({
+      ok: false,
+      error: (lastErr && lastErr.message) || "Failed to fetch MND meal data",
+      needsKey: !apiKey,
+    });
+  }
+  const count = Object.keys(days).length;
+  const payload = { ok: true, unit, ym, source, count, days };
+  if (count > 0) {
+    mndMealCache.set(cacheKey, { ts: Date.now(), payload });
+  }
+  return res.json(payload);
 });
 
 app.get("*", (req, res) => {

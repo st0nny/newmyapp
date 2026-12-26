@@ -1,4 +1,4 @@
-const APP_CACHE = "powerhome-app-v92";
+const APP_CACHE = "powerhome-app-v103";
 const CDN_CACHE = "powerhome-cdn-v4";
 const IMG_CACHE = "powerhome-img-v4";
 const KEEP_CACHES = new Set([APP_CACHE, CDN_CACHE, IMG_CACHE]);
@@ -6,21 +6,20 @@ const KEEP_CACHES = new Set([APP_CACHE, CDN_CACHE, IMG_CACHE]);
 const PRECACHE_URLS = [
   "./",
   "index.html",
-  "config.js",
   "manifest.webmanifest",
   "icon-192.png",
   "icon-512.png",
   "fanfic-icon.svg",
-  "style.css?v=64",
-  "app-0-native.js?v=13",
-  "app-1-core.js?v=23",
-  "app-2-ui.js?v=48",
+  "style.css?v=75",
+  "app-0-native.js?v=14",
+  "app-1-core.js?v=25",
+  "app-2-ui.js?v=51",
   "app-3-watched.js?v=6",
   "app-4-bookmark.js?v=1",
   "app-5-todo.js?v=3",
   "app-6-calendar.js?v=6",
-  "app-7-military.js?v=2",
-  "app-8-fanfic.js?v=53",
+  "app-7-military.js?v=9",
+  "app-8-fanfic.js?v=54",
   "app-9-boot.js?v=3",
 ];
 
@@ -123,7 +122,7 @@ self.addEventListener("fetch", (e) => {
 
   // Never intercept API calls or Firebase dynamic Auth/Firestore endpoints
   if (u.origin === location.origin) {
-    if (u.pathname.indexOf("/api/") >= 0 || u.pathname.indexOf("/__/") >= 0) return;
+    if (u.pathname.indexOf("/api/") >= 0 || u.pathname.indexOf("/__/") >= 0 || /\/config\.js$/i.test(u.pathname)) return;
     const isNav = e.request.mode === "navigate";
     if (isNav) networkFirst(e, APP_CACHE);
     else swr(e, APP_CACHE, false);

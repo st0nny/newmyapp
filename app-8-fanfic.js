@@ -55,7 +55,7 @@ function ffNormSeriesSort(s){
  return FF_SERIES_SORTS.indexOf(s)>=0?s:"최신순";
 }
 var ffTab="백업",ffTagSub="CP",ffSort=ffNormSort((function(){try{return localStorage.getItem("ffSort")||"최신순";}catch(e){return "최신순";}})()),ffSeriesSort=ffNormSeriesSort((function(){try{return localStorage.getItem("ffSeriesSort")||localStorage.getItem("ffSort")||"최신순";}catch(e){return "최신순";}})()),ffPage=1,ffSearchPage=1,FF_PAGE_SIZE=30;
-var ffBackup={sub:"전체"};
+var ffBackup={sub:"전체",allMode:"work"};
 var ffCpGroup="전체";
 var ffFilter={open:false,ratings:{},cps:[],top:[],bottom:[],work:[],modes:{cps:"",top:"",bottom:"",work:""},adult:"전체"};
 var ffSearchCfg={mode:"work",sort:"최신순",seriesSort:"최신순",open:false,series:"전체",adult:"전체",status:"전체",cps:[],top:[],bottom:[],work:[],modes:{cps:"",top:"",bottom:"",work:""}};
@@ -5243,7 +5243,7 @@ function ffBulkSheet(m){
  return sForm;
 }
 function ffSyncBulkBar(){
- var active=!!(user&&page==="fanfic"&&ffSelMode&&((ffTab==="검색"&&ffSearchCfg.mode!=="series")||(ffTab==="백업"&&ffBackup.sub!=="시리즈")));
+ var active=!!(user&&page==="fanfic"&&ffSelMode&&((ffTab==="검색"&&ffSearchCfg.mode!=="series")||(ffTab==="백업"&&ffBackup.sub!=="시리즈"&&!(ffBackup.sub==="전체"&&ffBackup.allMode==="series"))));
  document.body.classList.toggle("ff-sel-mode",active);
  document.querySelectorAll(".ff-card[data-ff-id]").forEach(function(el){
   var id=el.getAttribute("data-ff-id");
@@ -7380,12 +7380,14 @@ function fanficView(v){
  var rKeys=Object.keys(ffFilter.ratings).filter(function(k){return ffFilter.ratings[k];});
  var hasFilter=!!(rKeys.length||ffHasTagFilter(ffFilter)||ffFilter.adult!=="전체");
 
+ var isAllTab=ffBackup.sub==="전체";
  var isSeriesTab=ffBackup.sub==="시리즈";
+ var isAllSeries=isAllTab&&ffBackup.allMode==="series";
  var filtered=ffIndexItems.filter(function(x){
   if(!ffMatchTags(ffFilter,x))return false;
   if(ffBackup.sub==="단편"&&x.s)return false;
   if(isSeriesTab&&!x.s)return false;
-  if(!isSeriesTab){
+  if(!isSeriesTab&&!isAllSeries){
    if(ffFilter.adult==="일반"&&x.n)return false;
    if(ffFilter.adult==="성인물"&&!x.n)return false;
   }
@@ -7404,6 +7406,43 @@ function fanficView(v){
   else if(ffFilter.adult==="성인물")sOrder=sOrder.filter(function(g){return g.isAdult;});
   displayList=ffSortSeriesGroups(sOrder,curSort,ffRandSeeds.series);
   ffVisibleIds=[];
+ }else if(isAllSeries){
+  var singles=filtered.filter(function(x){
+   if(x.s)return false;
+   if(ffFilter.adult==="일반"&&x.n)return false;
+   if(ffFilter.adult==="성인물"&&!x.n)return false;
+   return true;
+  });
+  var groups=ffBuildSeriesGroups(filtered.filter(function(x){return !!x.s;}));
+  if(ffFilter.adult==="일반")groups=groups.filter(function(g){return !g.isAdult;});
+  else if(ffFilter.adult==="성인물")groups=groups.filter(function(g){return g.isAdult;});
+  var mixed=singles.map(function(x){
+   return {kind:"work",it:x,key:"w:"+x.i,d:String(x.d||""),r:Number(x.r)||0,c:Number(x.c)||0,t:String(x.t||"")};
+  }).concat(groups.map(function(g){
+   return {kind:"series",grp:g,key:"s:"+g.name,d:String(g.latestDate||""),r:g.ratingCnt?(g.ratingSum/g.ratingCnt):0,c:Number(g.chars)||0,t:String(g.name||"")};
+  }));
+  if(curSort==="무작위순"){
+   mixed.sort(function(a,b){
+    var dh=ffRandHash(a.key,ffRandSeeds.backup)-ffRandHash(b.key,ffRandSeeds.backup);
+    if(dh!==0)return dh;
+    return a.key.localeCompare(b.key);
+   });
+  }else{
+   mixed.sort(function(a,b){
+    if(curSort==="별점 높은순"){if(b.r!==a.r)return b.r-a.r;}
+    else if(curSort==="별점 낮은순"){if(a.r!==b.r)return a.r-b.r;}
+    else if(curSort==="글자수 많은순"){if(b.c!==a.c)return b.c-a.c;}
+    else if(curSort==="글자수 적은순"){if(a.c!==b.c)return a.c-b.c;}
+    else if(curSort==="제목순"){var dt=a.t.localeCompare(b.t,"ko",{numeric:true});if(dt!==0)return dt;}
+    else if(curSort==="제목 역순"){var dt0=b.t.localeCompare(a.t,"ko",{numeric:true});if(dt0!==0)return dt0;}
+    else if(curSort==="오래된순"){var dd0=(a.d||"9999-99-99").localeCompare(b.d||"9999-99-99");if(dd0!==0)return dd0;return a.key.localeCompare(b.key);}
+    var dd=b.d.localeCompare(a.d);
+    if(dd!==0)return dd;
+    return a.key.localeCompare(b.key);
+   });
+  }
+  displayList=mixed;
+  ffVisibleIds=[];
  }else{
   displayList=ffSortList(filtered,curSort,ffRandSeeds.backup);
   ffVisibleIds=displayList.map(function(x){return x.i;});
@@ -7416,6 +7455,15 @@ function fanficView(v){
  if(ffPage<1)ffPage=1;
  var startIdx=(ffPage-1)*FF_PAGE_SIZE;
  var pageItems=displayList.slice(startIdx,startIdx+FF_PAGE_SIZE);
+
+ var allModeSw=isAllTab?$("div",{class:"ff-mode-sw",role:"group","aria-label":"전체 목록 보기"},
+  $("button",{type:"button",class:"ff-mode-btn"+(!isAllSeries?" on":""),title:"개별 보기","aria-label":"개별 보기","aria-pressed":!isAllSeries?"true":"false",innerHTML:ffPageIconSvg(13),on:{click:function(){
+   if(ffBackup.allMode!=="work"){ffBackup.allMode="work";ffPage=1;drawList(false,false);}
+  }}}),
+  $("button",{type:"button",class:"ff-mode-btn"+(isAllSeries?" on":""),title:"시리즈 보기","aria-label":"시리즈 보기","aria-pressed":isAllSeries?"true":"false",innerHTML:ffListIconSvg(13),on:{click:function(){
+   if(ffBackup.allMode!=="series"){ffBackup.allMode="series";if(typeof ffClearSel==="function")ffClearSel();ffPage=1;drawList(false,false);}
+  }}})
+ ):null;
 
  var sortSel=opts($("select",{style:"flex:none;width:auto;border:0;background:none;font-weight:600",onchange:function(){
   if(isSeriesTab){
@@ -7434,7 +7482,8 @@ function fanficView(v){
   ffPage=1;drawList(true,false);
  }}}):null;
  var fBtn=$("button",{type:"button",class:"gear-btn sm"+(ffFilter.open||hasFilter?" on":""),title:"필터",innerHTML:filterIconSvg(14),on:{click:function(){ffFilter.open=!ffFilter.open;drawPanel();drawList(true,false);}}});
- head.appendChild($("div",{class:"cnt"},$("span",{textContent:isSeriesTab?(total+"개 시리즈"):(total+"편")}),$("div",{style:"display:flex;align-items:center;gap:6px"},rBtn,fBtn,sortSel)));
+ var cntTxt=isSeriesTab?(total+"개 시리즈"):(isAllSeries?(total+"개"):(total+"편"));
+ head.appendChild($("div",{class:"cnt"},$("span",{textContent:cntTxt}),$("div",{style:"display:flex;align-items:center;gap:6px"},allModeSw,rBtn,fBtn,sortSel)));
 
  if(!total){
   body.appendChild($("div",{class:"empty",textContent:hasFilter?"필터에 맞는 작품이 없어요":(isSeriesTab?"등록된 시리즈가 없어요":"등록된 작품이 없어요")}));
@@ -7443,10 +7492,14 @@ function fanficView(v){
   return;
  }
 
+ var passCp=(ffFilter.cps.length===1&&!(ffFilter.modes&&ffFilter.modes.cps))?ffFilter.cps[0]:"전체";
  if(isSeriesTab){
-  var passCp=(ffFilter.cps.length===1&&!(ffFilter.modes&&ffFilter.modes.cps))?ffFilter.cps[0]:"전체";
   pageItems.forEach(function(grp){
    body.appendChild(ffSeriesCardEl(grp,{cp:passCp}));
+  });
+ }else if(isAllSeries){
+  pageItems.forEach(function(ent){
+   body.appendChild(ent.kind==="series"?ffSeriesCardEl(ent.grp,{cp:passCp}):ffWorkCardEl(ent.it));
   });
  }else{
   pageItems.forEach(function(it){

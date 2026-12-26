@@ -806,7 +806,7 @@
    page="home";q="";stack=[{t:"wx",tab:payload==="week"?"week":"detail"}];
    render();
   }else if(action==="military"){
-   page="military";milTab=payload==="sched"?"일과":"홈";q="";stack=[];
+   page="military";if(payload==="sched"){milTab="생활";if(typeof milLifeTab!=="undefined")milLifeTab="일과";}else milTab="홈";q="";stack=[];
    if(typeof getPinnedSched==="function"){var ps=getPinnedSched();if(ps)milSelSched=ps.id;}
    render();
   }else if(action==="dday"){
