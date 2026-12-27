@@ -23,6 +23,7 @@ function resetCalState(target){
  if(!target||target==="todo"){cur.todo={y:y,m:m};sel.todo=t;}
  if(!target||target==="days"){cur.days={y:y,m:m};sel.days=t;cur.dlog={y:y,m:m};}
  if(!target||target==="military"){if(typeof resetMilMealState==="function")resetMilMealState();}
+ if(!target||target==="fanfic"){if(typeof ffResetSession==="function")ffResetSession();}
 }
 var ms={view:"캘린더",tab:"평가한",grp:"전체",sort:"최근에 담은 순"};
 var bmTimer=null,cfgOpen=false,cfgTab="common",cfgLastPage="";
@@ -1139,9 +1140,14 @@ function swipe(dir,inCal){
   }else tabMove(D3,function(){return ddTab;},setDd,dir);
  }else if(page==="fanfic"){
   var F3=["백업","태그","검색"];
-  var setFf=function(c){ffTab=c;q="";if(typeof ffClearSel==="function")ffClearSel();};
+  var setFf=function(c){
+   if(ffTab==="검색"&&typeof ffSearchQuery!=="undefined")ffSearchQuery=q;
+   ffTab=c;
+   q=(c==="검색"&&typeof ffSearchQuery!=="undefined")?ffSearchQuery:"";
+   if(typeof ffClearSel==="function")ffClearSel();
+  };
   if(ffTab==="백업"){
-   if(!tabMove(["전체","단편","시리즈"],function(){return ffBackup.sub;},function(c){ffBackup.sub=c;ffPage=1;if(c==="시리즈"&&typeof ffClearSel==="function")ffClearSel();},dir))tabMove(F3,function(){return ffTab;},setFf,dir);
+   if(!tabMove(["전체","단편","시리즈"],function(){return ffBackup.sub;},function(c){if(typeof ffSubPages!=="undefined")ffSubPages[ffBackup.sub]=ffPage;ffBackup.sub=c;if(typeof ffSubPages!=="undefined")ffPage=ffSubPages[c]||1;if(typeof ffClearSel==="function")ffClearSel();},dir))tabMove(F3,function(){return ffTab;},setFf,dir);
   }else if(ffTab==="태그"){
    if(!tabMove(["CP","인물 태그","작품 태그"],function(){return ffTagSub;},function(c){ffTagSub=c;},dir))tabMove(F3,function(){return ffTab;},setFf,dir);
   }else tabMove(F3,function(){return ffTab;},setFf,dir);
@@ -2003,7 +2009,7 @@ function renderBottomBar(){
   :page==="days"
   ?{list:["캘린더","디데이","기록"],get:function(){return ddTab;},set:function(c){ddTab=c;q="";},fab:true}
   :page==="fanfic"
-  ?{list:["백업","태그","검색"],get:function(){return ffTab;},set:function(c){ffTab=c;q="";ffPage=1;if(typeof ffSearchPage!=="undefined")ffSearchPage=1;if(typeof ffClearSel==="function")ffClearSel();},fab:true}
+  ?{list:["백업","태그","검색"],get:function(){return ffTab;},set:function(c){if(ffTab==="검색"&&typeof ffSearchQuery!=="undefined")ffSearchQuery=q;ffTab=c;q=(c==="검색"&&typeof ffSearchQuery!=="undefined")?ffSearchQuery:"";if(typeof ffClearSel==="function")ffClearSel();},fab:true}
   :{list:["할 일","보관함","검색"],get:function(){return tv;},set:function(c){tv=c;q="";},fab:true};
  var curTab=bConf.get();
  if(bbarRenderedPage!==page){

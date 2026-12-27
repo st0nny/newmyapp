@@ -55,11 +55,13 @@ function ffNormSeriesSort(s){
  return FF_SERIES_SORTS.indexOf(s)>=0?s:"최신순";
 }
 var ffTab="백업",ffTagSub="CP",ffSort=ffNormSort((function(){try{return localStorage.getItem("ffSort")||"최신순";}catch(e){return "최신순";}})()),ffSeriesSort=ffNormSeriesSort((function(){try{return localStorage.getItem("ffSeriesSort")||localStorage.getItem("ffSort")||"최신순";}catch(e){return "최신순";}})()),ffPage=1,ffSearchPage=1,FF_PAGE_SIZE=30;
+var ffSubPages={"전체":1,"단편":1,"시리즈":1},ffSearchQuery="";
 var ffBackup={sub:"전체",allMode:"work"};
 var ffCpGroup="전체";
 var ffFilter={open:false,ratings:{},cps:[],top:[],bottom:[],work:[],modes:{cps:"",top:"",bottom:"",work:""},adult:"전체"};
 var ffSearchCfg={mode:"work",sort:"최신순",seriesSort:"최신순",open:false,series:"전체",adult:"전체",status:"전체",cps:[],top:[],bottom:[],work:[],modes:{cps:"",top:"",bottom:"",work:""}};
 var ffSelMode=false,ffSelMap={},ffVisibleIds=[];
+var ffSerSelMode=false,ffSerSelMap={},ffVisibleSeries=[];
 var ffIndexItems=[],ffIndexLoadedUid=null,ffIndexLoading=false,ffIndexError="";
 var _ffIndexRev=0,_ffIndexShards=[],_ffHydratedUid=null,_ffHydratedV2Uid=null,_ffIndexLoadPromise=null,_ffIndexNeedRemoteSyncUid=null;
 var _ffIdxMapRef=null,_ffIdxMapLen=-1,_ffIdxById={};
@@ -89,19 +91,31 @@ var ffReaderCfg=(function(){
  return def;
 })();
 function ffSaveReaderCfg(){try{localStorage.setItem("fanfic_reader_cfg",JSON.stringify(ffReaderCfg));}catch(e){}}
+function ffResetSession(){
+ ffPage=1;ffSearchPage=1;
+ ffSubPages={"전체":1,"단편":1,"시리즈":1};
+ ffSearchQuery="";
+ ffSelMode=false;ffSelMap={};
+ ffSerSelMode=false;ffSerSelMap={};
+ if(typeof ffSyncBulkBar==="function")ffSyncBulkBar();
+}
 function ffResetCache(){
  ffIndexItems=[];ffIndexLoadedUid=null;ffIndexLoading=false;ffIndexError="";
  _ffIndexRev=0;_ffIndexShards=[];_ffHydratedUid=null;_ffHydratedV2Uid=null;_ffIndexLoadPromise=null;_ffIndexNeedRemoteSyncUid=null;
  _ffIdxMapRef=null;_ffIdxMapLen=-1;_ffIdxById={};
  ffDocCache={};ffBodyCache={};ffPage=1;ffSearchPage=1;
+ ffSubPages={"전체":1,"단편":1,"시리즈":1};ffSearchQuery="";
  ffSelMode=false;ffSelMap={};ffVisibleIds=[];
+ ffSerSelMode=false;ffSerSelMap={};ffVisibleSeries=[];
  if(typeof ffSyncBulkBar==="function")ffSyncBulkBar();
 }
 function ffPrepareUid(uid){
  if(uid&&(_ffHydratedUid===uid||_ffHydratedV2Uid===uid)){
   ffIndexLoadedUid=null;ffIndexLoading=false;_ffIndexLoadPromise=null;_ffIndexNeedRemoteSyncUid=null;ffIndexError="";
   ffPage=1;ffSearchPage=1;
+  ffSubPages={"전체":1,"단편":1,"시리즈":1};ffSearchQuery="";
   ffSelMode=false;ffSelMap={};ffVisibleIds=[];
+  ffSerSelMode=false;ffSerSelMap={};ffVisibleSeries=[];
   if(typeof ffSyncBulkBar==="function")ffSyncBulkBar();
   return;
  }
@@ -4834,19 +4848,58 @@ function ffSplitHtmlIntoEpisodes(rawHtml,baseTitle,opts){
 
 /* 다중 선택 & 일괄 관리 */
 function ffSelIds(){return Object.keys(ffSelMap).filter(function(k){return !!ffSelMap[k];});}
+function ffSelSeriesNames(){return Object.keys(ffSerSelMap).filter(function(k){return !!ffSerSelMap[k];});}
+function ffSeriesBulkEpIds(names){
+ var set={};(names||[]).forEach(function(n){set[n]=1;});
+ return ffIndexItems.filter(function(x){return x&&x.s&&set[ffSeriesNameOf(x)];}).map(function(x){return x.i;});
+}
+function ffIsMixedView(){
+ return (ffTab==="백업"&&ffBackup.sub==="전체"&&ffBackup.allMode==="series")||(ffTab==="검색"&&ffSearchCfg.mode==="series");
+}
+function ffCombinedSelEpIds(){
+ var wIds=ffSelIds();
+ var sNames=ffSelSeriesNames();
+ var sEpIds=sNames.length?ffSeriesBulkEpIds(sNames):[];
+ var seen={},out=[];
+ wIds.concat(sEpIds).forEach(function(id){if(!seen[id]){seen[id]=1;out.push(id);}});
+ return out;
+}
 function ffClearSel(){
- if(!ffSelMode&&!ffSelIds().length)return;
+ if(!ffSelMode&&!ffSelIds().length&&!ffSerSelMode&&!ffSelSeriesNames().length)return;
  ffSelMode=false;ffSelMap={};
+ ffSerSelMode=false;ffSerSelMap={};
  ffSyncBulkBar();
 }
 function ffEnterSel(id){
- ffSelMode=true;
+ if(ffIsMixedView()){
+  ffSelMode=true;
+  ffSerSelMode=true;
+ }else{
+  ffSerSelMode=false;ffSerSelMap={};
+  ffSelMode=true;
+ }
  ffSelMap[id]=true;
  ffSyncBulkBar();
 }
 function ffToggleSelItem(id){
  if(ffSelMap[id])delete ffSelMap[id];
  else ffSelMap[id]=true;
+ ffSyncBulkBar();
+}
+function ffEnterSerSel(name){
+ if(ffIsMixedView()){
+  ffSerSelMode=true;
+  ffSelMode=true;
+ }else{
+  ffSelMode=false;ffSelMap={};
+  ffSerSelMode=true;
+ }
+ ffSerSelMap[name]=true;
+ ffSyncBulkBar();
+}
+function ffToggleSelSeries(name){
+ if(ffSerSelMap[name])delete ffSerSelMap[name];
+ else ffSerSelMap[name]=true;
  ffSyncBulkBar();
 }
 function ffSelectAllVisible(){
@@ -4856,6 +4909,29 @@ function ffSelectAllVisible(){
   ffVisibleIds.forEach(function(id){delete ffSelMap[id];});
  }else{
   ffVisibleIds.forEach(function(id){ffSelMap[id]=true;});
+ }
+ ffSyncBulkBar();
+}
+function ffSelectAllVisibleSeries(){
+ if(!ffVisibleSeries.length)return;
+ var allOn=ffVisibleSeries.every(function(sn){return !!ffSerSelMap[sn];});
+ if(allOn){
+  ffVisibleSeries.forEach(function(sn){delete ffSerSelMap[sn];});
+ }else{
+  ffVisibleSeries.forEach(function(sn){ffSerSelMap[sn]=true;});
+ }
+ ffSyncBulkBar();
+}
+function ffSelectAllVisibleMixed(){
+ if(!ffVisibleIds.length&&!ffVisibleSeries.length)return;
+ var allWorkOn=!ffVisibleIds.length||ffVisibleIds.every(function(id){return !!ffSelMap[id];});
+ var allSerOn=!ffVisibleSeries.length||ffVisibleSeries.every(function(sn){return !!ffSerSelMap[sn];});
+ if(allWorkOn&&allSerOn){
+  ffVisibleIds.forEach(function(id){delete ffSelMap[id];});
+  ffVisibleSeries.forEach(function(sn){delete ffSerSelMap[sn];});
+ }else{
+  ffVisibleIds.forEach(function(id){ffSelMap[id]=true;});
+  ffVisibleSeries.forEach(function(sn){ffSerSelMap[sn]=true;});
  }
  ffSyncBulkBar();
 }
@@ -5266,14 +5342,24 @@ function ffBulkSheet(m){
  return sForm;
 }
 function ffSyncBulkBar(){
- var active=!!(user&&page==="fanfic"&&ffSelMode&&((ffTab==="검색"&&ffSearchCfg.mode!=="series")||(ffTab==="백업"&&ffBackup.sub!=="시리즈"&&!(ffBackup.sub==="전체"&&ffBackup.allMode==="series"))));
- document.body.classList.toggle("ff-sel-mode",active);
+ var inMixed=ffIsMixedView();
+ var inSerView=(ffTab==="검색"&&ffSearchCfg.mode==="series")||(ffTab==="백업"&&ffBackup.sub==="시리즈")||inMixed;
+ var inWorkView=(ffTab==="검색"&&ffSearchCfg.mode!=="series")||(ffTab==="백업"&&ffBackup.sub!=="시리즈");
+ var activeMixed=!!(user&&page==="fanfic"&&inMixed&&(ffSelMode||ffSerSelMode));
+ var activeWork=activeMixed||!!(user&&page==="fanfic"&&ffSelMode&&inWorkView);
+ var activeSer=activeMixed||!!(user&&page==="fanfic"&&ffSerSelMode&&inSerView);
+ document.body.classList.toggle("ff-sel-mode",activeWork);
+ document.body.classList.toggle("ff-ser-sel-mode",activeSer);
  document.querySelectorAll(".ff-card[data-ff-id]").forEach(function(el){
   var id=el.getAttribute("data-ff-id");
-  el.classList.toggle("sel",!!(active&&ffSelMap[id]));
+  el.classList.toggle("sel",!!(activeWork&&ffSelMap[id]));
+ });
+ document.querySelectorAll(".ff-card[data-ff-series]").forEach(function(el){
+  var sn=el.getAttribute("data-ff-series");
+  el.classList.toggle("sel",!!(activeSer&&ffSerSelMap[sn]));
  });
  var bar=document.getElementById("ff-bulk-bar");
- if(!active){
+ if(!activeWork&&!activeSer){
   if(bar)bar.remove();
   return;
  }
@@ -5281,10 +5367,61 @@ function ffSyncBulkBar(){
   bar=$("div",{id:"ff-bulk-bar",class:"ff-bulk-bar"});
   document.body.appendChild(bar);
  }
+ bar.textContent="";
+ if(activeMixed){
+  var mSerNames=ffSelSeriesNames();
+  var mWorkIds=ffSelIds();
+  var mSerCnt=mSerNames.length;
+  var mWorkCnt=mWorkIds.length;
+  var mEpIds=ffCombinedSelEpIds();
+  var mAllWorkOn=!ffVisibleIds.length||ffVisibleIds.every(function(id){return !!ffSelMap[id];});
+  var mAllSerOn=!ffVisibleSeries.length||ffVisibleSeries.every(function(sn){return !!ffSerSelMap[sn];});
+  var mAllOn=(ffVisibleIds.length>0||ffVisibleSeries.length>0)&&mAllWorkOn&&mAllSerOn;
+  var mCntTxt="";
+  if(mSerCnt&&mWorkCnt)mCntTxt=mSerCnt+"개 시리즈 + "+mWorkCnt+"편 · 총 "+mEpIds.length+"편";
+  else if(mSerCnt)mCntTxt=mSerCnt+"개 시리즈 선택"+(mEpIds.length?" · "+mEpIds.length+"편":"");
+  else mCntTxt=mWorkCnt+"편 선택";
+  var mDelMsg=(mSerCnt&&mWorkCnt)?("선택한 "+mSerCnt+"개 시리즈와 "+mWorkCnt+"편, 총 "+mEpIds.length+"편을 삭제할까요?"):(mSerCnt?("선택한 "+mSerCnt+"개 시리즈, 총 "+mEpIds.length+"편을 삭제할까요?"):("선택한 "+mWorkCnt+"편을 삭제할까요?"));
+  bar.appendChild($("div",{class:"ff-bulk-top"},
+   $("span",{class:"ff-bulk-cnt",textContent:mCntTxt}),
+   $("div",{class:"ff-bulk-top-btns"},
+    (ffVisibleIds.length||ffVisibleSeries.length)?$("button",{type:"button",class:"ff-bulk-link",textContent:mAllOn?"전체 해제":"전체 선택",on:{click:ffSelectAllVisibleMixed}}):null,
+    $("button",{type:"button",class:"ff-bulk-link sub",textContent:"닫기",on:{click:ffClearSel}})
+   )
+  ));
+  bar.appendChild($("div",{class:"ff-bulk-acts"},
+   $("button",{type:"button",class:"ff-bulk-btn",textContent:"시리즈로",disabled:!mEpIds.length,on:{click:function(){push({t:"ffbulk",mode:"series",ids:mEpIds});}}}),
+   $("button",{type:"button",class:"ff-bulk-btn",textContent:"CP 수정",disabled:!mEpIds.length,on:{click:function(){push({t:"ffbulk",mode:"cp",ids:mEpIds});}}}),
+   $("button",{type:"button",class:"ff-bulk-btn",textContent:"태그 추가",disabled:!mEpIds.length,on:{click:function(){push({t:"ffbulk",mode:"tags",ids:mEpIds});}}}),
+   $("button",{type:"button",class:"ff-bulk-btn",textContent:"성인 관리",disabled:!mEpIds.length,on:{click:function(){push({t:"ffbulk",mode:"adult",ids:mEpIds});}}}),
+   $("button",{type:"button",class:"ff-bulk-btn dg",textContent:"삭제",disabled:!mEpIds.length,on:{click:function(){askConfirm(mDelMsg,function(){ffBulkDelete(mEpIds);});}}})
+  ));
+  return;
+ }
+ if(activeSer){
+  var serNames=ffSelSeriesNames();
+  var sCnt=serNames.length;
+  var epIds=sCnt?ffSeriesBulkEpIds(serNames):[];
+  var allSerOn=ffVisibleSeries.length>0&&ffVisibleSeries.every(function(sn){return !!ffSerSelMap[sn];});
+  bar.appendChild($("div",{class:"ff-bulk-top"},
+   $("span",{class:"ff-bulk-cnt",textContent:sCnt+"개 시리즈 선택"+(epIds.length?" · "+epIds.length+"편":"")}),
+   $("div",{class:"ff-bulk-top-btns"},
+    ffVisibleSeries.length?$("button",{type:"button",class:"ff-bulk-link",textContent:allSerOn?"전체 해제":"전체 선택",on:{click:ffSelectAllVisibleSeries}}):null,
+    $("button",{type:"button",class:"ff-bulk-link sub",textContent:"닫기",on:{click:ffClearSel}})
+   )
+  ));
+  bar.appendChild($("div",{class:"ff-bulk-acts"},
+   $("button",{type:"button",class:"ff-bulk-btn",textContent:"시리즈로",disabled:!epIds.length,on:{click:function(){push({t:"ffbulk",mode:"series",ids:epIds});}}}),
+   $("button",{type:"button",class:"ff-bulk-btn",textContent:"CP 수정",disabled:!epIds.length,on:{click:function(){push({t:"ffbulk",mode:"cp",ids:epIds});}}}),
+   $("button",{type:"button",class:"ff-bulk-btn",textContent:"태그 추가",disabled:!epIds.length,on:{click:function(){push({t:"ffbulk",mode:"tags",ids:epIds});}}}),
+   $("button",{type:"button",class:"ff-bulk-btn",textContent:"성인 관리",disabled:!epIds.length,on:{click:function(){push({t:"ffbulk",mode:"adult",ids:epIds});}}}),
+   $("button",{type:"button",class:"ff-bulk-btn dg",textContent:"삭제",disabled:!epIds.length,on:{click:function(){askConfirm("선택한 "+sCnt+"개 시리즈, 총 "+epIds.length+"편을 삭제할까요?",function(){ffBulkDelete(epIds);});}}})
+  ));
+  return;
+ }
  var selIds=ffSelIds();
  var cnt=selIds.length;
  var allVisibleOn=ffVisibleIds.length>0&&ffVisibleIds.every(function(id){return !!ffSelMap[id];});
- bar.textContent="";
  bar.appendChild($("div",{class:"ff-bulk-top"},
   $("span",{class:"ff-bulk-cnt",textContent:cnt+"편 선택"}),
   $("div",{class:"ff-bulk-top-btns"},
@@ -5302,14 +5439,21 @@ function ffSyncBulkBar(){
 }
 function ffPagerEl(curPage,totalPages,onPage){
  if(totalPages<=1)return null;
+ var win=5;
+ var pStart=Math.max(1,curPage-2),pEnd=Math.min(totalPages,pStart+win-1);
+ if(pEnd-pStart<win-1)pStart=Math.max(1,pEnd-win+1);
  var pager=$("div",{class:"ff-pager"});
- pager.appendChild($("button",{type:"button",class:"ff-pg-btn",textContent:"이전",disabled:curPage<=1,on:{click:function(){onPage(curPage-1);}}}));
- var pStart=Math.max(1,curPage-2),pEnd=Math.min(totalPages,pStart+4);
- if(pEnd-pStart<4)pStart=Math.max(1,pEnd-4);
+ if(curPage>1){
+  pager.appendChild($("button",{type:"button",class:"ff-pg-btn nav","aria-label":"맨 앞",title:"맨 앞",textContent:"«",on:{click:function(){onPage(1);}}}));
+  pager.appendChild($("button",{type:"button",class:"ff-pg-btn nav","aria-label":"이전 묶음",title:"이전 묶음",textContent:"‹",on:{click:function(){onPage(Math.max(1,pStart-1));}}}));
+ }
  for(var pNum=pStart;pNum<=pEnd;pNum++)(function(pn){
   pager.appendChild($("button",{type:"button",class:"ff-pg-btn"+(pn===curPage?" on":""),textContent:String(pn),on:{click:function(){onPage(pn);}}}));
  })(pNum);
- pager.appendChild($("button",{type:"button",class:"ff-pg-btn",textContent:"다음",disabled:curPage>=totalPages,on:{click:function(){onPage(curPage+1);}}}));
+ if(curPage<totalPages){
+  pager.appendChild($("button",{type:"button",class:"ff-pg-btn nav","aria-label":"다음 묶음",title:"다음 묶음",textContent:"›",on:{click:function(){onPage(Math.min(totalPages,pEnd+1));}}}));
+  pager.appendChild($("button",{type:"button",class:"ff-pg-btn nav","aria-label":"맨 뒤",title:"맨 뒤",textContent:"»",on:{click:function(){onPage(totalPages);}}}));
+ }
  return pager;
 }
 function ffWorkCardEl(it,opts){
@@ -5463,11 +5607,42 @@ function ffSortSeriesGroups(groups,sortKey,randSeed){
 }
 function ffSeriesCardEl(grp,opts0){
  opts0=opts0||{};
+ var noSelect=!!opts0.noSelect;
+ var timer=0,sx=0,sy=0;
+ var clearT=function(){if(timer){clearTimeout(timer);timer=0;}};
  var cpPills=ffCpPills(grp.cps||[]);
  var posterUrl=(grp.rec&&grp.rec.poster)||"";
  var passCp=opts0.cp||"전체";
- var openSeries=function(){push({t:"ffseries",name:grp.name,cp:passCp});};
- var card=$("div",{class:"ff-card has-read",on:{click:openSeries}},
+ var openSeries=function(){
+  if(Date.now()<_blockClickUntil)return;
+  if(!noSelect&&ffSerSelMode){ffToggleSelSeries(grp.name);return;}
+  push({t:"ffseries",name:grp.name,cp:passCp});
+ };
+ var card=$("div",{class:"ff-card has-read"+(!noSelect&&ffSerSelMode&&ffSerSelMap[grp.name]?" sel":""),"data-ff-series":noSelect?null:grp.name,
+  on:{
+   pointerdown:function(e){
+    if(noSelect)return;
+    if(e.button&&e.button!==0)return;
+    if(ffSerSelMode)return;
+    clearT();
+    sx=e.clientX;sy=e.clientY;
+    timer=setTimeout(function(){
+     timer=0;
+     _blockClickUntil=Date.now()+450;
+     ffEnterSerSel(grp.name);
+     try{if(navigator.vibrate)navigator.vibrate(15);}catch(z){}
+    },460);
+   },
+   pointermove:function(e){
+    if(!timer)return;
+    if(Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10)clearT();
+   },
+   pointerup:clearT,
+   pointercancel:clearT,
+   contextmenu:function(e){if(!noSelect)e.preventDefault();},
+   click:openSeries
+  }},
+  noSelect?null:$("span",{class:"ff-sel-chk",textContent:"✓"}),
   $("div",{class:"ff-card-main"},
    cpPills.length?$("div",{class:"ff-card-cps"},...cpPills):null,
    $("div",{class:"ff-card-head"},
@@ -5501,8 +5676,9 @@ function ffSearchView(v){
   box.textContent="";
   var mode=ffSearchCfg.mode==="series"?"series":"work";
   var isSerMode=mode==="series";
-  var curSort=isSerMode?ffNormSeriesSort(ffSearchCfg.seriesSort):ffNormSort(ffSearchCfg.sort);
-  var sig=JSON.stringify([mode,q,curSort,curSort==="무작위순"?ffRandSeeds.search:0,isSerMode?(ffSearchCfg.status||"전체"):ffSearchCfg.series,ffSearchCfg.adult,ffSearchCfg.cps,ffSearchCfg.top,ffSearchCfg.bottom,ffSearchCfg.work,ffSearchCfg.modes]);
+  var curSort=ffNormSort(ffSearchCfg.sort);
+  var serStatusFlt=(isSerMode&&ffSearchCfg.series!=="단편"&&ffNormSeriesStatus(ffSearchCfg.status)===(ffSearchCfg.status||""))?(ffSearchCfg.status||"전체"):"전체";
+  var sig=JSON.stringify([mode,q,curSort,curSort==="무작위순"?ffRandSeeds.search:0,ffSearchCfg.series,isSerMode?serStatusFlt:"전체",ffSearchCfg.adult,ffSearchCfg.cps,ffSearchCfg.top,ffSearchCfg.bottom,ffSearchCfg.work,ffSearchCfg.modes]);
   if(lastSig!==null&&sig!==lastSig)ffSearchPage=1;
   lastSig=sig;
 
@@ -5515,36 +5691,80 @@ function ffSearchView(v){
   var qq=normSearch(q);
   var hasQ=!!(qq||rawQ);
   var hasTagFlt=ffHasTagFilter(ffSearchCfg);
-  var serStatusFlt=ffNormSeriesStatus(ffSearchCfg.status)===(ffSearchCfg.status||"")?(ffSearchCfg.status||"전체"):"전체";
-  var hasFilter=isSerMode?(serStatusFlt!=="전체"||ffSearchCfg.adult!=="전체"||hasTagFlt):(ffSearchCfg.series!=="전체"||ffSearchCfg.adult!=="전체"||hasTagFlt);
+  var hasFilter=ffSearchCfg.series!=="전체"||ffSearchCfg.adult!=="전체"||hasTagFlt||(isSerMode&&serStatusFlt!=="전체");
 
   var list=[];
   if(isSerMode){
    if(hasQ||hasFilter){
-    var serGroups=ffBuildSeriesGroups(ffIndexItems.filter(function(x){return !!x.s;}));
-    list=serGroups.filter(function(g){
-     if(ffSearchCfg.adult==="일반"&&g.isAdult)return false;
-     if(ffSearchCfg.adult==="성인물"&&!g.isAdult)return false;
-     if(serStatusFlt!=="전체"&&g.status!==serStatusFlt)return false;
-     if(hasTagFlt&&!g.items.some(function(ep){return ffMatchTags(ffSearchCfg,ep);}))return false;
-     if(hasQ){
-      var mObj=g.meta||{};
-      var serTags=[].concat(mObj.topTags||[],mObj.bottomTags||[],mObj.workTags||[]).join(" ");
-      var epStr=g.items.map(function(ep){
-       return (ep.t||"")+" "+(ep.sub||"")+" "+ffEffCpStr(ep)+" "+ffItemTags(ep).join(" ");
-      }).join(" ");
-      var rawSrc=g.name+" "+(g.subtitle||"")+" "+(g.status||"")+" "+(mObj.cp||"")+" "+serTags+" "+epStr;
-      if(qq){
-       if(normSearch(rawSrc).indexOf(qq)<0)return false;
-      }else{
-       if(rawSrc.toLowerCase().indexOf(rawQ)<0)return false;
+    var mixed=[];
+    if(ffSearchCfg.series!=="시리즈"&&serStatusFlt==="전체"){
+     ffIndexItems.filter(function(x){
+      if(x.s)return false;
+      if(!ffMatchTags(ffSearchCfg,x))return false;
+      if(ffSearchCfg.adult==="일반"&&x.n)return false;
+      if(ffSearchCfg.adult==="성인물"&&!x.n)return false;
+      if(hasQ){
+       var rawSrcW=(x.t||"")+" "+(x.sub||"")+" "+ffEffCpStr(x)+" "+ffItemTags(x).join(" ");
+       if(qq){
+        if(normSearch(rawSrcW).indexOf(qq)<0)return false;
+       }else{
+        if(rawSrcW.toLowerCase().indexOf(rawQ)<0)return false;
+       }
       }
-     }
-     return true;
-    });
-    list=ffSortSeriesGroups(list,curSort,ffRandSeeds.search);
+      return true;
+     }).forEach(function(x){
+      mixed.push({kind:"work",it:x,key:"w:"+x.i,d:String(x.d||""),r:Number(x.r)||0,c:Number(x.c)||0,t:String(x.t||"")});
+     });
+    }
+    if(ffSearchCfg.series!=="단편"){
+     var serGroups=ffBuildSeriesGroups(ffIndexItems.filter(function(x){return !!x.s;}));
+     serGroups.filter(function(g){
+      if(ffSearchCfg.adult==="일반"&&g.isAdult)return false;
+      if(ffSearchCfg.adult==="성인물"&&!g.isAdult)return false;
+      if(serStatusFlt!=="전체"&&g.status!==serStatusFlt)return false;
+      if(hasTagFlt&&!g.items.some(function(ep){return ffMatchTags(ffSearchCfg,ep);}))return false;
+      if(hasQ){
+       var mObj=g.meta||{};
+       var serTags=[].concat(mObj.topTags||[],mObj.bottomTags||[],mObj.workTags||[]).join(" ");
+       var epStr=g.items.map(function(ep){
+        return (ep.t||"")+" "+(ep.sub||"")+" "+ffEffCpStr(ep)+" "+ffItemTags(ep).join(" ");
+       }).join(" ");
+       var rawSrc=g.name+" "+(g.subtitle||"")+" "+(g.status||"")+" "+(mObj.cp||"")+" "+serTags+" "+epStr;
+       if(qq){
+        if(normSearch(rawSrc).indexOf(qq)<0)return false;
+       }else{
+        if(rawSrc.toLowerCase().indexOf(rawQ)<0)return false;
+       }
+      }
+      return true;
+     }).forEach(function(g){
+      mixed.push({kind:"series",grp:g,key:"s:"+g.name,d:String(g.latestDate||""),r:g.ratingCnt?(g.ratingSum/g.ratingCnt):0,c:Number(g.chars)||0,t:String(g.name||"")});
+     });
+    }
+    if(curSort==="무작위순"){
+     mixed.sort(function(a,b){
+      var dh=ffRandHash(a.key,ffRandSeeds.search)-ffRandHash(b.key,ffRandSeeds.search);
+      if(dh!==0)return dh;
+      return a.key.localeCompare(b.key);
+     });
+    }else{
+     mixed.sort(function(a,b){
+      if(curSort==="별점 높은순"){if(b.r!==a.r)return b.r-a.r;}
+      else if(curSort==="별점 낮은순"){if(a.r!==b.r)return a.r-b.r;}
+      else if(curSort==="글자수 많은순"){if(b.c!==a.c)return b.c-a.c;}
+      else if(curSort==="글자수 적은순"){if(a.c!==b.c)return a.c-b.c;}
+      else if(curSort==="제목순"){var dt=a.t.localeCompare(b.t,"ko",{numeric:true});if(dt!==0)return dt;}
+      else if(curSort==="제목 역순"){var dt0=b.t.localeCompare(a.t,"ko",{numeric:true});if(dt0!==0)return dt0;}
+      else if(curSort==="오래된순"){var dd0=(a.d||"9999-99-99").localeCompare(b.d||"9999-99-99");if(dd0!==0)return dd0;return a.key.localeCompare(b.key);}
+      var dd=b.d.localeCompare(a.d);
+      if(dd!==0)return dd;
+      return a.key.localeCompare(b.key);
+     });
+    }
+    list=mixed;
    }
-   ffVisibleIds=[];
+   ffVisibleIds=list.filter(function(ent){return ent.kind==="work";}).map(function(ent){return ent.it.i;});
+   ffVisibleSeries=list.filter(function(ent){return ent.kind==="series";}).map(function(ent){return ent.grp.name;});
   }else{
    list=(hasQ||hasFilter)?ffIndexItems.filter(function(x){
     if(!ffMatchTags(ffSearchCfg,x))return false;
@@ -5565,55 +5785,51 @@ function ffSearchView(v){
    }):[];
    list=ffSortList(list,curSort,ffRandSeeds.search);
    ffVisibleIds=list.map(function(x){return x.i;});
+   ffVisibleSeries=[];
   }
 
   var sl=opts($("select",{style:"flex:none;width:auto;border:0;background:none;font-weight:600",onchange:function(){
-   if(isSerMode){
-    ffSearchCfg.seriesSort=ffNormSeriesSort(this.value);
-    if(ffSearchCfg.seriesSort==="무작위순")ffReshuffle("search");
-   }else{
-    ffSearchCfg.sort=ffNormSort(this.value);
-    if(ffSearchCfg.sort==="무작위순")ffReshuffle("search");
-   }
+   ffSearchCfg.sort=ffNormSort(this.value);
+   if(ffSearchCfg.sort==="무작위순")ffReshuffle("search");
    draw(false,false);
-  }}),isSerMode?FF_SERIES_SORTS:FF_SORTS,curSort);
+  }}),FF_SORTS,curSort);
   var modeSw=$("div",{class:"ff-mode-sw",role:"group","aria-label":"검색 기준"},
-   $("button",{type:"button",class:"ff-mode-btn"+(!isSerMode?" on":""),title:"개별 검색","aria-label":"개별 검색","aria-pressed":!isSerMode?"true":"false",innerHTML:ffPageIconSvg(13),on:{click:function(){
-    if(ffSearchCfg.mode!=="work"){ffSearchCfg.mode="work";ffSearchPage=1;drawPanel();draw(false,false);}
+   $("button",{type:"button",class:"ff-mode-btn"+(!isSerMode?" on":""),title:"개별+단편 검색","aria-label":"개별+단편 검색","aria-pressed":!isSerMode?"true":"false",innerHTML:ffPageIconSvg(13),on:{click:function(){
+    if(ffSearchCfg.mode!=="work"){ffSearchCfg.mode="work";if(typeof ffClearSel==="function")ffClearSel();ffSearchPage=1;drawPanel();draw(false,false);}
    }}}),
-   $("button",{type:"button",class:"ff-mode-btn"+(isSerMode?" on":""),title:"시리즈 검색","aria-label":"시리즈 검색","aria-pressed":isSerMode?"true":"false",innerHTML:ffListIconSvg(13),on:{click:function(){
+   $("button",{type:"button",class:"ff-mode-btn"+(isSerMode?" on":""),title:"시리즈+단편 검색","aria-label":"시리즈+단편 검색","aria-pressed":isSerMode?"true":"false",innerHTML:ffListIconSvg(13),on:{click:function(){
     if(ffSearchCfg.mode!=="series"){ffSearchCfg.mode="series";if(typeof ffClearSel==="function")ffClearSel();ffSearchPage=1;drawPanel();draw(false,false);}
    }}})
   );
   var rBtn=curSort==="무작위순"?$("button",{type:"button",class:"gear-btn sm",title:"다시 섞기","aria-label":"다시 섞기",innerHTML:ffShuffleIconSvg(14),on:{click:function(){ffReshuffle("search");draw(false,false);}}}):null;
   var fBtn=$("button",{type:"button",class:"gear-btn sm"+(ffSearchCfg.open||hasFilter?" on":""),title:"필터",innerHTML:filterIconSvg(14),on:{click:function(){ffSearchCfg.open=!ffSearchCfg.open;drawPanel();draw(true,false);}}});
-  var cntTxt=(hasQ||hasFilter)?(isSerMode?(list.length+"개 시리즈"):(list.length+"편")):"검색";
+  var cntTxt=(hasQ||hasFilter)?(isSerMode?(list.length+"개"):(list.length+"편")):"검색";
   head.appendChild($("div",{class:"cnt"},$("span",{textContent:cntTxt}),$("div",{style:"display:flex;align-items:center;gap:6px"},modeSw,rBtn,fBtn,sl)));
 
+  var canClamp=ffIndexItems.length>0||ffIndexLoadedUid===curUid||(user&&user.uid==="local");
   if(!hasQ&&!hasFilter){
-   ffSearchPage=1;
+   if(canClamp)ffSearchPage=1;
    box.appendChild($("div",{class:"empty",textContent:"검색어를 입력하세요"}));
    ffSyncBulkBar();
    if(!skipUrlSync&&typeof syncUrl==="function")syncUrl(!!pushPage);
    return;
   }
   if(!list.length){
-   ffSearchPage=1;
+   if(canClamp)ffSearchPage=1;
    box.appendChild($("div",{class:"empty",textContent:"검색 결과가 없어요"}));
    ffSyncBulkBar();
    if(!skipUrlSync&&typeof syncUrl==="function")syncUrl(!!pushPage);
    return;
   }
   var totalPages=Math.max(1,Math.ceil(list.length/FF_PAGE_SIZE));
-  var canClamp=ffIndexItems.length>0||ffIndexLoadedUid===curUid||(user&&user.uid==="local");
   if(canClamp&&ffSearchPage>totalPages)ffSearchPage=totalPages;
   if(ffSearchPage<1)ffSearchPage=1;
   var startIdx=(ffSearchPage-1)*FF_PAGE_SIZE;
   var pageItems=list.slice(startIdx,startIdx+FF_PAGE_SIZE);
   if(isSerMode){
    var passCp=(ffSearchCfg.cps.length===1&&!(ffSearchCfg.modes&&ffSearchCfg.modes.cps))?ffSearchCfg.cps[0]:"전체";
-   pageItems.forEach(function(grp){
-    box.appendChild(ffSeriesCardEl(grp,{cp:passCp}));
+   pageItems.forEach(function(ent){
+    box.appendChild(ent.kind==="series"?ffSeriesCardEl(ent.grp,{cp:passCp}):ffWorkCardEl(ent.it));
    });
   }else{
    pageItems.forEach(function(it){
@@ -5629,7 +5845,7 @@ function ffSearchView(v){
   ffSyncBulkBar();
   if(!skipUrlSync&&typeof syncUrl==="function")syncUrl(!!pushPage);
  };
- var sw=search("제목, 부제, CP, 태그 검색",function(){draw(false,false);});
+ var sw=search("제목, 부제, CP, 태그 검색",function(){ffSearchQuery=q;draw(false,false);});
  v.appendChild(sw);
  /* 필터 입력칸은 목록을 다시 그려도 그대로 유지 */
  var drawPanel=function(){
@@ -5644,10 +5860,12 @@ function ffSearchView(v){
    ...ffTagFilterInputs(ffSearchCfg,function(){draw(false,false);}),
    $("div",{class:"s",textContent:"성인물"}),
    ffChoice([["전체","전체"],["일반","일반"],["성인물","성인물"]],function(){return ffSearchCfg.adult;},function(a){ffSearchCfg.adult=a;draw(false,false);}),
-   isSerMode?$("div",{class:"s",textContent:"연재 상태"}):$("div",{class:"s",textContent:"시리즈"}),
-   isSerMode
+   $("div",{class:"s",textContent:"시리즈"}),
+   ffChoice([["전체","전체"],["단편","단편"],["시리즈","시리즈"]],function(){return ffSearchCfg.series;},function(a){ffSearchCfg.series=a;drawPanel();draw(false,false);}),
+   (isSerMode&&ffSearchCfg.series!=="단편")?$("div",{class:"s",textContent:"연재 상태"}):null,
+   (isSerMode&&ffSearchCfg.series!=="단편")
     ?ffChoice([["전체","전체"],["완결","완결"],["연재중","연재중"],["연재중단","연재중단"]],function(){return ffSearchCfg.status||"전체";},function(a){ffSearchCfg.status=a;draw(false,false);})
-    :ffChoice([["전체","전체"],["단편","단편"],["시리즈","시리즈"]],function(){return ffSearchCfg.series;},function(a){ffSearchCfg.series=a;draw(false,false);})
+    :null
   ));
  };
  v.appendChild(head);
@@ -7420,7 +7638,7 @@ function fanficView(v){
 
  /* 백업 Tab (watched 보관함 UI) */
 
- v.appendChild(tabs(["전체","단편","시리즈"],function(){return ffBackup.sub;},function(c){ffBackup.sub=c;ffPage=1;if(c==="시리즈")ffClearSel();}));
+ v.appendChild(tabs(["전체","단편","시리즈"],function(){return ffBackup.sub;},function(c){ffSubPages[ffBackup.sub]=ffPage;ffBackup.sub=c;ffPage=ffSubPages[c]||1;ffClearSel();}));
 
  var curUid=user&&user.uid;
  if(ffIndexLoading&&!ffIndexItems.length&&ffIndexLoadedUid!==curUid&&_ffHydratedUid!==curUid){
@@ -7466,6 +7684,7 @@ function fanficView(v){
   else if(ffFilter.adult==="성인물")sOrder=sOrder.filter(function(g){return g.isAdult;});
   displayList=ffSortSeriesGroups(sOrder,curSort,ffRandSeeds.series);
   ffVisibleIds=[];
+  ffVisibleSeries=displayList.map(function(g){return g.name;});
  }else if(isAllSeries){
   var singles=filtered.filter(function(x){
    if(x.s)return false;
@@ -7502,10 +7721,12 @@ function fanficView(v){
    });
   }
   displayList=mixed;
-  ffVisibleIds=[];
+  ffVisibleIds=displayList.filter(function(ent){return ent.kind==="work";}).map(function(ent){return ent.it.i;});
+  ffVisibleSeries=displayList.filter(function(ent){return ent.kind==="series";}).map(function(ent){return ent.grp.name;});
  }else{
   displayList=ffSortList(filtered,curSort,ffRandSeeds.backup);
   ffVisibleIds=displayList.map(function(x){return x.i;});
+  ffVisibleSeries=[];
  }
 
  var total=displayList.length;
@@ -7513,15 +7734,16 @@ function fanficView(v){
  var canClamp=ffIndexItems.length>0||ffIndexLoadedUid===curUid||(user&&user.uid==="local");
  if(canClamp&&ffPage>totalPages)ffPage=totalPages;
  if(ffPage<1)ffPage=1;
+ ffSubPages[ffBackup.sub]=ffPage;
  var startIdx=(ffPage-1)*FF_PAGE_SIZE;
  var pageItems=displayList.slice(startIdx,startIdx+FF_PAGE_SIZE);
 
  var allModeSw=isAllTab?$("div",{class:"ff-mode-sw",role:"group","aria-label":"전체 목록 보기"},
   $("button",{type:"button",class:"ff-mode-btn"+(!isAllSeries?" on":""),title:"개별 보기","aria-label":"개별 보기","aria-pressed":!isAllSeries?"true":"false",innerHTML:ffPageIconSvg(13),on:{click:function(){
-   if(ffBackup.allMode!=="work"){ffBackup.allMode="work";ffPage=1;drawList(false,false);}
+   if(ffBackup.allMode!=="work"){ffBackup.allMode="work";if(typeof ffClearSel==="function")ffClearSel();ffPage=1;ffSubPages[ffBackup.sub]=1;drawList(false,false);}
   }}}),
   $("button",{type:"button",class:"ff-mode-btn"+(isAllSeries?" on":""),title:"시리즈 보기","aria-label":"시리즈 보기","aria-pressed":isAllSeries?"true":"false",innerHTML:ffListIconSvg(13),on:{click:function(){
-   if(ffBackup.allMode!=="series"){ffBackup.allMode="series";if(typeof ffClearSel==="function")ffClearSel();ffPage=1;drawList(false,false);}
+   if(ffBackup.allMode!=="series"){ffBackup.allMode="series";if(typeof ffClearSel==="function")ffClearSel();ffPage=1;ffSubPages[ffBackup.sub]=1;drawList(false,false);}
   }}})
  ):null;
 
@@ -7570,6 +7792,7 @@ function fanficView(v){
 
  var pager=ffPagerEl(ffPage,totalPages,function(pn){
   ffPage=pn;
+  ffSubPages[ffBackup.sub]=pn;
   drawList(false,true);
   window.scrollTo({top:0,behavior:"smooth"});
  });
@@ -8823,10 +9046,7 @@ function ffFormSheet(m){
   this.value="";
  }});
  drawPoster();
- var posterFld=$("div",{class:"fld"},
-  $("span",{textContent:"포스터 (선택)"}),
-  $("div",{class:"ff-cp-photo-col"},pInp,pThumb,pRmBtn,pUpEl)
- );
+ var posterFld=$("div",{class:"ff-cp-photo-col"},pInp,pThumb,pRmBtn,pUpEl);
  var serAuto=ffSeriesAutoInput("시리즈명",curSeries,ffAllSeriesNames,{rightEl:serTagBtn});
  var seriesFld=serAuto.el;
  var syncSeriesUi=function(){
@@ -9350,14 +9570,18 @@ function ffFormSheet(m){
    btn("파일에서 본문 불러오기",function(){fileInp.click();},"ghost"),
    btn("파일 직접열기",function(){rawFileInp.click();},"ghost")
   ),
-  fld("제목",clr(titleInp)),
-  fld("부제",clr(subInp)),
+  $("div",{class:"ff-cp-split"},
+   posterFld,
+   $("div",{class:"ff-cp-fields-col"},
+    fld("제목",clr(titleInp)),
+    fld("부제",clr(subInp))
+   )
+  ),
   $("div",{class:"row",style:"gap:14px;flex-wrap:wrap"},
    $("div",null,$("div",{class:"s",style:"margin-bottom:4px;font-weight:700",textContent:"구분"}),kindWrap),
    $("div",null,$("div",{class:"s",style:"margin-bottom:4px;font-weight:700",textContent:"성인물"}),adultWrap)
   ),
   seriesFld,
-  posterFld,
   cpTok.el,
   cpVarPicker.el,
   tagPairEl,
