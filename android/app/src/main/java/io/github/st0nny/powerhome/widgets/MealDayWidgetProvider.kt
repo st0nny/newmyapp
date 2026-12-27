@@ -123,8 +123,6 @@ class MealDayWidgetProvider : AppWidgetProvider() {
             val titleText = "${targetDate.monthValue}.${targetDate.dayOfMonth} $dow$todaySuffix"
             views.setTextViewText(R.id.meal_d_title, titleText)
             views.setTextColor(R.id.meal_d_title, MealWidgetHelper.titleDateColor(snap, targetDate, isDark))
-            views.setTextColor(R.id.meal_d_cfg, style.secondaryTextColor)
-            views.setInt(R.id.meal_d_cfg, "setBackgroundResource", if (isDark) R.drawable.widget_btn_bg_dark else R.drawable.widget_btn_bg)
             views.setInt(R.id.meal_d_div, "setBackgroundColor", style.dividerColor)
 
             val minOff = MealWidgetHelper.clampDayOffset(Int.MIN_VALUE / 2, today)
@@ -139,7 +137,6 @@ class MealDayWidgetProvider : AppWidgetProvider() {
 
             views.setOnClickPendingIntent(R.id.meal_d_prev, navPending(context, ACTION_PREV, appWidgetId))
             views.setOnClickPendingIntent(R.id.meal_d_next, navPending(context, ACTION_NEXT, appWidgetId))
-            views.setOnClickPendingIntent(R.id.meal_d_cfg, WidgetUpdater.configIntentPending(context, appWidgetId))
 
             val openMealPi = WidgetUpdater.mainIntentPending(context, 86000 + appWidgetId, "military", "meal")
             views.setOnClickPendingIntent(R.id.meal_d_title, openMealPi)

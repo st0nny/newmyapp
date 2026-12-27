@@ -102,7 +102,7 @@ function ddayOccurrencesInRange(x,startDs,endDs){
    emoji:x.emoji||"",
    due:ds,
    end:"",
-   color:x.color||x.accentColor||"#ec4899",
+   color:x.pillColor||x.color||x.accentColor||"#ec4899",
    sub:sub||"",
    order:30,
    created:x.created||0
@@ -1254,31 +1254,36 @@ function ddayViewSheet(x){
  var w=$("div",null,
   $("div",{class:"dd-preview-wrap",style:"margin-bottom:14px"},ddayWidgetEl(x)),
   x.memo?$("div",{class:"s",style:"text-align:center;margin:-6px 0 12px",textContent:x.memo}):null,
-  $("div",{class:"row",style:"margin-bottom:14px;flex-wrap:nowrap"},
-   gb("edit","꾸미기·수정",function(){push({t:"form",k:"dday",id:x.id});}),
-   gb("trash","삭제",function(){askConfirm("삭제할까요?",function(){stack.pop();del(x.id);});},"red")
-  ),
-  ans.length?$("div",{style:"font-size:13px;font-weight:800;margin-bottom:8px;color:var(--sub)",textContent:"기념일 자동 계산"}):null
- );
- ans.forEach(function(a){
-  w.appendChild($("div",{class:"dd-an-row"+(a.diff<0?" past":"")},
-   $("div",null,$("div",{style:"font-weight:800;font-size:13.5px",textContent:a.label}),$("div",{class:"s",textContent:fmt(a.date)})),
-   $("div",{style:"font-weight:800;font-size:14px;color:"+(a.diff>=0?col:"var(--sub)"),textContent:a.diff===0?"D-Day":a.diff>0?"D-"+a.diff:"D+"+(-a.diff)})
-  ));
- });
- return w;
-}
-function ddayForm(x){
- var e=x||{};
- var mode=e.mode||"dday",emoji=(e.emoji!==undefined?e.emoji:"🎯"),color=e.color||"#ec4899";
- var bgType=e.bgType||"card",bgColor=e.bgColor||"#1c1e24",bgGrad=e.bgGrad||DD_GRADS[0],bgImage=e.bgImage||"";
- var align=(e.align==="bottom"?"bl":e.align)||"split",textColor=e.textColor||"";
- var accentColor=(e.accentColor!==undefined?e.accentColor:(bgType==="card"&&e.color?e.color:""));
- var textSize=e.textSize?+e.textSize:0,accentSize=e.accentSize?+e.accentSize:0;
- var cal=e.cal==="lunar"?"lunar":"solar",lunarLeap=!!e.lunarLeap;
- var title=$("input",{placeholder:"제목",required:true,value:e.title||""});
- var initDate=e.date||today();
- var date=$("input",{type:"date",required:cal==="solar",style:"width:100%",value:cal==="solar"?initDate:today()});
+   $("div",{class:"row",style:"margin-bottom:14px;flex-wrap:nowrap;gap:6px"},
+    gb("edit","수정",function(){push({t:"form",k:"dday",id:x.id,ddMode:"edit"});}),
+    gb("palette","꾸미기",function(){push({t:"form",k:"dday",id:x.id,ddMode:"style"});}),
+    gb("trash","삭제",function(){askConfirm("삭제할까요?",function(){stack.pop();del(x.id);});},"red")
+   ),
+   ans.length?$("div",{style:"font-size:13px;font-weight:800;margin-bottom:8px;color:var(--sub)",textContent:"기념일 자동 계산"}):null
+  );
+  ans.forEach(function(a){
+   w.appendChild($("div",{class:"dd-an-row"+(a.diff<0?" past":"")},
+    $("div",null,$("div",{style:"font-weight:800;font-size:13.5px",textContent:a.label}),$("div",{class:"s",textContent:fmt(a.date)})),
+    $("div",{style:"font-weight:800;font-size:14px;color:"+(a.diff>=0?col:"var(--sub)"),textContent:a.diff===0?"D-Day":a.diff>0?"D-"+a.diff:"D+"+(-a.diff)})
+   ));
+  });
+  return w;
+ }
+ function ddayForm(x,m){
+  var e=x||{};
+  var fMode=(x&&m&&(m.ddMode==="edit"||m.ddMode==="style"))?m.ddMode:"all";
+  var showInfo=(fMode==="all"||fMode==="edit");
+  var showStyle=(fMode==="all"||fMode==="style");
+  var mode=e.mode||"dday",emoji=(e.emoji!==undefined?e.emoji:"🎯"),color=e.color||"#ec4899";
+  var bgType=e.bgType||"card",bgColor=e.bgColor||"#1c1e24",bgGrad=e.bgGrad||DD_GRADS[0],bgImage=e.bgImage||"";
+  var align=(e.align==="bottom"?"bl":e.align)||"split",textColor=e.textColor||"";
+  var accentColor=(e.accentColor!==undefined?e.accentColor:(bgType==="card"&&e.color?e.color:""));
+  var pillColor=e.pillColor||"";
+  var textSize=e.textSize?+e.textSize:0,accentSize=e.accentSize?+e.accentSize:0;
+  var cal=e.cal==="lunar"?"lunar":"solar",lunarLeap=!!e.lunarLeap;
+  var title=$("input",{placeholder:"제목",required:showInfo,value:e.title||""});
+  var initDate=e.date||today();
+  var date=$("input",{type:"date",required:showInfo&&cal==="solar",style:"width:100%",value:cal==="solar"?initDate:today()});
  var initL=cal==="lunar"
   ?{y:+initDate.slice(0,4)||new Date().getFullYear(),m:+initDate.slice(5,7)||1,d:+initDate.slice(8,10)||1}
   :(solarToLunar(initDate)||{y:new Date().getFullYear(),m:1,d:1});
@@ -1317,7 +1322,7 @@ function ddayForm(x){
      var sv=lunarToSolar(parseInt(lY.value,10)||new Date().getFullYear(),+lM.value||1,+lD.value||1,lunarLeap);
      if(sv)date.value=sv;
     }
-    cal=p[0];date.required=(cal==="solar");drawCal();drawDateBox();drawPreview();
+    cal=p[0];date.required=(showInfo&&cal==="solar");drawCal();drawDateBox();drawPreview();
    }}}));
   });
   if(cal==="lunar"){
@@ -1372,6 +1377,7 @@ function ddayForm(x){
 
  var mRow=$("div",{class:"chips"}),alRow=$("div",{class:"chips"}),bgRow=$("div",{class:"chips"}),bgOpt=$("div"),eRow=$("div",{class:"chips"});
  var txRow=$("div",{class:"row",style:"gap:7px;align-items:center"}),acRow=$("div",{class:"row",style:"gap:7px;align-items:center"});
+ var pillPrev=$("div",{class:"cal-pill-prev"}),pillRow=$("div",{class:"row",style:"gap:7px;align-items:center"});
  var ddImgSeq=0,ddUpMsg="",ddSaving=false;
  var imgFile=$("input",{type:"file",accept:"image/*",style:"display:none",onchange:function(){
   var fl=this.files&&this.files[0];if(!fl)return;
@@ -1459,7 +1465,17 @@ function ddayForm(x){
   DD_AC_COLS.forEach(function(c){
    acRow.appendChild($("button",{type:"button",class:"dd-grad-sw",style:"background:"+c+";border:"+(accentColor===c?"3px solid var(--ac)":"2px solid var(--bd)"),on:{click:function(){accentColor=c;color=c;drawC();drawPreview();}}}));
   });
-  acRow.appendChild($("input",{type:"color",class:"cp",title:"직접 선택",style:"width:28px;height:28px;min-width:28px;border-radius:50%",value:accentColor||color||"#ec4899",on:{input:function(){accentColor=this.value;color=this.value;drawPreview();},change:function(){drawC();}}}));
+  acRow.appendChild($("input",{type:"color",class:"cp",title:"직접 선택",style:"width:28px;height:28px;min-width:28px;border-radius:50%",value:accentColor||color||"#ec4899",on:{input:function(){accentColor=this.value;color=this.value;drawC();drawPreview();},change:function(){drawC();}}}));
+
+  var effPill=pillColor||accentColor||color||"#ec4899";
+  pillPrev.textContent="";
+  pillPrev.appendChild($("div",{class:"pill",style:"background:"+effPill+";color:"+fg(effPill)+";display:inline-flex;padding:4px 10px;font-size:12px"},$("span",{textContent:title.value.trim()||"소중한 날"})));
+  pillRow.textContent="";
+  pillRow.appendChild($("span",{class:"chip"+(!pillColor?" on":""),textContent:"자동",on:{click:function(){pillColor="";drawC();}}}));
+  DD_AC_COLS.forEach(function(c){
+   pillRow.appendChild($("button",{type:"button",class:"dd-grad-sw",style:"background:"+c+";border:"+(pillColor===c?"3px solid var(--ac)":"2px solid var(--bd)"),on:{click:function(){pillColor=c;drawC();}}}));
+  });
+  pillRow.appendChild($("input",{type:"color",class:"cp",title:"직접 선택",style:"width:28px;height:28px;min-width:28px;border-radius:50%",value:effPill,on:{input:function(){pillColor=this.value;drawC();},change:function(){drawC();}}}));
  };
  var tsVal=$("span",{style:"font-size:11.5px;font-weight:700;color:var(--sub);min-width:38px;text-align:right"});
  var tsRng=$("input",{type:"range",min:"11",max:"24",step:"1",style:"flex:1;accent-color:var(--ac)",oninput:function(){textSize=+this.value;syncSz();drawPreview();}});
@@ -1479,14 +1495,22 @@ function ddayForm(x){
  var asRow=$("div",{class:"row",style:"flex-wrap:nowrap;gap:8px;align-items:center"},asRng,asVal,asRst);
  drawM();drawAl();drawBg();drawBgOpt();drawE();drawC();syncSz();drawPreview();
 
+ var hdTitle=fMode==="edit"?"디데이 수정":fMode==="style"?"디데이 꾸미기":(x?"디데이 수정":"새 디데이");
  var form=$("form",{class:"card",on:{submit:function(ev){
   ev.preventDefault();
   if(ddSaving)return;
-  var maxOrd=itemsOf("dday").filter(function(it){return it.order!=null;}).reduce(function(m,it){return Math.max(m,+it.order);},-1);
+  var maxOrd=itemsOf("dday").filter(function(it){return it.order!=null;}).reduce(function(m0,it){return Math.max(m0,+it.order);},-1);
   var out=Object.assign({},e,{
-   id:e.id||nid(),kind:"dday",title:title.value.trim(),date:curDateVal(),cal:cal,lunarLeap:cal==="lunar"?lunarLeap:false,
-   mode:mode,emoji:emoji,color:accentColor||color,
-   memo:memo.value.trim(),folder:selFolder==="미분류"?"":selFolder,bgType:bgType,bgColor:bgColor,bgGrad:bgGrad,bgImage:bgType==="image"?bgImage:"",align:align,
+   id:e.id||nid(),kind:"dday",
+   title:showInfo?title.value.trim():(e.title||""),
+   date:showInfo?curDateVal():(e.date||today()),
+   cal:showInfo?cal:(e.cal||"solar"),
+   lunarLeap:showInfo?(cal==="lunar"?lunarLeap:false):!!e.lunarLeap,
+   mode:showInfo?mode:(e.mode||"dday"),
+   emoji:emoji,color:accentColor||color,pillColor:pillColor,
+   memo:showInfo?memo.value.trim():(e.memo||""),
+   folder:showInfo?(selFolder==="미분류"?"":selFolder):(e.folder||""),
+   bgType:bgType,bgColor:bgColor,bgGrad:bgGrad,bgImage:bgType==="image"?bgImage:"",align:align,
    textColor:textColor,accentColor:accentColor,textSize:textSize||0,accentSize:accentSize||0,
    order:(e.order!=null?+e.order:maxOrd+1),
    created:e.created||Date.now()
@@ -1501,24 +1525,38 @@ function ddayForm(x){
    finish(out);
   }
  }}},
-  hdr("취소",x?"디데이 수정":"새 디데이","저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
-  imgFile,prevWrap,
-  fld("제목",clr(title)),
-  $("div",{class:"row",style:"justify-content:space-between;align-items:center"},
+  hdr("취소",hdTitle,"저장",pop,function(){if(form.requestSubmit)form.requestSubmit();else form.dispatchEvent(new Event("submit",{cancelable:true}));}),
+  imgFile,
+  showStyle?prevWrap:null,
+  showInfo?fld("제목",clr(title)):null,
+  showInfo?$("div",{class:"row",style:"justify-content:space-between;align-items:center"},
    $("span",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"기준 날짜"}),
    calRow
-  ),dateBox,
-  fOpts.length>1?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"폴더"}):null,
-  fOpts.length>1?fRow:null,
-  $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"계산 방식"}),mRow,
-  $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"배경 스타일"}),bgRow,bgOpt,
-  $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"텍스트 정렬"}),alRow,
-  $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"글자 색상"}),txRow,
-  $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"강조 색상"}),acRow,
-  $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"글자 크기"}),tsRow,
-  $("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"강조 크기"}),asRow,
-  $("div",{class:"row",style:"justify-content:space-between;align-items:center"},$("span",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"아이콘"}),customEm),eRow,
-  fld("메모",clr(memo))
+  ):null,
+  showInfo?dateBox:null,
+  (showInfo&&fOpts.length>1)?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"폴더"}):null,
+  (showInfo&&fOpts.length>1)?fRow:null,
+  showInfo?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"계산 방식"}):null,
+  showInfo?mRow:null,
+  showStyle?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"배경 스타일"}):null,
+  showStyle?bgRow:null,
+  showStyle?bgOpt:null,
+  showStyle?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"텍스트 정렬"}):null,
+  showStyle?alRow:null,
+  showStyle?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"글자 색상"}):null,
+  showStyle?txRow:null,
+  showStyle?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"강조 색상"}):null,
+  showStyle?acRow:null,
+  showStyle?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"캘린더 알약 색상"}):null,
+  showStyle?pillPrev:null,
+  showStyle?pillRow:null,
+  showStyle?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"글자 크기"}):null,
+  showStyle?tsRow:null,
+  showStyle?$("div",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"강조 크기"}):null,
+  showStyle?asRow:null,
+  showStyle?$("div",{class:"row",style:"justify-content:space-between;align-items:center"},$("span",{style:"font-size:11.5px;font-weight:700;color:var(--sub)",textContent:"아이콘"}),customEm):null,
+  showStyle?eRow:null,
+  showInfo?fld("메모",clr(memo)):null
  );
  return form;
 }

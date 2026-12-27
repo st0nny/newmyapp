@@ -103,6 +103,15 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
             R.id.cal_num_35, R.id.cal_num_36, R.id.cal_num_37, R.id.cal_num_38, R.id.cal_num_39, R.id.cal_num_40, R.id.cal_num_41
         )
 
+        private val CHK_IDS = intArrayOf(
+            R.id.cal_chk_0, R.id.cal_chk_1, R.id.cal_chk_2, R.id.cal_chk_3, R.id.cal_chk_4, R.id.cal_chk_5, R.id.cal_chk_6,
+            R.id.cal_chk_7, R.id.cal_chk_8, R.id.cal_chk_9, R.id.cal_chk_10, R.id.cal_chk_11, R.id.cal_chk_12, R.id.cal_chk_13,
+            R.id.cal_chk_14, R.id.cal_chk_15, R.id.cal_chk_16, R.id.cal_chk_17, R.id.cal_chk_18, R.id.cal_chk_19, R.id.cal_chk_20,
+            R.id.cal_chk_21, R.id.cal_chk_22, R.id.cal_chk_23, R.id.cal_chk_24, R.id.cal_chk_25, R.id.cal_chk_26, R.id.cal_chk_27,
+            R.id.cal_chk_28, R.id.cal_chk_29, R.id.cal_chk_30, R.id.cal_chk_31, R.id.cal_chk_32, R.id.cal_chk_33, R.id.cal_chk_34,
+            R.id.cal_chk_35, R.id.cal_chk_36, R.id.cal_chk_37, R.id.cal_chk_38, R.id.cal_chk_39, R.id.cal_chk_40, R.id.cal_chk_41
+        )
+
         private val SPACE_LAYOUTS = intArrayOf(
             0,
             R.layout.widget_cal_space_1,
@@ -201,9 +210,14 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                     val style = WidgetStylePrefs.load(context, id)
                     val evSingle = mutableMapOf<String, MutableList<TodoCalItem>>()
                     val rngList = mutableListOf<TodoCalItem>()
+                    val diaryDates = HashSet<String>()
                     for (x in calSnap.calendarItems) {
                         if (x.due.isBlank()) continue
                         if (!style.isCalItemVisible(x)) continue
+                        if (x.layer == "diary") {
+                            diaryDates.add(x.due)
+                            continue
+                        }
                         if (x.end.isNotBlank() && x.end > x.due) rngList.add(x)
                         else evSingle.getOrPut(x.due) { mutableListOf() }.add(x)
                     }
@@ -285,11 +299,18 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
                                 views.setTextViewText(NUM_IDS[idx], "")
                                 views.setInt(NUM_IDS[idx], "setBackgroundResource", 0)
                                 views.setInt(CELL_IDS[idx], "setBackgroundResource", 0)
+                                views.setViewVisibility(CHK_IDS[idx], View.GONE)
                                 continue
                             }
                             val hasHol = colHolidays[col].isNotBlank()
                             views.setTextViewText(NUM_IDS[idx], k.substring(8).toInt().toString())
                             views.setTextViewTextSize(NUM_IDS[idx], TypedValue.COMPLEX_UNIT_SP, 11f * numFs)
+                            val hasDiary = diaryDates.contains(k)
+                            views.setViewVisibility(CHK_IDS[idx], if (hasDiary) View.VISIBLE else View.GONE)
+                            if (hasDiary) {
+                                views.setTextColor(CHK_IDS[idx], Color.parseColor(if (dark) "#F472B6" else "#EC4899"))
+                                views.setTextViewTextSize(CHK_IDS[idx], TypedValue.COMPLEX_UNIT_SP, 9f * numFs)
+                            }
                             if (k == todayStr) {
                                 views.setInt(CELL_IDS[idx], "setBackgroundResource", todayCellBg)
                                 views.setInt(NUM_IDS[idx], "setBackgroundResource", todayCircle)
@@ -494,11 +515,7 @@ class TodoCalendarWidgetProvider : AppWidgetProvider() {
 
             val opaqueBase = (base and 0x00FFFFFF) or 0xFF000000.toInt()
             val isTodoLayer = item.layer == "todo"
-            val labelText = if (item.layer == "cal" && item.time.isNotBlank() && seg.isStart && seg.isEnd && item.end.isBlank()) {
-                "${item.time} ${item.text}"
-            } else {
-                item.text
-            }
+            val labelText = item.text
             val textColor: Int
             val tintColor: Int
             val bgAlpha: Int

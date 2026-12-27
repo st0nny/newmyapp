@@ -292,7 +292,7 @@
      }else if(x._layer==="dday"){
       calList.push({
        id:String(x.id||""),
-       text:(x.emoji?(String(x.emoji)+" "):"")+String(x.text||""),
+       text:String(x.text||""),
        due:String(x.due||""),
        end:String(x.end||""),
        status:"cal",

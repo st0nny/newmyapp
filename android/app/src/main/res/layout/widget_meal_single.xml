@@ -64,18 +64,6 @@
                 android:textColor="@color/ph_tx"
                 android:textSize="25sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/meal_s_cfg"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_marginStart="2dp"
-                android:background="@drawable/widget_btn_bg"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:text="⚙"
-                android:textColor="@color/ph_sub"
-                android:textSize="12sp" />
         </LinearLayout>
 
         <FrameLayout
