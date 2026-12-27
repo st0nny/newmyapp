@@ -113,7 +113,7 @@ class MealDayWidgetProvider : AppWidgetProvider() {
             val dateStr = targetDate.toString()
 
             val options = mgr.getAppWidgetOptions(appWidgetId)
-            val (wDp, hDp) = MealWidgetHelper.getWidgetSizeDp(context, options, 150, 220)
+            val (wDp, hDp) = MealWidgetHelper.getWidgetSizeDp(context, options, 220, 145)
 
             val views = RemoteViews(context.packageName, R.layout.widget_meal_day)
             WidgetStylePrefs.applyBackground(views, R.id.widget_bg, style)

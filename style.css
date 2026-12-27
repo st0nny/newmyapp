@@ -714,6 +714,10 @@ input[type=checkbox]{flex:none;min-width:20px;width:20px;height:20px;padding:0;m
 .frow .fc{color:var(--sub);font-size:calc(var(--fb)*.88);font-weight:600;background:var(--gy);padding:2px 10px;border-radius:99px}
 .fhd{display:flex;align-items:center;gap:10px;margin:4px 0 14px}
 .fhd .fe{font-size:26px}.fhd .fn.t{flex:1;font-size:20px;font-weight:800;word-break:break-word}
+.fhd-back{width:36px;height:36px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--tx);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none;box-shadow:var(--sh);font-size:22px;line-height:1}
+.fhd-back:active{transform:scale(.94)}
+.fhd-more{width:36px;height:36px;border:0;background:none;box-shadow:none;color:var(--sub);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none;border-radius:10px}
+.fhd-more:active{transform:scale(.92)}
 .pen{width:36px;height:36px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--tx);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none;box-shadow:var(--sh)}
 
 /* Bottom Sheet, FAB, Modals */
@@ -3127,11 +3131,11 @@ button:focus-visible,a:focus-visible,select:focus-visible,
   border-right:8px solid var(--qb);
 }
 .ql-txt{
-  font-size:var(--fq,14.5px);line-height:1.55;font-weight:700;
+  font-size:var(--fql,var(--fq,14.5px));line-height:1.55;font-weight:700;
   white-space:pre-wrap;word-break:break-word;
 }
 .ql-memo{
-  font-size:12px;line-height:1.45;color:var(--sub);
+  font-size:max(10.5px,calc(var(--fql,var(--fq,14.5px)) * 0.82));line-height:1.45;color:var(--sub);
   padding-left:4px;white-space:pre-wrap;word-break:break-word;
 }
 

@@ -122,7 +122,7 @@ class MealSingleWidgetProvider : AppWidgetProvider() {
             val dateStr = targetDate.toString()
 
             val options = mgr.getAppWidgetOptions(appWidgetId)
-            val (wDp, hDp) = MealWidgetHelper.getWidgetSizeDp(context, options, 68, 220)
+            val (wDp, hDp) = MealWidgetHelper.getWidgetSizeDp(context, options, 220, 68)
             val isNarrow = wDp < 105
 
             val views = RemoteViews(context.packageName, R.layout.widget_meal_single)
@@ -146,8 +146,8 @@ class MealSingleWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.meal_s_prev, if (clampedOff <= minIdx) style.dividerColor else style.primaryTextColor)
             views.setTextColor(R.id.meal_s_next, if (clampedOff >= maxIdx) style.dividerColor else style.primaryTextColor)
 
-            val bodyHdp = (hDp - if (isNarrow) 48 else 42).coerceAtLeast(80)
-            val bodyWdp = (wDp - 8).coerceAtLeast(48)
+            val bodyHdp = (hDp - if (isNarrow) 44 else 38).coerceAtLeast(30)
+            val bodyWdp = (wDp - 14).coerceAtLeast(48)
             val bmp = renderChipsBitmap(context, snap.meals, dateStr, targetSlot, style, bodyWdp, bodyHdp)
             views.setImageViewBitmap(R.id.meal_s_canvas, bmp)
 
@@ -173,10 +173,10 @@ class MealSingleWidgetProvider : AppWidgetProvider() {
         ): Bitmap {
             val baseDensity = context.resources.displayMetrics.density
             val rawW = (wDp * baseDensity).roundToInt().coerceAtLeast(96)
-            val rawH = (hDp * baseDensity).roundToInt().coerceAtLeast(120)
+            val rawH = (hDp * baseDensity).roundToInt().coerceAtLeast(48)
             val scale = WidgetStylePrefs.scaleForMaxPixels(rawW, rawH)
             val w = (rawW * scale).roundToInt().coerceAtLeast(64)
-            val h = (rawH * scale).roundToInt().coerceAtLeast(80)
+            val h = (rawH * scale).roundToInt().coerceAtLeast(36)
             val d = baseDensity * scale
             val isDark = style.isDark
 
@@ -215,7 +215,7 @@ class MealSingleWidgetProvider : AppWidgetProvider() {
 
             val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = style.primaryTextColor
-                textSize = 11.2f * d * fmScale
+                textSize = 10.6f * d * fmScale
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                 textAlign = Paint.Align.LEFT
             }
@@ -229,19 +229,19 @@ class MealSingleWidgetProvider : AppWidgetProvider() {
                 strokeWidth = 0.8f * d
             }
 
-            val padX = 2f * d
-            val gapX = 4f * d
-            val gapY = 4.5f * d
-            val chipPadH = 6.5f * d
-            val chipPadV = 4f * d
-            val chipRadius = 7f * d
-            val lineH = textPaint.textSize * 1.24f
+            val padX = 1.5f * d
+            val gapX = 3.5f * d
+            val gapY = 3.2f * d
+            val chipPadH = 5.5f * d
+            val chipPadV = 2.6f * d
+            val chipRadius = 6f * d
+            val lineH = textPaint.textSize * 1.22f
             val fm = textPaint.fontMetrics
             val maxChipW = (w - padX * 2f).coerceAtLeast(36f * d)
             val maxInnerTextW = (maxChipW - chipPadH * 2f).coerceAtLeast(20f * d)
 
             var curX = padX
-            var curY = 2f * d
+            var curY = 1f * d
             var rowH = 0f
 
             for (name in items) {

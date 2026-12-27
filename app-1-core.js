@@ -40,9 +40,9 @@ function rebuildItemsFromMap(){
  _itemsVersion++;
 }
 
-var FS={cal:10,list:14,cal2:10,list2:14,bm:16,qt:15};
-try{var _tFs=JSON.parse(localStorage.getItem("fs")||"null");if(_tFs){FS.cal=_tFs.cal||10;FS.list=_tFs.list||14;FS.cal2=_tFs.cal2||10;FS.list2=_tFs.list2||14;FS.bm=_tFs.bm||16;FS.qt=_tFs.qt||15;}}catch(e){}
-function applyFS(){var r=document.documentElement.style;r.setProperty("--fc",FS.cal+"px");r.setProperty("--fl",FS.list+"px");r.setProperty("--fc2",FS.cal2+"px");r.setProperty("--fl2",FS.list2+"px");r.setProperty("--fb",FS.bm+"px");r.setProperty("--fq",FS.qt+"px");}
+var FS={cal:10,list:14,cal2:10,list2:14,bm:16,qt:15,ql:15};
+try{var _tFs=JSON.parse(localStorage.getItem("fs")||"null");if(_tFs){FS.cal=_tFs.cal||10;FS.list=_tFs.list||14;FS.cal2=_tFs.cal2||10;FS.list2=_tFs.list2||14;FS.bm=_tFs.bm||16;FS.qt=_tFs.qt||15;FS.ql=_tFs.ql||_tFs.qt||15;}}catch(e){}
+function applyFS(){var r=document.documentElement.style;r.setProperty("--fc",FS.cal+"px");r.setProperty("--fl",FS.list+"px");r.setProperty("--fc2",FS.cal2+"px");r.setProperty("--fl2",FS.list2+"px");r.setProperty("--fb",FS.bm+"px");r.setProperty("--fq",FS.qt+"px");r.setProperty("--fql",FS.ql+"px");}
 function saveFS(){try{localStorage.setItem("fs",JSON.stringify(FS));}catch(e){}}
 applyFS();
 

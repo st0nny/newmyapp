@@ -23,20 +23,20 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="28dp"
+            android:layout_height="30dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingBottom="2dp">
 
             <TextView
                 android:id="@+id/meal_d_prev"
-                android:layout_width="22dp"
-                android:layout_height="26dp"
+                android:layout_width="32dp"
+                android:layout_height="30dp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="‹"
                 android:textColor="@color/ph_tx"
-                android:textSize="17sp"
+                android:textSize="26sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -55,13 +55,13 @@
 
             <TextView
                 android:id="@+id/meal_d_next"
-                android:layout_width="22dp"
-                android:layout_height="26dp"
+                android:layout_width="32dp"
+                android:layout_height="30dp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="›"
                 android:textColor="@color/ph_tx"
-                android:textSize="17sp"
+                android:textSize="26sp"
                 android:textStyle="bold" />
 
             <TextView

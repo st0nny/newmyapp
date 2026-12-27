@@ -844,7 +844,7 @@
    stack=it?(it.due?[{t:"day",date:it.due},{t:"item",id:it.id}]:[{t:"item",id:it.id}]):[{t:"day",date:typeof today==="function"?today():""}];
    render();
   }else if(action==="mark_new"){
-   page="mark";bt="서랍";bf=null;bfEnteredFromDrawer=false;q="";stack=[{t:"form",k:"mark",id:null}];
+   page="mark";bt="링크";bf=null;bfEnteredFromDrawer=false;qBook=null;qArchive=false;q="";stack=[{t:"form",k:"mark",id:null}];
    render();
   }else if(action==="watched_new"){
    page="media";ms.view="캘린더";q="";stack=[{t:"pick"}];
@@ -882,7 +882,7 @@
   }
   if(!rawUrl)return;
   if(typeof normUrl==="function")rawUrl=normUrl(rawUrl);
-  page="mark";bt="서랍";bf=null;bfEnteredFromDrawer=false;q="";
+  page="mark";bt="링크";bf=null;bfEnteredFromDrawer=false;qBook=null;qArchive=false;q="";
   var ex=items.filter(function(x){return x.kind==="mark"&&x.url===rawUrl;})[0];
   if(ex){
    stack=[{t:"form",k:"mark",id:ex.id}];
@@ -1017,12 +1017,12 @@
    if(typeof render==="function")render();
    return true;
   }
-  if(typeof page!=="undefined"&&page==="mark"&&typeof bt!=="undefined"&&bt==="서랍"&&typeof bf!=="undefined"&&bf){
+  if(typeof page!=="undefined"&&page==="mark"&&typeof bt!=="undefined"&&bt==="링크"&&typeof bf!=="undefined"&&bf){
    if(typeof leaveMarkFolder==="function")leaveMarkFolder();
    else{bf=null;render();}
    return true;
   }
-  if(typeof page!=="undefined"&&page==="media"&&typeof ms!=="undefined"&&ms.view==="기록"&&typeof qtTab!=="undefined"&&(qtTab==="책장"||qtTab==="명대사")){
+  if(typeof page!=="undefined"&&page==="mark"&&typeof bt!=="undefined"&&(bt==="북노트"||bt==="명대사")){
    if(typeof qBook!=="undefined"&&qBook){
     if(typeof leaveQuoteBook==="function")leaveQuoteBook();
     else{qBook=null;render();}

@@ -16,28 +16,27 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingStart="4dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="4dp"
-        android:paddingBottom="6dp">
+        android:paddingStart="7dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="7dp"
+        android:paddingBottom="4dp">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="26dp"
+            android:layout_height="28dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingBottom="3dp">
+            android:paddingBottom="2dp">
 
             <TextView
                 android:id="@+id/meal_s_prev"
-                android:layout_width="16dp"
-                android:layout_height="24dp"
+                android:layout_width="30dp"
+                android:layout_height="28dp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="‹"
                 android:textColor="@color/ph_tx"
-                android:textSize="16sp"
+                android:textSize="25sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -52,31 +51,31 @@
                 android:maxLines="2"
                 android:text="식단"
                 android:textColor="@color/ph_tx"
-                android:textSize="10.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/meal_s_next"
-                android:layout_width="16dp"
-                android:layout_height="24dp"
+                android:layout_width="30dp"
+                android:layout_height="28dp"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="›"
                 android:textColor="@color/ph_tx"
-                android:textSize="16sp"
+                android:textSize="25sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/meal_s_cfg"
-                android:layout_width="19dp"
-                android:layout_height="19dp"
-                android:layout_marginStart="1dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginStart="2dp"
                 android:background="@drawable/widget_btn_bg"
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:text="⚙"
                 android:textColor="@color/ph_sub"
-                android:textSize="11sp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <FrameLayout
@@ -89,7 +88,7 @@
             android:id="@+id/meal_s_canvas"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:layout_weight="1"
             android:contentDescription="끼니 식단"
             android:scaleType="fitXY" />
