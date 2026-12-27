@@ -221,11 +221,11 @@ class MealSingleWidgetProvider : AppWidgetProvider() {
             }
             val chipFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isDark) Color.argb(38, 255, 255, 255) else Color.parseColor("#ECEFF3")
-                style = Paint.Style.FILL
+                this.style = Paint.Style.FILL
             }
             val chipBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = style.dividerColor
-                style = Paint.Style.STROKE
+                this.style = Paint.Style.STROKE
                 strokeWidth = 0.8f * d
             }
 
