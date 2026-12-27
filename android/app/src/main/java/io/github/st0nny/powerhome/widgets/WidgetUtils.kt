@@ -37,6 +37,8 @@ object WidgetUpdater {
         try { CalendarWeekWidgetProvider.updateAll(context) } catch (_: Exception) {}
         try { WeatherWidgetProvider.updateAll(context) } catch (_: Exception) {}
         try { DdayWidgetProvider.updateAll(context) } catch (_: Exception) {}
+        try { MealSingleWidgetProvider.updateAll(context) } catch (_: Exception) {}
+        try { MealDayWidgetProvider.updateAll(context) } catch (_: Exception) {}
     }
 
     fun mainIntentPending(

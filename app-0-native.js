@@ -451,6 +451,55 @@
   });
  }
 
+ function buildMealSnapshot(t){
+  if(typeof getMilMealCfg!=="function")return null;
+  var mc=getMilMealCfg();
+  var hlMap=(typeof milMealHlMap==="function")?milMealHlMap():{1:[],2:[],3:[]};
+  var cutoff=(typeof addDaysStr==="function")?addDaysStr(t,-1):t;
+  var maxDate=(typeof milMealMaxDate==="function")?milMealMaxDate(t):t;
+  var map=(typeof milMealByDate==="function")?milMealByDate():{};
+  var normList=function(arr){
+   return (arr||[]).map(function(x){
+    if(x&&typeof x==="object")return String(x.name||"").trim();
+    return String(x||"").trim();
+   }).filter(Boolean);
+  };
+  var days=[];
+  Object.keys(map).sort().forEach(function(ds){
+   if((cutoff&&ds<cutoff)||(maxDate&&ds>maxDate))return;
+   var row=map[ds];
+   if(!row)return;
+   days.push({
+    date:ds,
+    brst:normList(row.brst),
+    lunc:normList(row.lunc),
+    dinr:normList(row.dinr)
+   });
+  });
+  var vacPeriods=[];
+  if(typeof itemsOf==="function"&&typeof normMilVac==="function"&&typeof calcMilReturnDate==="function"){
+   itemsOf("mil_vac").map(normMilVac).forEach(function(u){
+    if(!u||u.vacRole!=="use"||!u.date)return;
+    var end=calcMilReturnDate(u.date,u.days)||u.date;
+    vacPeriods.push({
+     start:String(u.date),
+     end:String(end),
+     title:String(u.title||u.vtype||"출타")
+    });
+   });
+  }
+  return {
+   hideVac:mc.hideVac!==false,
+   highlights:{
+    r1:Array.isArray(hlMap[1])?hlMap[1]:[],
+    r2:Array.isArray(hlMap[2])?hlMap[2]:[],
+    r3:Array.isArray(hlMap[3])?hlMap[3]:[]
+   },
+   vacPeriods:vacPeriods,
+   days:days
+  };
+ }
+
  function buildSnapshots(){
   var t=typeof today==="function"?today():"";
   var th="auto";try{th=localStorage.getItem("theme")||"auto";}catch(e){}
@@ -462,6 +511,7 @@
    loggedIn:logged,
    uid:logged?String(user.uid||""):"",
    military:buildMilitarySnapshot(),
+   meals:buildMealSnapshot(t),
    todo:buildTodoSnapshots(t),
    calendar:buildCalendarSnapshot(t),
    weather:buildWeatherSnapshot(),
@@ -806,7 +856,7 @@
    page="home";q="";stack=[{t:"wx",tab:payload==="week"?"week":"detail"}];
    render();
   }else if(action==="military"){
-   page="military";if(payload==="sched"){milTab="생활";if(typeof milLifeTab!=="undefined")milLifeTab="일과";}else milTab="홈";q="";stack=[];
+   page="military";if(payload==="sched")milTab="일과";else if(payload==="meal")milTab="식단";else milTab="홈";q="";stack=[];
    if(typeof getPinnedSched==="function"){var ps=getPinnedSched();if(ps)milSelSched=ps.id;}
    render();
   }else if(action==="dday"){

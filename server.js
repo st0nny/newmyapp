@@ -415,7 +415,7 @@ app.get("/api/kakao/books", async (req, res) => {
 });
 
 const MND_INF_IDS = {
-  "7296": { infId: "OA-9584", dsId: "TB_MNDT_DATEBYMLSVC_7296", service: "DS_TB_MNDT_DATEBYMLSVC_7296" },
+  "7296": { infId: "OA-9584", dsId: "TB_MNDT_DATEBYMLSVC_7296" },
 };
 const mndMealCache = new Map();
 const MND_CACHE_TTL = 30 * 60 * 1000;
@@ -552,29 +552,6 @@ function groupMndRowsByDate(rows, ym, unit) {
   return days;
 }
 
-async function fetchMndFromOpenApi(apiKey, meta, ym) {
-  const baseUrl = `https://openapi.mnd.go.kr/${encodeURIComponent(apiKey)}/json/${meta.service}`;
-  const headRes = await fetch(`${baseUrl}/1/1/`, { signal: AbortSignal.timeout(8000) });
-  if (!headRes.ok) throw new Error(`openapi_${headRes.status}`);
-  const headJson = await headRes.json();
-  const block = headJson && headJson[meta.service];
-  const total = Number(block && block.list_total_count) || 0;
-  if (!total) throw new Error("openapi_empty");
-  const start = Math.max(1, total - 1200);
-  const allRows = [];
-  for (let s = start; s <= total; s += 500) {
-    const e = Math.min(total, s + 499);
-    const r = await fetch(`${baseUrl}/${s}/${e}/`, { signal: AbortSignal.timeout(10000) });
-    if (!r.ok) continue;
-    const j = await r.json();
-    const rows = (j && j[meta.service] && j[meta.service].row) || [];
-    if (Array.isArray(rows)) allRows.push(...rows);
-  }
-  const days = groupMndRowsByDate(allRows, ym, meta.dsId.split("_").pop());
-  if (!Object.keys(days).length) throw new Error("openapi_no_ym_rows");
-  return days;
-}
-
 async function fetchMndFromSheet(meta, ym, unit) {
   const allRows = [];
   let total = 0;
@@ -624,35 +601,21 @@ app.get("/api/mnd/meal", async (req, res) => {
     return res.json(cached.payload);
   }
   const meta = MND_INF_IDS[unit];
-  const apiKey = (process.env.MND_API_KEY || "").trim();
-  let source = "";
   let days = null;
   let lastErr = null;
-  if (apiKey) {
-    try {
-      days = await fetchMndFromOpenApi(apiKey, meta, ym);
-      source = "openapi";
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-  if (!days) {
-    try {
-      days = await fetchMndFromSheet(meta, ym, unit);
-      source = "opendata";
-    } catch (err) {
-      lastErr = err;
-    }
+  try {
+    days = await fetchMndFromSheet(meta, ym, unit);
+  } catch (err) {
+    lastErr = err;
   }
   if (!days) {
     return res.status(502).json({
       ok: false,
       error: (lastErr && lastErr.message) || "Failed to fetch MND meal data",
-      needsKey: !apiKey,
     });
   }
   const count = Object.keys(days).length;
-  const payload = { ok: true, unit, ym, source, count, days };
+  const payload = { ok: true, unit, ym, source: "opendata", count, days };
   if (count > 0) {
     mndMealCache.set(cacheKey, { ts: Date.now(), payload });
   }

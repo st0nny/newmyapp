@@ -30,6 +30,8 @@ class WidgetConfigActivity : AppCompatActivity() {
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var isDday: Boolean = false
     private var isCalWidget: Boolean = false
+    private var isMealSingleWidget: Boolean = false
+    private var isMealDayWidget: Boolean = false
 
     private lateinit var tvSubtitle: TextView
     private lateinit var ivPreviewBg: ImageView
@@ -55,6 +57,8 @@ class WidgetConfigActivity : AppCompatActivity() {
     private lateinit var swCalMil: Switch
     private lateinit var swCalDays: Switch
     private lateinit var swCalDiary: Switch
+    private lateinit var mealOptsBox: View
+    private lateinit var swMealBrst: Switch
     private lateinit var btnCancel: Button
     private lateinit var btnSave: Button
     private val calFolderSwitches = linkedMapOf<String, Switch>()
@@ -82,11 +86,14 @@ class WidgetConfigActivity : AppCompatActivity() {
         val cls = info?.provider?.className
         isCalWidget = cls == TodoCalendarWidgetProvider::class.java.name ||
             cls == CalendarWeekWidgetProvider::class.java.name
+        isMealSingleWidget = cls == MealSingleWidgetProvider::class.java.name
+        isMealDayWidget = cls == MealDayWidgetProvider::class.java.name
 
         setContentView(R.layout.activity_widget_config)
         bindViews()
         loadInitialState()
         setupCalLayers()
+        setupMealOpts()
         setupDdayPicker()
         bindListeners()
         updatePreview()
@@ -117,6 +124,8 @@ class WidgetConfigActivity : AppCompatActivity() {
         swCalMil = findViewById(R.id.sw_cal_mil)
         swCalDays = findViewById(R.id.sw_cal_days)
         swCalDiary = findViewById(R.id.sw_cal_diary)
+        mealOptsBox = findViewById(R.id.meal_opts_box)
+        swMealBrst = findViewById(R.id.sw_meal_brst)
         btnCancel = findViewById(R.id.btn_cancel)
         btnSave = findViewById(R.id.btn_save)
     }
@@ -136,6 +145,7 @@ class WidgetConfigActivity : AppCompatActivity() {
         swCalMil.isChecked = current.showCalMil
         swCalDays.isChecked = current.showCalDays
         swCalDiary.isChecked = current.showCalDiary
+        swMealBrst.isChecked = current.showMealBrst
         initialHiddenCalFolders = current.hiddenCalFolders
     }
 
@@ -193,6 +203,15 @@ class WidgetConfigActivity : AppCompatActivity() {
             row.addView(sw)
             calFoldersContainer.addView(row)
             calFolderSwitches[key] = sw
+        }
+    }
+
+    private fun setupMealOpts() {
+        mealOptsBox.visibility = if (isMealDayWidget) View.VISIBLE else View.GONE
+        if (isMealSingleWidget) {
+            tvSubtitle.text = "끼니 위젯의 배경, 투명도와 글씨 크기를 조절해요."
+        } else if (isMealDayWidget) {
+            tvSubtitle.text = "일일 식단 위젯의 배경, 투명도, 글씨 크기와 조식 표시를 조절해요."
         }
     }
 
@@ -269,7 +288,8 @@ class WidgetConfigActivity : AppCompatActivity() {
             showCalMil = swCalMil.isChecked,
             showCalDays = swCalDays.isChecked,
             showCalDiary = swCalDiary.isChecked,
-            hiddenCalFolders = hiddenFolders
+            hiddenCalFolders = hiddenFolders,
+            showMealBrst = swMealBrst.isChecked
         )
     }
 
@@ -353,6 +373,12 @@ class WidgetConfigActivity : AppCompatActivity() {
                 }
                 DdayWidgetProvider::class.java.name -> {
                     DdayWidgetProvider.updateWidget(this, manager, appWidgetId)
+                }
+                MealSingleWidgetProvider::class.java.name -> {
+                    MealSingleWidgetProvider.updateWidget(this, manager, appWidgetId)
+                }
+                MealDayWidgetProvider::class.java.name -> {
+                    MealDayWidgetProvider.updateWidget(this, manager, appWidgetId)
                 }
                 else -> {
                     val updateIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).apply {

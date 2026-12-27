@@ -13,6 +13,8 @@ import androidx.core.content.ContextCompat
 import io.github.st0nny.powerhome.MainActivity
 import io.github.st0nny.powerhome.R
 import io.github.st0nny.powerhome.data.AppPrefs
+import io.github.st0nny.powerhome.widgets.MealDayWidgetProvider
+import io.github.st0nny.powerhome.widgets.MealSingleWidgetProvider
 import io.github.st0nny.powerhome.widgets.MilitaryRateWidgetProvider
 import io.github.st0nny.powerhome.widgets.TodoCalendarWidgetProvider
 import io.github.st0nny.powerhome.widgets.TodoListWidgetProvider
@@ -21,6 +23,12 @@ import java.time.LocalDate
 class ExactAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         AlarmScheduler.ensureChannels(context)
+
+        if (intent.action == ACTION_MEAL_BOUNDARY_REFRESH) {
+            try { MealSingleWidgetProvider.updateAll(context) } catch (_: Exception) {}
+            try { MealDayWidgetProvider.updateAll(context) } catch (_: Exception) {}
+            return
+        }
 
         if (intent.action == ACTION_ROLLOVER_EXECUTE) {
             handleRolloverExecute(context, intent)
@@ -161,6 +169,7 @@ class ExactAlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_ALARM_FIRED = "io.github.st0nny.powerhome.ACTION_ALARM_FIRED"
         const val ACTION_ROLLOVER_EXECUTE = "io.github.st0nny.powerhome.ACTION_ROLLOVER_EXECUTE"
+        const val ACTION_MEAL_BOUNDARY_REFRESH = "io.github.st0nny.powerhome.ACTION_MEAL_BOUNDARY_REFRESH"
         const val EXTRA_KEY = "alarm_key"
         const val EXTRA_TITLE = "alarm_title"
         const val EXTRA_BODY = "alarm_body"

@@ -30,7 +30,8 @@ data class WidgetStyle(
     val showCalMil: Boolean = true,
     val showCalDays: Boolean = true,
     val showCalDiary: Boolean = true,
-    val hiddenCalFolders: Set<String> = emptySet()
+    val hiddenCalFolders: Set<String> = emptySet(),
+    val showMealBrst: Boolean = true
 ) {
     fun isCalItemVisible(item: TodoCalItem): Boolean {
         return when (item.layer) {
@@ -135,6 +136,7 @@ object WidgetStylePrefs {
     private const val KEY_CAL_DAYS_PREFIX = "cal_days_"
     private const val KEY_CAL_DIARY_PREFIX = "cal_diary_"
     private const val KEY_CAL_HIDDEN_FOLDERS_PREFIX = "cal_hidden_folders_"
+    private const val KEY_MEAL_BRST_PREFIX = "meal_brst_"
 
     const val DEFAULT_CAL_FOLDER_KEY = "__default__"
     const val DEFAULT_BG_COLOR = "white"
@@ -163,6 +165,7 @@ object WidgetStylePrefs {
             .putBoolean("$KEY_CAL_DAYS_PREFIX$appWidgetId", style.showCalDays)
             .putBoolean("$KEY_CAL_DIARY_PREFIX$appWidgetId", style.showCalDiary)
             .putStringSet("$KEY_CAL_HIDDEN_FOLDERS_PREFIX$appWidgetId", HashSet(style.hiddenCalFolders))
+            .putBoolean("$KEY_MEAL_BRST_PREFIX$appWidgetId", style.showMealBrst)
             .apply()
     }
 
@@ -188,7 +191,8 @@ object WidgetStylePrefs {
             showCalMil = prefs.getBoolean("$KEY_CAL_MIL_PREFIX$appWidgetId", true),
             showCalDays = prefs.getBoolean("$KEY_CAL_DAYS_PREFIX$appWidgetId", true),
             showCalDiary = prefs.getBoolean("$KEY_CAL_DIARY_PREFIX$appWidgetId", true),
-            hiddenCalFolders = hiddenFolders
+            hiddenCalFolders = hiddenFolders,
+            showMealBrst = prefs.getBoolean("$KEY_MEAL_BRST_PREFIX$appWidgetId", true)
         )
     }
 
@@ -214,6 +218,7 @@ object WidgetStylePrefs {
             .remove("$KEY_CAL_DAYS_PREFIX$appWidgetId")
             .remove("$KEY_CAL_DIARY_PREFIX$appWidgetId")
             .remove("$KEY_CAL_HIDDEN_FOLDERS_PREFIX$appWidgetId")
+            .remove("$KEY_MEAL_BRST_PREFIX$appWidgetId")
             .apply()
     }
 

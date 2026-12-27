@@ -122,6 +122,32 @@ data class DdayItem(
     val targetSolar: String
 )
 
+data class MealHighlightRules(
+    val r1: List<String> = emptyList(),
+    val r2: List<String> = emptyList(),
+    val r3: List<String> = emptyList()
+)
+
+data class MealVacPeriod(
+    val start: String = "",
+    val end: String = "",
+    val title: String = ""
+)
+
+data class MealDay(
+    val date: String = "",
+    val brst: List<String> = emptyList(),
+    val lunc: List<String> = emptyList(),
+    val dinr: List<String> = emptyList()
+)
+
+data class MealSnapshot(
+    val hideVac: Boolean = true,
+    val highlights: MealHighlightRules = MealHighlightRules(),
+    val vacPeriods: List<MealVacPeriod> = emptyList(),
+    val days: Map<String, MealDay> = emptyMap()
+)
+
 data class SnapshotData(
     val generatedAt: Long = 0L,
     val today: String = "",
@@ -132,7 +158,8 @@ data class SnapshotData(
     val todo: TodoSnapshot = TodoSnapshot(),
     val calendar: TodoSnapshot = TodoSnapshot(),
     val weather: WeatherSnapshot = WeatherSnapshot(),
-    val ddays: List<DdayItem> = emptyList()
+    val ddays: List<DdayItem> = emptyList(),
+    val meals: MealSnapshot = MealSnapshot()
 ) {
     companion object {
         private fun parseTodoSnapshot(tObj: JSONObject?): TodoSnapshot {
@@ -336,6 +363,61 @@ data class SnapshotData(
                     )
                 }
 
+                val mlObj = root.optJSONObject("meals")
+                val meals = if (mlObj != null) {
+                    val hlObj = mlObj.optJSONObject("highlights")
+                    val parseStrList = { arr: JSONArray? ->
+                        val out = mutableListOf<String>()
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                val s = arr.optString(i, "").trim()
+                                if (s.isNotEmpty()) out.add(s)
+                            }
+                        }
+                        out
+                    }
+                    val hlRules = MealHighlightRules(
+                        r1 = parseStrList(hlObj?.optJSONArray("r1")),
+                        r2 = parseStrList(hlObj?.optJSONArray("r2")),
+                        r3 = parseStrList(hlObj?.optJSONArray("r3"))
+                    )
+                    val vacList = mutableListOf<MealVacPeriod>()
+                    val vArr = mlObj.optJSONArray("vacPeriods") ?: JSONArray()
+                    for (i in 0 until vArr.length()) {
+                        val v = vArr.optJSONObject(i) ?: continue
+                        val st = v.optString("start", "").trim()
+                        val en = v.optString("end", "").trim().ifBlank { st }
+                        if (st.isNotEmpty()) {
+                            vacList.add(
+                                MealVacPeriod(
+                                    start = st,
+                                    end = en,
+                                    title = v.optString("title", "휴가").trim().ifBlank { "휴가" }
+                                )
+                            )
+                        }
+                    }
+                    val dayMap = mutableMapOf<String, MealDay>()
+                    val dayArr = mlObj.optJSONArray("days") ?: JSONArray()
+                    for (i in 0 until dayArr.length()) {
+                        val dy = dayArr.optJSONObject(i) ?: continue
+                        val ds = dy.optString("date", "").trim()
+                        if (ds.isEmpty()) continue
+                        dayMap[ds] = MealDay(
+                            date = ds,
+                            brst = parseStrList(dy.optJSONArray("brst")),
+                            lunc = parseStrList(dy.optJSONArray("lunc")),
+                            dinr = parseStrList(dy.optJSONArray("dinr"))
+                        )
+                    }
+                    MealSnapshot(
+                        hideVac = mlObj.optBoolean("hideVac", true),
+                        highlights = hlRules,
+                        vacPeriods = vacList,
+                        days = dayMap
+                    )
+                } else MealSnapshot()
+
                 SnapshotData(
                     generatedAt = root.optLong("generatedAt", 0L),
                     today = root.optString("today", ""),
@@ -346,7 +428,8 @@ data class SnapshotData(
                     todo = todo,
                     calendar = calendar,
                     weather = weather,
-                    ddays = dList
+                    ddays = dList,
+                    meals = meals
                 )
             } catch (_: Exception) {
                 SnapshotData()

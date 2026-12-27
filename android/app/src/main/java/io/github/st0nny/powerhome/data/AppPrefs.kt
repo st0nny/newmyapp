@@ -324,6 +324,28 @@ class AppPrefs(context: Context) {
         return y to m
     }
 
+    fun getMealSingleOffset(appWidgetId: Int): Int =
+        prefs.getInt("$KEY_MEAL_SINGLE_OFF_PREFIX$appWidgetId", 0)
+
+    fun setMealSingleOffset(appWidgetId: Int, offset: Int) {
+        prefs.edit().putInt("$KEY_MEAL_SINGLE_OFF_PREFIX$appWidgetId", offset).apply()
+    }
+
+    fun removeMealSingleOffset(appWidgetId: Int) {
+        prefs.edit().remove("$KEY_MEAL_SINGLE_OFF_PREFIX$appWidgetId").apply()
+    }
+
+    fun getMealDayOffset(appWidgetId: Int): Int =
+        prefs.getInt("$KEY_MEAL_DAY_OFF_PREFIX$appWidgetId", 0)
+
+    fun setMealDayOffset(appWidgetId: Int, offset: Int) {
+        prefs.edit().putInt("$KEY_MEAL_DAY_OFF_PREFIX$appWidgetId", offset).apply()
+    }
+
+    fun removeMealDayOffset(appWidgetId: Int) {
+        prefs.edit().remove("$KEY_MEAL_DAY_OFF_PREFIX$appWidgetId").apply()
+    }
+
     @Synchronized
     fun enqueuePendingTodoToggle(id: String, status: String) {
         val arr = try {
@@ -443,6 +465,8 @@ class AppPrefs(context: Context) {
         private const val KEY_DDAY_WIDGET_PREFIX = "widget_dday_id_"
         private const val KEY_CAL_YEAR = "cal_widget_year"
         private const val KEY_CAL_MONTH = "cal_widget_month"
+        private const val KEY_MEAL_SINGLE_OFF_PREFIX = "meal_single_off_"
+        private const val KEY_MEAL_DAY_OFF_PREFIX = "meal_day_off_"
         private const val KEY_PENDING_TOGGLES = "pending_toggles"
         private const val KEY_PENDING_ROLLOVERS = "pending_rollovers"
         private const val KEY_PENDING_DEEPLINK = "pending_deeplink"

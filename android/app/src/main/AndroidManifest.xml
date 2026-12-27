@@ -245,6 +245,34 @@
         </receiver>
 
         <receiver
+            android:name=".widgets.MealSingleWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_meal_single_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="io.github.st0nny.powerhome.ACTION_MEAL_SINGLE_PREV" />
+                <action android:name="io.github.st0nny.powerhome.ACTION_MEAL_SINGLE_NEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_meal_single_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.MealDayWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_meal_day_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="io.github.st0nny.powerhome.ACTION_MEAL_DAY_PREV" />
+                <action android:name="io.github.st0nny.powerhome.ACTION_MEAL_DAY_NEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_meal_day_info" />
+        </receiver>
+
+        <receiver
             android:name=".alarms.ExactAlarmReceiver"
             android:exported="false" />
 

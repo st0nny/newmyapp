@@ -418,7 +418,6 @@ const MND_INF_IDS = {
   "7296": {
     infId: "OA-9584",
     dsId: "TB_MNDT_DATEBYMLSVC_7296",
-    service: "DS_TB_MNDT_DATEBYMLSVC_7296",
   },
 };
 
@@ -547,57 +546,31 @@ async function handleMndMeal(request, env) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return reply({ ok: false, error: "Invalid ym format" }, 400);
 
   const meta = MND_INF_IDS[unit];
-  const apiKey = String(env.MND_API_KEY || "").trim();
-  let days = null, source = "", lastErr = null;
-  if (apiKey) {
-    try {
-      const baseUrl = `https://openapi.mnd.go.kr/${encodeURIComponent(apiKey)}/json/${meta.service}`;
-      const headRes = await fetch(`${baseUrl}/1/1/`);
-      const headJson = await headRes.json();
-      const total = Number(headJson?.[meta.service]?.list_total_count) || 0;
-      if (total > 0) {
-        const start = Math.max(1, total - 1200);
-        const allRows = [];
-        for (let s = start; s <= total; s += 500) {
-          const e = Math.min(total, s + 499);
-          const r = await fetch(`${baseUrl}/${s}/${e}/`);
-          if (!r.ok) continue;
-          const j = await r.json();
-          const rows = j?.[meta.service]?.row || [];
-          if (Array.isArray(rows)) allRows.push(...rows);
-        }
-        const d = groupMndRowsByDate(allRows, ym, unit);
-        if (Object.keys(d).length) { days = d; source = "openapi"; }
-      }
-    } catch (err) { lastErr = err; }
-  }
-  if (!days) {
-    try {
-      const allRows = [];
-      for (let page = 1; page <= 5; page++) {
-        const body = new URLSearchParams({ onepagerow: "500", ibpage: String(page), infId: meta.infId, dsId: meta.dsId, filterCol: "dates", txtFilter: ym });
-        const res = await fetch("https://opendata.mnd.go.kr/openinf/sheetexec.jsp", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-            "User-Agent": "Mozilla/5.0 (compatible; powerHOME/1.0)",
-            Referer: `https://opendata.mnd.go.kr/openinf/sheetview2.jsp?infId=${meta.infId}`,
-          },
-          body: body.toString(),
-        });
-        if (!res.ok) throw new Error(`opendata_${res.status}`);
-        const parsed = parseIbSheetJson(await res.text());
-        if (!parsed || !Array.isArray(parsed.DATA)) throw new Error("opendata_bad_payload");
-        const total = Number(parsed.TOTAL) || parsed.DATA.length;
-        allRows.push(...parsed.DATA);
-        if (allRows.length >= total || parsed.DATA.length < 500) break;
-      }
-      days = groupMndRowsByDate(allRows, ym, unit);
-      source = "opendata";
-    } catch (err) { lastErr = err; }
-  }
-  if (!days) return reply({ ok: false, error: lastErr?.message || "Failed to fetch MND meal data", needsKey: !apiKey }, 502);
-  return reply({ ok: true, unit, ym, source, count: Object.keys(days).length, days }, 200);
+  let days = null, lastErr = null;
+  try {
+    const allRows = [];
+    for (let page = 1; page <= 5; page++) {
+      const body = new URLSearchParams({ onepagerow: "500", ibpage: String(page), infId: meta.infId, dsId: meta.dsId, filterCol: "dates", txtFilter: ym });
+      const res = await fetch("https://opendata.mnd.go.kr/openinf/sheetexec.jsp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          "User-Agent": "Mozilla/5.0 (compatible; powerHOME/1.0)",
+          Referer: `https://opendata.mnd.go.kr/openinf/sheetview2.jsp?infId=${meta.infId}`,
+        },
+        body: body.toString(),
+      });
+      if (!res.ok) throw new Error(`opendata_${res.status}`);
+      const parsed = parseIbSheetJson(await res.text());
+      if (!parsed || !Array.isArray(parsed.DATA)) throw new Error("opendata_bad_payload");
+      const total = Number(parsed.TOTAL) || parsed.DATA.length;
+      allRows.push(...parsed.DATA);
+      if (allRows.length >= total || parsed.DATA.length < 500) break;
+    }
+    days = groupMndRowsByDate(allRows, ym, unit);
+  } catch (err) { lastErr = err; }
+  if (!days) return reply({ ok: false, error: lastErr?.message || "Failed to fetch MND meal data" }, 502);
+  return reply({ ok: true, unit, ym, source: "opendata", count: Object.keys(days).length, days }, 200);
 }
 
 export default {
