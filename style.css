@@ -333,6 +333,7 @@ button:active{transform:scale(.96)}
   border-radius:0;transition:background .15s ease;
 }
 .wx-hr-row.flight{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
   background:rgba(49,130,246,.08);border-radius:8px;border-bottom-color:transparent;
 }
 @media (prefers-color-scheme:dark){
@@ -350,11 +351,15 @@ button:active{transform:scale(.96)}
 .wx-hr-flt-btn:active{transform:scale(.92)}
 .wx-hr-flt-btn.on{background:var(--ac);color:#fff}
 .wx-hr-mid{display:flex;align-items:center;justify-content:flex-start;gap:5px;white-space:nowrap;min-width:0}
+.wx-hr-row.flight .wx-hr-mid{flex:1;justify-content:flex-end;gap:7px;min-width:0}
+.wx-hr-fstat{display:inline-flex;align-items:center;gap:2.5px;white-space:nowrap;flex:none;letter-spacing:-0.02em}
 .wx-hr-ic{font-size:18px;line-height:1;width:22px;text-align:center;flex:none}
 .wx-hr-lbl{font-size:11.5px;font-weight:700;color:var(--sub)}
+.wx-hr-row.flight .wx-hr-lbl{font-size:10.5px}
 .wx-hr-pr{font-size:12.5px;font-weight:600;color:var(--tx);opacity:.75;font-variant-numeric:tabular-nums}
 .wx-hr-row.wet .wx-hr-pr{color:var(--ac);opacity:1;font-weight:700}
-.wx-hr-row.flight .wx-hr-pr{color:var(--tx);opacity:.92;font-weight:700}
+.wx-hr-row.flight .wx-hr-pr{font-size:11.5px;color:var(--tx);opacity:.92;font-weight:800}
+.wx-hr-row.flight .wx-hr-pr.wind{color:var(--ac);opacity:1}
 .wx-hr-amt{color:var(--ac);font-weight:800;font-size:11.5px;margin-left:2px}
 .wx-hr-tmp{font-size:14.5px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums;color:var(--tx);white-space:nowrap}
 .wx-hr-tmp.wind{font-size:13px;font-weight:700;color:var(--ac)}

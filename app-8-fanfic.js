@@ -4086,7 +4086,7 @@ function ffExtractAndSanitize(rawHtml,fileName,extraMeta){
  });
  titleMeta.cp=titleMeta.cps.join(", ");
 
- var readAt=ffExtractDateStr(doc,rawHtml,fileName);
+ var readAt=isDirectPostype?today():ffExtractDateStr(doc,rawHtml,fileName);
  var domHashtags=ffExtractDomHashtags(doc);
  var serEl=doc.querySelector(".series-title a, .series-title");
  var docSeriesTitle=serEl?(serEl.textContent||"").replace(/\s+/g," ").trim():"";

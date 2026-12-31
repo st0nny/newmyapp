@@ -2406,8 +2406,8 @@ var WX_PRESETS=[
  {name:"수원",lat:37.2636,lon:127.0286},{name:"제주",lat:33.4996,lon:126.5312}
 ];
 function wxLocSync(){try{var c=JSON.parse(localStorage.getItem("wxloc")||"null");if(c&&c.lat!=null&&c.lon!=null&&c.name)return c;}catch(e){}return WX_PRESETS[0];}
-var WX_CACHE_KEY="ph_wx_cache_v5",WX_TTL=45*60*1000;
-function wxReadCache(L){try{var c=JSON.parse(localStorage.getItem(WX_CACHE_KEY)||"null");if(c&&c.h&&c.h.precipitation&&c.h.cloud_cover&&c.h.wind_speed_10m&&c.d&&Math.abs(c.lat-L.lat)<0.001&&Math.abs(c.lon-L.lon)<0.001)return c;}catch(e){}return null;}
+var WX_CACHE_KEY="ph_wx_cache_v6",WX_TTL=45*60*1000;
+function wxReadCache(L){try{var c=JSON.parse(localStorage.getItem(WX_CACHE_KEY)||"null");if(c&&c.h&&c.h.precipitation&&c.h.cloud_cover&&c.h.wind_speed_10m&&c.h.wind_speed_850hPa&&c.d&&Math.abs(c.lat-L.lat)<0.001&&Math.abs(c.lon-L.lon)<0.001)return c;}catch(e){}return null;}
 function wxWriteCache(L,h,d,utcOff){try{localStorage.setItem(WX_CACHE_KEY,JSON.stringify({lat:L.lat,lon:L.lon,name:L.name,h:h,d:d,utcOffset:utcOff,ts:Date.now()}));}catch(e){}if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync(60);}
 function wxSaveLoc(o){try{localStorage.setItem("wxloc",JSON.stringify(o));localStorage.removeItem(WX_CACHE_KEY);}catch(e){}wxData=null;wxErr="";if(window.__phNative&&__phNative.scheduleSync)__phNative.scheduleSync(60);wxLoad(true);}
 function wxlocSheet(){
@@ -2445,7 +2445,7 @@ function wxLoad(force,onDone){
  }
  wxBusy=true;
  var ok=false,ctl=typeof AbortController!=="undefined"?new AbortController():null,tm=ctl?setTimeout(function(){ctl.abort();},8000):null;
- fetch("https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+"&hourly=temperature_2m,precipitation_probability,precipitation,rain,snowfall,weather_code,cloud_cover,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&wind_speed_unit=ms&timezone=auto&past_days=1&forecast_days=9",ctl?{signal:ctl.signal}:undefined)
+ fetch("https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+"&hourly=temperature_2m,precipitation_probability,precipitation,rain,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_speed_850hPa&daily=temperature_2m_max,temperature_2m_min&wind_speed_unit=ms&timezone=auto&past_days=1&forecast_days=9",ctl?{signal:ctl.signal}:undefined)
   .then(function(r){return r.json();})
   .then(function(j){if(j&&j.hourly){ok=true;wxData={L:L,h:j.hourly,d:j.daily||null,utcOffset:j.utc_offset_seconds,ts:Date.now(),fromCache:false};wxErr="";wxWriteCache(L,j.hourly,j.daily||null,j.utc_offset_seconds);}else if(!wxData){wxErr="날씨를 불러오지 못했어요";}})
   .catch(function(){if(!wxData)wxErr="날씨를 불러오지 못했어요";})
@@ -2476,6 +2476,7 @@ function wxAnalyze24h(data){
   var code=(h.weather_code&&h.weather_code[i])||0;
   var cloud=(h.cloud_cover&&h.cloud_cover[i]!=null)?Math.round(h.cloud_cover[i]):null;
   var wind=(h.wind_speed_10m&&h.wind_speed_10m[i]!=null)?Number(h.wind_speed_10m[i]):null;
+  var windUpper=(h.wind_speed_850hPa&&h.wind_speed_850hPa[i]!=null)?Number(h.wind_speed_850hPa[i]):null;
   if(prob>maxProb)maxProb=prob;
   var tm=times[i]||"",dPart=tm.slice(0,10),hh=tm?parseInt(tm.slice(11,13),10):((locHr+(i-startIdx))%24);
   var dayTag=(dPart&&dPart!==locDay)?"내일 ":"",label=dayTag+hh+"시";
@@ -2498,7 +2499,7 @@ function wxAnalyze24h(data){
    }
    sumSnow+=snow;sumRain+=(rain>0?rain:(isSnowCode?0:prec));
   }
-  var row={key:tm||String(i),idx:i,label:label,hh:hh,dayTag:dayTag,temp:tp!=null?Math.round(tp):0,prob:prob,prec:prec,rain:rain,snow:snow,code:code,cloud:cloud,wind:wind,wet:wet,kind:kind,amt:amt,shortAmt:shortAmt,icon:pIcon};
+  var row={key:tm||String(i),idx:i,label:label,hh:hh,dayTag:dayTag,temp:tp!=null?Math.round(tp):0,prob:prob,prec:prec,rain:rain,snow:snow,code:code,cloud:cloud,wind:wind,windUpper:windUpper,wet:wet,kind:kind,amt:amt,shortAmt:shortAmt,icon:pIcon};
   rows.push(row);
   if(wet){
    evHours.push(row);
@@ -2570,15 +2571,23 @@ function wxDetailPane(){
    rowEl.className="wx-hr-row"+(flight?" flight":(r.wet?" wet":""));
    midEl.textContent="";
    if(flight){
-    midEl.appendChild($("span",{class:"wx-hr-lbl",textContent:"구름"}));
-    midEl.appendChild($("span",{class:"wx-hr-pr",textContent:r.cloud!=null?(r.cloud+"%"):"-"}));
-    rightEl.className="wx-hr-tmp wind";
-    rightEl.textContent=r.wind!=null?(r.wind.toFixed(1)+"m/s"):"-";
+    var mkStat=function(lbl,val,isWind){
+     return $("span",{class:"wx-hr-fstat"},
+      $("span",{class:"wx-hr-lbl",textContent:lbl}),
+      $("span",{class:"wx-hr-pr"+(isWind?" wind":""),textContent:val})
+     );
+    };
+    midEl.appendChild(mkStat("구름",r.cloud!=null?(r.cloud+"%"):"-",false));
+    midEl.appendChild(mkStat("지상풍",r.wind!=null?(Math.round(r.wind)+"m/s"):"-",true));
+    midEl.appendChild(mkStat("상층풍",r.windUpper!=null?(Math.round(r.windUpper)+"m/s"):"-",true));
+    rightEl.className="wx-hr-tmp";
+    rightEl.style.display="none";
    }else{
     midEl.appendChild($("span",{class:"wx-hr-ic",textContent:r.wet?r.icon:wcode(r.code)}));
     midEl.appendChild($("span",{class:"wx-hr-pr",textContent:r.prob+"%"}));
     if(showAmt)midEl.appendChild($("span",{class:"wx-hr-amt",textContent:r.amt}));
     rightEl.className="wx-hr-tmp";
+    rightEl.style.display="";
     rightEl.textContent=r.temp+"°";
    }
    if(fltBtn){
